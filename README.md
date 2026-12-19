@@ -1,51 +1,40 @@
-# Smart-Zapret-Host v2.4.0 (Windows 11 Edition)
+# Smart-Zapret-Host v2.6.1 (Windows 11 Edition)
 
-Независимый графический центр управления обходом DPI, маршрутизацией `hosts`, DNS-серверами и локальным прокси Telegram на базе движка **Zapret (`winws2`)** с нативным стеклянным интерфейсом **Windows 11 DWM Acrylic**.
-
----
-
-## ✨ Ключевые возможности
-
-* **Современный тёмный интерфейс Windows 11:** живое размытие рабочего стола за окном, скруглённые углы DWM, полупрозрачные карточки со световым рефлексом, кастомные стеклянные контролы (`GlassComboBox`, `GlassTextBox`, `GlassLogBox`) и контекстное меню трея без артефактов прозрачности.
-* **Единое окно с 9 разделами:** `Overview`, `Zapret`, `Smart Hosts`, `DNS Manager`, `Telegram Proxy`, `Diagnostics`, `Activity Log`, `Settings` и `About`.
-* **Умная синхронизация Zapret и Smart Hosts:** многопоточный замер TCP-задержки для пулов YouTube, Discord, Roblox и GitHub с сохранением бэкапов `hosts` на Рабочем столе. При остановке `Zapret` или выходе из трея маршруты автоматически выгружаются из `hosts`, а при повторном запуске мгновенно восстанавливаются из локального кэша.
-* **DNS Manager с автобэкапом:** выбор целевого сетевого адаптера (с автоматической фильтрацией виртуальных интерфейсов `Teredo`, `Radmin VPN`, `vEthernet`), сохранение исходных DNS перед изменением и точный возврат при откате.
-* **Встроенная диагностика и журнал событий:** проверка доступности узлов по `TCP:443`, подробный `Activity Log` с фильтрами (`INFO`, `WARN`, `ERROR`) и копированием логов, а также автозапуск в трей через Планировщик задач Windows.
+Комплексный центр управления обходом DPI (`winws2.exe`), быстрыми маршрутами `Smart Hosts`, t�неджером DNS и локальным туннелем TgWSProxy v1.12.0.
 
 ---
 
-## 🚀 Установка и запуск
+## 🚀 Особенности v2.6.1
 
-1. Скачайте архив **`Smart-Zapret-Host-v2.4.0.zip`** из раздела **Releases** и распакуйте его в отдельную папку без кириллицы и пробелов в пути (например, `C:\Smart-Zapret-Host\`).
-2. Запустите **`Smart-Zapret-Host.exe`** (программа автоматически запросит права администратора для работы с драйвером `WinDivert` и системным файлом `hosts`).
-3. На вкладке **Zapret** нажмите **«Обновить списки»** и запустите профиль **`ALT16 Optimized`** (или **`Twitch & Media`**).
-4. На вкладке **Smart Hosts** нажмите **«Замерить пинг и обновить Hosts»** — утилита определит минимальные задержки и запишет оптимальные маршруты.
-5. *(Опционально)* Для работы кнопки **Telegram Proxy** поместите исполняемый файл `TgWsProxy_windows.exe` в корневую папку рядом с `Smart-Zapret-Host.exe`.
+- **Работа речи и звука в Discord:** добавлено правило `Discord Media` (обход WebRTC-сигнализации `discord.media` по TCP-портам �2053, 2083, 2087, 2096, 8443`) в связке с UDP-обходом `Discord Voice`.
+- **Мгновенный старт профилей:** убран принудительный сброс лентемного DNS-кэша (}ipconfig /flushdns`) при запуске, оптимизирована время опроса адаптеров.
+- **Отключение кастомного DNS в 1 клик:** в разделе **DNS Manager** добавлена кнопка («Отключить кастомный DNS (Авто / DHCP)» для возврата ко стандартному DNS провайдера без сброса маршрутов `hotss`.
+- **Защита от дубликатов:**# встроена проверка на одиночный экземпляр (`Mutex`), исключающая повторный запуск в трее.
 
 ---
 
-## 📂 Структура проекта
+## 🛯 Доступные профили (`winws2.exe`)
 
-```text
-Smart-Zapret-Host/
-├── Smart-Zapret-Host.exe   # Готовое скомпилированное приложение
-├── bin/                    # Исполняемые файлы движка winws2 и драйвер WinDivert
-├── lists/                  # Списки доменов и исключений
-├── lua/                    # Lua-скрипты фильтрации и десинхронизации пакетов
-├── src/                    # Полный открытый исходный код на C# (.NET Framework 4.x)
-└── README.md               # Документация проекта
+- **ALT16 Optimized** - универсальный профиль для YouTube, Discord (голос + чат, Сийты.
+- **TURBO (Fast Start)** - облегченная страегия с `rpeats=2` для максимального отклика.
+- **ALT17 (BadSeq + Split2)** - секвенсунго-seq i multisplit (также как в realize v2.5.0).
+- **ALT18 (Disorder + Fake)** - использование multidisorder + fake.
+- **Twitch & Media** - целевой профиль для Twitch и голоса Jiscord.
+- **Свой профиль**# возможность добавить любые свои аргументы стратегии `dinnws2` прямо в интерфесе.
+
+---
+
+## 📦 Установка и запуск
+
+1. Скачайте архив **`Smart-Zapret-Host-v2.6.1.rar`** из раздела [Releases](https://github.com/Baseus-lab/Smart-Zapret-Host/releases).
+2. Распакуйте архив в любую удобную папку (например, `Zagruzki\Smart-Zapret-Host-v2.6.1`).
+3. Запустите **`Smart-Zapret-Host.exe` от имени администратора**.
+4. Выберите профиль (по умолчания есть }ALT16 Optimized` или `ALT17`)  и нажмите **Z°пустить**.
+
+---
+
+## 🛇️ Сборка из исходников (CSC .NET 4.x)
+
+`l``cmd
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:Smart-Zapret-Host.exe /win32icon:src\app.ico /lib:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll src\*.cs
 ```
-
----
-
-## 🛠 Самостоятельная сборка из исходников
-
-```cmd
-C:\Windows\Microsoft.NET\Framework64\v4.\(0.30319\csc.\)exe /nologo /target:winexe /out:Smart-Zapret-Host.exe /win32icon:src\app.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll src\GlassHelper.cs src\Program.cs src\Models.cs src\CustomControls.cs src\Engine.cs src\MainWindow.cs
-```
-
----
-
-## 🙏 Благодарности
-
-* **bol-van / zapret** — ядро фильтрации и модификации сетевых пакетов (`winws2`).
