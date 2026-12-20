@@ -1,0 +1,8 @@
+# Never leave this file empty
+steamcontent.com
+steamserver.net
+steamstatic.com
+steamusercontent.com
+akamaihd.net
+telegram.org
+t.me

@@ -40,7 +40,7 @@ namespace SmartZapretHost
             _mtx = new Mutex(true, "Local\\SmartZapretHost_v26_Mutex", out createdNew);
             if (!createdNew)
             {
-                MessageBox.Show("Smart-Zapret-Host уже запущен и находится в трее.", "Smart-Zapret-Host", MessageBoxButton.OK, MessageBoxImage.Information);
+                try { EventWaitHandle.OpenExisting("Local\\SmartZapretHost_ShowEvent").Set(); } catch { }
                 return;
             }
 
