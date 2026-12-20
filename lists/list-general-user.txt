@@ -40,3 +40,12 @@ githubusercontent.com
 virustotal.com
 www.virustotal.com
 share.google
+discord.com
+gateway.discord.gg
+dl.discordapp.net
+discord.media
+modrinth.com
+curseforge.com
+edge.forgecdn.net
+mediafilez.forgecdn.net
+modrinth.com api.modrinth.com cdn.modrinth.com staging-api.modrinth.com curseforge.com api.curseforge.com www.curseforge.com edge.forgecdn.net mediafilez.forgecdn.net
