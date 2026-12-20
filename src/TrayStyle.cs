@@ -1,4 +1,4 @@
-using System.Drawing;using System.Drawing.Drawing2D;using System.Windows.Forms;
+﻿using System.Drawing;using System.Drawing.Drawing2D;using System.Windows.Forms;
 namespace SmartZapretHost {
 class DarkTrayRenderer : ToolStripProfessionalRenderer {
 protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { using (var b = new SolidBrush(Color.FromArgb(22, 26, 36))) e.Graphics.FillRectangle(b, e.AffectedBounds); }
