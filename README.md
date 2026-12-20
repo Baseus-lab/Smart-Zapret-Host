@@ -26,7 +26,7 @@
 ## 🛠 Самостоятельная сборка из исходников
 
 ```cmd
-C:\Windows\Microsoft.NET\Framework64\v4.\(0.30319\csc.\)exe /target:winexe /out:Smart-Zapret-Host.exe /win32icon:src\app.ico /lib:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll src\*.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:Smart-Zapret-Host.exe /win32icon:src\app.ico /lib:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll src\*.cs
 ```
 
 ---
