@@ -1,3 +1,4 @@
+# Never leave this file empty
 ^dns.google
 ^dns.quad9.net
 ^dns.nextdns.io
@@ -62,4 +63,14 @@ modrinth.com
 curseforge.com
 edge.forgecdn.net
 mediafilez.forgecdn.net
-modrinth.com api.modrinth.com cdn.modrinth.com staging-api.modrinth.com curseforge.com api.curseforge.com www.curseforge.com edge.forgecdn.net mediafilez.forgecdn.net
+api.modrinth.com
+cdn.modrinth.com
+staging-api.modrinth.com
+api.curseforge.com
+www.curseforge.com
+epicgames.dev
+api.epicgames.dev
+eos.epicgames.com
+onlineservices.epicgames.com
+epicgames.com
+ol.epicgames.com

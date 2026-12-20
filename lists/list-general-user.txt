@@ -1,8 +1,12 @@
 # Never leave this file empty
+Never
+leave
+this
+file
+empty
 roblox.com
 speedtest.net
 cdnst.net
-steamcommunity.com
 store.steampowered.com
 rbxcdn.com
 tr.rbxcdn.com
@@ -48,4 +52,17 @@ modrinth.com
 curseforge.com
 edge.forgecdn.net
 mediafilez.forgecdn.net
+api.modrinth.com
+cdn.modrinth.com
+staging-api.modrinth.com
+api.curseforge.com
+www.curseforge.com
+epicgames.dev
+api.epicgames.dev
+eos.epicgames.com
+onlineservices.epicgames.com
+epicgames.com
+ol.epicgames.com
 modrinth.com api.modrinth.com cdn.modrinth.com staging-api.modrinth.com curseforge.com api.curseforge.com www.curseforge.com edge.forgecdn.net mediafilez.forgecdn.net
+epicgames.dev api.epicgames.dev eos.epicgames.com onlineservices.epicgames.com epicgames.com ol.epicgames.com steampowered.com steamcommunity.com steamstatic.com
+steamcommunity.com

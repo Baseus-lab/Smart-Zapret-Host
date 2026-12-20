@@ -132,3 +132,8 @@ rutube.ru
 kinopoisk.ru
 easyanticheat.net
 battleye.com
+steamstatic.com
+steamcontent.com
+steam-chat.com
+steamserver.net
+akamaihd.net
