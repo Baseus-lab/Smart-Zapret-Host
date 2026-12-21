@@ -1,37 +1,15 @@
-# Smart-Zapret-Host v2.7.1 (Windows 11 Edition)
+# Smart-Zapret-Host v2.7.7 вЂ” Complete Local Build Package
 
-Независимый графический центр управления обходом DPI (`winws2`), маршрутизацией `hosts`, DNS-серверами и локальным прокси Telegram с нативным тёмным интерфейсом Control Center для Windows 11.
+This archive combines the v2.7.7 C# source snapshot with the runtime files carried forward from the user-provided v2.7.6 archive. It is intended for local testing and compilation on Windows.
 
----
+## Build
+1. Extract this complete archive into a new folder.
+2. Confirm that `src`, `bin`, `lua`, `lists`, and `profiles` are all present.
+3. Run `build.bat` from this folder. Do not run a build script from an update-only patch folder.
+4. The script uses the .NET Framework 4.8 reference assemblies and C# 5.
 
-## ? Ключевые возможности v2.7.1
-
-- **Мгновенный автоподбор настроек в 1 клик (`< 1 сек`):** кнопка **«? Автоподбор настроек (IP + DNS + ALT)»** на главном экране автоматически замеряет пинг DNS (`Yandex` / `Comss`), подбирает самые быстрые IP для YouTube (видео 1080p/4K + аватарки и шапки каналов), Discord, Roblox и GitHub и запускает выбранный профиль без обрыва активных сессий.
-- **14 встроенных профилей обхода DPI (`Zapret & Alts`):** оптимизированные пресеты **`ALT16 Optimized`**, **`TURBO (Fast Start)`**, **`Twitch & Media`**, а также полная коллекция стратегий **`Flowseal General`**, **`Flowseal ALT1–ALT9`** и **`Flowseal Fake TLS Auto`** поверх скоростного конвейера.
-- **Полноценная голосовая связь и демонстрация экрана в Discord:** связка UDP-обхода `Discord Voice` (порты `19294–19344, 50000–65535`) и целевого TCP-правила `Discord Media` (`2053, 2083, 2087, 2096, 8443`) с высоким приоритетом процесса `AboveNormal`.
-- **Совместимость с играми, античитами и лаунчерами:** встроенные исключения для локальных сетей/VPN (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`), античитов (`EasyAntiCheat`, `BattlEye`, `Vanguard`), российских сервисов, а также поддержка **`Modrinth`** и **`CurseForge`** для Prism Launcher.
-- **Интеграция с док-панелями и автозапуск:** при клике на иконку в **Glass Dock** окно мгновенно разворачивается из трея без всплывающих уведомлений, а встроенный планировщик автозапуска тихо стартует программу в трей вместе с Windows.
-
----
-
-## ?? Установка и запуск
-
-1. Скачайте архив **`Smart-Zapret-Host-v2.7.1.rar`** (или `.zip`) из раздела **Releases** и распакуйте его в любую удобную папку.
-2. Запустите **`Smart-Zapret-Host.exe`** от имени администратора.
-3. На главном экране (**Overview**) нажмите зелёную кнопку **«? Автоподбор настроек (IP + DNS + ALT)»** — программа сама настроит DNS, маршруты `hosts` и запустит обход.
-4. *(Опционально)* Выберите любой другой профиль из 14 доступных во вкладке **Zapret & Alts** или запустите **Telegram Proxy** (`TgWsProxy_windows.exe`).
-
----
-
-## ?? Самостоятельная сборка из исходников
-
-```cmd
-C:\Windows\Microsoft.NET\Framework64\v4.\(0.30319\csc.\)exe /target:winexe /out:Smart-Zapret-Host.exe /win32icon:src\app.ico /lib:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll src\*.cs
-```
-
----
-
-## ?? Благодарности
-
-- **bol-van / zapret** — ядро фильтрации и десинхронизации сетевых пакетов (`winws2`).
-- **Flowseal / zapret-discord-youtube** — база стратегий обхода DPI.
+## Important
+- `build.bat` is saved as ASCII without a UTF-8 BOM, so `cmd.exe` reads `@echo off` correctly.
+- Runtime files were inherited from the supplied v2.7.6 archive; their exact provenance and redistribution rights have not been independently verified. Keep this complete package private until the third-party licensing review is finished.
+- v2.7.7 has not been compiled or run in this environment. Build and test it on Windows before treating it as a release.
+- Review `LICENSING_STATUS.md`, `RUNTIME_DEPENDENCIES.md`, and `THIRD_PARTY_NOTICES.md` before publishing any runtime binaries.

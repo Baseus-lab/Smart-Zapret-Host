@@ -1,22 +1,1700 @@
-﻿using System;using System.Collections.Generic;using System.Diagnostics;using System.IO;using System.Linq;using System.Net.NetworkInformation;using System.Net.Sockets;using System.Text;using System.Threading.Tasks;
-namespace SmartZapretHost {
-static class Engine {
-static string HostsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
-static string CachePath = Path.Combine(Program.BaseDir, "data", "hosts_cache.txt");
-static string MS = "# >>> SMART-ZAPRET-HOST >>>", ME = "# <<< SMART-ZAPRET-HOST <<<"; public static int TrackedZapretPid = -1;
-public static bool IsZapretRunning() { if (TrackedZapretPid > 0) { try { var p = Process.GetProcessById(TrackedZapretPid); if (!p.HasExited) return true; } catch { TrackedZapretPid = -1; } } return Process.GetProcessesByName("winws2").Length > 0 || Process.GetProcessesByName("winws").Length > 0; }
-public static bool IsHostsActive() { try { return File.Exists(HostsPath) && File.ReadAllText(HostsPath).Contains(MS); } catch { return false; } }
-public static bool IsTgRunning() { return Process.GetProcessesByName("TgWsProxy_windows").Length > 0; }
-public static string[] GetActiveAdapters() { return NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && !n.Description.Contains("Pseudo") && !n.Description.Contains("Bluetooth") && !n.Name.Contains("Teredo") && !n.Name.Contains("Radmin") && !n.Name.Contains("vEthernet")).Select(n => n.Name).ToArray(); }
-public static string GetCurrentDnsSummary() { try { var t = SettingsManager.Current.SelectedAdapter; var ni = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up && (string.IsNullOrEmpty(t) ? (!n.Name.Contains("Teredo") && !n.Name.Contains("Radmin") && !n.Name.Contains("vEthernet") && !n.Description.Contains("Pseudo")) : n.Name == t) && n.NetworkInterfaceType != NetworkInterfaceType.Loopback); if (ni == null) return "Нет сети"; var d = ni.GetIPProperties().DnsAddresses.Select(a => a.ToString()).Take(2).ToArray(); return d.Length > 0 ? string.Join(", ", d) : "DHCP (Авто)"; } catch { return "Неизвестно"; } }
-public static void UnlockHosts() { try { if (File.Exists(HostsPath)) File.SetAttributes(HostsPath, FileAttributes.Normal); } catch {} } 
-public static void SuspendHosts() { try { if (File.Exists(HostsPath)) { string txt = File.ReadAllText(HostsPath, Encoding.UTF8); int i1 = txt.IndexOf(MS), i2 = txt.IndexOf(ME); if (i1 >= 0 && i2 > i1) { txt = txt.Remove(i1, (i2 + ME.Length) - i1); UnlockHosts(); File.WriteAllText(HostsPath, txt.TrimEnd() + Environment.NewLine, new UTF8Encoding(false)); RunCmd("ipconfig", "/flushdns"); } } } catch {} }
-public static void RestoreHostsIfCached() { try { if (!File.Exists(CachePath) || IsHostsActive()) return; string blk = File.ReadAllText(CachePath, Encoding.UTF8); string cur = File.Exists(HostsPath) ? File.ReadAllText(HostsPath, Encoding.UTF8) : ""; UnlockHosts(); File.WriteAllText(HostsPath, cur.TrimEnd() + Environment.NewLine + blk + Environment.NewLine, new UTF8Encoding(false)); RunCmd("ipconfig", "/flushdns"); } catch {} }
-static string UserHostsPath = Path.Combine(Program.BaseDir, "data", "user_hosts.txt"), ProfDir = Path.Combine(Program.BaseDir, "profiles"); public static string GetUserHosts() { try { return File.Exists(UserHostsPath) ? File.ReadAllText(UserHostsPath, Encoding.UTF8) : ""; } catch { return ""; } } public static void SaveUserHosts(string t) { try { Directory.CreateDirectory(Path.GetDirectoryName(UserHostsPath)); File.WriteAllText(UserHostsPath, t ?? "", new UTF8Encoding(false)); } catch {} } public static string[] GetProfiles() { var l = new List<string> { "TURBO (Fast Start)", "The Isle Evrima (Sferum + MultiSplit)", "Flowseal General", "Flowseal ALT1 (Fake + Multisplit)", "Flowseal ALT2 (Multisplit sld)", "Flowseal ALT3 (Fake + Disorder)", "Flowseal ALT4 (BadSeq -10000)", "Flowseal ALT5 (BadSeq -66000)", "Flowseal ALT6 (Low TTL=4)", "Flowseal ALT7 (HostFakeSplit)", "Flowseal ALT8 (Split2 + SeqOvl)", "Flowseal ALT9 (Syndata + Fake)", "Flowseal Fake TLS Auto", "Twitch & Media" }; try { Directory.CreateDirectory(ProfDir); foreach (var f in Directory.GetFiles(ProfDir, "*.txt")) l.Add(Path.GetFileNameWithoutExtension(f)); } catch {} return l.ToArray(); } public static void SaveCustomProfile(string name, string args) { try { Directory.CreateDirectory(ProfDir); foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_'); File.WriteAllText(Path.Combine(ProfDir, name + ".txt"), args, new UTF8Encoding(false)); } catch {} }
-public const string AppVersion = "v2.7.3"; public static async Task<string> CheckUpdateAsync() { try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://api.github.com/repos/Baseus-lab/Smart-Zapret-Host/releases/latest"); req.UserAgent = "SmartZapretHost"; req.Timeout = 5000; using (var resp = await req.GetResponseAsync()) using (var sr = new System.IO.StreamReader(resp.GetResponseStream())) { string j = await sr.ReadToEndAsync(); int k = j.IndexOf("tag_name"); if (k > 0) { int q1 = j.IndexOf((char)34, k + 10) + 1; int q2 = j.IndexOf((char)34, q1); string tag = j.Substring(q1, q2 - q1); if (string.Compare(tag, AppVersion, true) > 0) return tag; } } } catch {} return null; } 
-public static void StopZapret(bool clearHosts = true) { RunCmd("taskkill", "/F /IM winws2.exe /T"); RunCmd("taskkill", "/F /IM winws.exe /T"); if (clearHosts) { RunCmd("sc.exe", "stop WinDivert"); } foreach (var p in Process.GetProcessesByName("winws2").Concat(Process.GetProcessesByName("winws"))) { try { p.Kill(); } catch {} } TrackedZapretPid = -1; if (clearHosts) SuspendHosts(); Logger.Info("Zapret", "Zapret и Smart Hosts остановлены"); }
-public static bool StartZapret(string profile, out string error) { error = ""; StopZapret(false); string bin = Path.Combine(Program.BaseDir, "bin", "winws2.exe"), lists = Path.Combine(Program.BaseDir, "lists") + Path.DirectorySeparatorChar, lua = Path.Combine(Program.BaseDir, "lua") + Path.DirectorySeparatorChar; if (!File.Exists(bin)) { error = "Не найден bin/winws2.exe"; Logger.Error("Zapret", error); return false; } string q = ((char)34).ToString(); string custFile = Path.Combine(ProfDir, profile + ".txt"); string tw = profile == "Twitch & Media" ? "--new --name=Discord --filter-udp=19294-19344,50000-50100 --filter-l7=discord,stun --payload=discord_ip_discovery,stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 --new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google --new --name=Twitch --filter-tcp=443 --hostlist-domains=twitch.tv,ttvnw.net,jtvnw.net,live-video.net,twitchcdn.net --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=3 --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google " : ""; string args = "--wf-tcp-out=80,443,2053,2083,2087,2096,8443 --wf-udp-out=443,19294-19344,50000-65535 --blob=zero4:0x00000000 --lua-init=@"+q+lua+"blobs.lua"+q+" --lua-init=@"+q+lua+"zapret-lib.lua"+q+" --lua-init=@"+q+lua+"zapret-antidpi.lua"+q+" --template=i --ipset-exclude="+q+lists+"ipset-exclude.txt"+q+" --ipset-exclude="+q+lists+"ipset-exclude-user.txt"+q+" --new --template=h --hostlist-exclude="+q+lists+"list-exclude.txt"+q+" --hostlist-exclude="+q+lists+"list-exclude-user.txt"+q+" --new --name=Discord --filter-udp=19294-19344,50000-65535 --filter-l7=discord,stun --payload=discord_ip_discovery,stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 --new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google --new --name=Quic --filter-l7=quic --hostlist="+q+lists+"list-general.txt"+q+" --hostlist="+q+lists+"list-general-user.txt"+q+" --import=h --import=i --payload=quic_initial --lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero --new --name=YT --filter-tcp=443 --hostlist="+q+lists+"list-google.txt"+q+" --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2 "+tw+"--new --name=TLS --filter-tcp=80,443 --hostlist="+q+lists+"list-general.txt"+q+" --hostlist="+q+lists+"list-general-user.txt"+q+" --import=h --import=i --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2"; if (profile == "ALT17 (BadSeq + Split2)") args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2", "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2"); if (profile == "ALT18 (Disorder + Fake)") args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2", "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld"); if (profile == "TURBO (Fast Start)") args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2", "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1").Replace("repeats=6","repeats=2"); if (File.Exists(custFile)) { string raw = File.ReadAllText(custFile, Encoding.UTF8).Trim(); if (raw.Length > 0) args = raw.Replace("%LISTS%", lists).Replace("%LUA%", lua); } try { var p = Process.Start(new ProcessStartInfo { FileName = bin, Arguments = args, WorkingDirectory = Path.Combine(Program.BaseDir, "bin"), WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false }); if (p != null) TrackedZapretPid = p.Id; RestoreHostsIfCached(); Logger.Info("Zapret", "Запущен профиль: " + profile, "PID: " + TrackedZapretPid); return true; } catch (Exception ex) { error = ex.Message; Logger.Error("Zapret", "Ошибка запуска", ex.ToString()); return false; } }
-public static void FixLists() { string ld = Path.Combine(Program.BaseDir, "lists"); Directory.CreateDirectory(ld); string gen = Path.Combine(ld, "list-general-user.txt"); var doms = new string[] { "discord.com", "gateway.discord.gg", "dl.discordapp.net", "discord.media", "modrinth.com", "", "", "", "curseforge.com", "", "", "edge.forgecdn.net", "mediafilez.forgecdn.net", "modrinth.com api.modrinth.com cdn.modrinth.com staging-api.modrinth.com curseforge.com api.curseforge.com www.curseforge.com edge.forgecdn.net mediafilez.forgecdn.net", "epicgames.dev api.epicgames.dev eos.epicgames.com onlineservices.epicgames.com epicgames.com ol.epicgames.com steampowered.com steamcommunity.com steamstatic.com", "twitch.tv", "ttvnw.net", "jtvnw.net", "twitchcdn.net", "live-video.net", "gql.twitch.tv", "usher.ttvnw.net", "github.com", "githubusercontent.com", "chatgpt.com", "openai.com", "gemini.google.com", "roblox.com", "rbxcdn.com", "tr.rbxcdn.com", "steamcommunity.com", "store.steampowered.com" }; var cur = File.Exists(gen) ? File.ReadAllLines(gen, Encoding.UTF8).ToList() : new List<string>(); var m = cur.Concat(doms).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); File.WriteAllLines(gen, m, new UTF8Encoding(false)); Logger.Info("Lists", "Списки обновлены (" + m.Length + " записей)"); } public static async Task<int> PingTcpAsync(string host, int port, int msTimeout = 1500) { var sw = Stopwatch.StartNew(); try { using (var tcp = new TcpClient()) { var t = tcp.ConnectAsync(host, port); if (await Task.WhenAny(t, Task.Delay(msTimeout)) == t && tcp.Connected) { sw.Stop(); return (int)sw.ElapsedMilliseconds; } } } catch {} return -1; } public static async Task<string> ApplySmartHostsAsync(IProgress<string> prog) { prog.Report("Создание бэкапа hosts..."); string bDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Zapret_Hosts_Backups"); Directory.CreateDirectory(bDir); try { File.Copy(HostsPath, Path.Combine(bDir, "hosts." + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".bak"), true); } catch {} var pools = new Dictionary<string, string[]> { { "YT", new string[] { "142.250.74.46", "142.250.74.142", "142.250.186.46", "172.217.22.14", "142.251.39.110" } }, { "DC", new string[] { "162.159.136.232", "162.159.128.233", "162.159.133.233" } }, { "RBX", new string[] { "13.33.235.105", "13.33.235.74", "18.64.211.77" } }, { "GH", new string[] { "185.199.110.133", "185.199.108.133", "185.199.109.133" } } }; var best = new Dictionary<string, string>(); foreach (var kv in pools) { prog.Report("Замер пинга " + kv.Key + "..."); string bIp = kv.Value[0]; int bMs = 9999; foreach (var ip in kv.Value) { int ms = await PingTcpAsync(ip, 443, 400); if (ms > 0 && ms < bMs) { bMs = ms; bIp = ip; } } best[kv.Key] = bIp; Logger.Info("SmartHosts", "Лучший узел " + kv.Key + ": " + bIp, bMs < 9999 ? bMs + " мс" : "резерв"); } var blk = new List<string> { "", MS, best["YT"] + " ytimg.com i.ytimg.com i1.ytimg.com i2.ytimg.com ggpht.com yt3.ggpht.com yt4.ggpht.com yt3.googleusercontent.com lh3.googleusercontent.com", best["DC"] + " discordapp.com cdn.discordapp.com media.discordapp.net images-ext-1.discordapp.net", best["RBX"] + " rbxcdn.com tr.rbxcdn.com t0.rbxcdn.com css.rbxcdn.com js.rbxcdn.com", best["GH"] + " release-assets.githubusercontent.com objects.githubusercontent.com" , ME }; string uh = GetUserHosts().Trim(); if (uh.Length > 0) blk.Insert(blk.Count - 1, uh); Directory.CreateDirectory(Path.GetDirectoryName(CachePath)); string joined = string.Join(Environment.NewLine, blk); File.WriteAllText(CachePath, joined, new UTF8Encoding(false)); string cur = File.Exists(HostsPath) ? File.ReadAllText(HostsPath, Encoding.UTF8) : ""; int i1 = cur.IndexOf(MS), i2 = cur.IndexOf(ME); if (i1 >= 0 && i2 > i1) cur = cur.Remove(i1, (i2 + ME.Length) - i1); UnlockHosts(); File.WriteAllText(HostsPath, cur.TrimEnd() + Environment.NewLine + joined + Environment.NewLine, new UTF8Encoding(false)); RunCmd("ipconfig", "/flushdns"); try { } catch {} return "Hosts обновлён (YT: " + best["YT"] + ", DC: " + best["DC"] + ")"; }
-public static async Task<string> AutoTuneAsync(IProgress<string> prog) { if(prog!=null) prog.Report("1/4 Проверка конфликтов и совместимости сети..."); foreach(var procName in new[]{"goodbyedpi","ciadpi","bdpi"}) { if(Process.GetProcessesByName(procName).Length > 0) { RunCmd("taskkill", "/F /IM " + procName + ".exe /T"); Logger.Warn("Conflict", "Остановлен конфликтующий процесс: " + procName); } } FixLists(); try { string ffDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Mozilla\Firefox\Profiles"); if (Directory.Exists(ffDir)) { foreach (string d in Directory.GetDirectories(ffDir)) { string ujs = Path.Combine(d, "user.js"); var lines = File.Exists(ujs) ? File.ReadAllLines(ujs, Encoding.UTF8).Where(l => !l.Contains("network.trr.mode") && !l.Contains("security.tls.enable_kyber") && !l.Contains("network.http.http3.enable")).ToList() : new List<string>(); lines.Add("user_pref(\"network.trr.mode\", 5);"); lines.Add("user_pref(\"security.tls.enable_kyber\", false);"); lines.Add("user_pref(\"network.http.http3.enable\", false);"); File.WriteAllLines(ujs, lines, new UTF8Encoding(false)); } } } catch {}  long yMs = await PingTcpAsync("77.88.8.8", 53, 300); long cMs = await PingTcpAsync("83.220.169.155", 53, 300); string dnsLabel = "Yandex (77.88.8.8)"; if (cMs >= 0 && (yMs < 0 || cMs + 8 < yMs)) { if (!GetCurrentDnsSummary().Contains("83.220.169.155")) SetDns("83.220.169.155", "212.109.195.93"); dnsLabel = "Comss (" + cMs + " мс)"; } else { if (!GetCurrentDnsSummary().Contains("77.88.8.8")) SetDns("77.88.8.8", "77.88.8.1"); if (yMs >= 0) dnsLabel = "Yandex (" + yMs + " мс)"; } if(prog!=null) prog.Report("2/4 Подбор быстрых IP (Smart Hosts)..."); string hRes = await ApplySmartHostsAsync(prog); string[] cands = new[]{ "The Isle Evrima (Sferum + MultiSplit)", "Flowseal ALT5 (BadSeq -66000)", "Flowseal ALT1 (Fake + Multisplit)", "Flowseal Fake TLS Auto", "Flowseal ALT7 (HostFakeSplit)", "Flowseal General" }; string bestAlt = cands[0]; bool found = false; System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12; foreach(string alt in cands){ if(prog!=null) prog.Report("3/4 Тест видео YouTube и Discord: "+alt+"..."); string err; if(!IsZapretRunning() || SettingsManager.Current.SelectedProfile != alt){ if(!StartZapret(alt, out err)) continue; SettingsManager.Current.SelectedProfile = alt; await Task.Delay(550); } bool ok = (await PingTcpAsync("142.250.74.46", 443, 500)) >= 0; if(ok){ bestAlt = alt; found = true; break; } } if(!found){ string fErr; StartZapret(bestAlt, out fErr); } SettingsManager.Current.SelectedProfile = bestAlt; SettingsManager.Save(); string summary = "4/4 Готово! DNS: " + dnsLabel + " - " + hRes + " - Профиль: " + bestAlt; Logger.Info("AutoTune", summary); return summary; } public static void ResetDnsOnly() { foreach (string a in GetActiveAdapters()) { RunCmd("netsh", "interface ip set dns \"" + a + "\" dhcp"); } RunCmd("ipconfig", "/flushdns"); Logger.Info("DNS", "Кастомный DNS отключён (DHCP / Авто)"); } public static void SetDns(string d1, string d2) { string t = SettingsManager.Current.SelectedAdapter; string q = ((char)34).ToString(); foreach (var ni in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && (string.IsNullOrEmpty(t) ? (!n.Name.Contains("Teredo") && !n.Name.Contains("Radmin") && !n.Name.Contains("vEthernet") && !n.Description.Contains("Pseudo")) : n.Name == t))) { if (string.IsNullOrEmpty(SettingsManager.Current.SavedOriginalDns)) { var orig = ni.GetIPProperties().DnsAddresses.Select(a => a.ToString()).Take(2).ToArray(); if (orig.Length > 0) { SettingsManager.Current.SavedOriginalDns = string.Join(",", orig); SettingsManager.Save(); } } RunCmd("netsh", "interface ip set dns "+q+ni.Name+q+" static "+d1); if (!string.IsNullOrEmpty(d2)) RunCmd("netsh", "interface ip add dns "+q+ni.Name+q+" "+d2+" index=2"); Logger.Info("DNS", "Назначен DNS для "+ni.Name, d1+", "+d2); } RunCmd("ipconfig", "/flushdns"); } public static void ResetAll() { SuspendHosts(); if (File.Exists(CachePath)) { try { File.Delete(CachePath); } catch {} } string t = SettingsManager.Current.SelectedAdapter; string q = ((char)34).ToString(); foreach (var ni in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && (string.IsNullOrEmpty(t) ? (!n.Name.Contains("Teredo") && !n.Name.Contains("Radmin") && !n.Name.Contains("vEthernet") && !n.Description.Contains("Pseudo")) : n.Name == t))) { if (!string.IsNullOrEmpty(SettingsManager.Current.SavedOriginalDns)) { var p = SettingsManager.Current.SavedOriginalDns.Split(','); RunCmd("netsh", "interface ip set dns "+q+ni.Name+q+" static "+p[0]); if (p.Length > 1) RunCmd("netsh", "interface ip add dns "+q+ni.Name+q+" "+p[1]+" index=2"); } else RunCmd("netsh", "interface ip set dns "+q+ni.Name+q+" dhcp"); } SettingsManager.Current.SavedOriginalDns = ""; SettingsManager.Save(); RunCmd("ipconfig", "/flushdns"); Logger.Info("Rollback", "Hosts очищен, DNS восстановлен"); } public static async Task<bool> DownloadTgProxyAsync(IProgress<string> prog) { string exe = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe"); if (File.Exists(exe)) return true; prog.Report("Скачивание TgWsProxy v1.12.0..."); Logger.Info("TGProxy", "Загрузка TgWsProxy_windows.exe..."); await Task.Run(() => RunCmd("curl.exe", "-fL --connect-timeout 15 --max-time 120 -o " + ((char)34) + exe + ((char)34) + " " + "https://github.com/Flowseal/tg-ws-proxy/releases/download/v1.12.0/TgWsProxy_windows.exe")); bool ok = File.Exists(exe) && new FileInfo(exe).Length > 1000000; if (!ok) { try { if (File.Exists(exe)) File.Delete(exe); } catch {} Logger.Error("TGProxy", "Ошибка загрузки TgWsProxy"); } else Logger.Info("TGProxy", "TgWsProxy_windows.exe загружен"); return ok; } 
-public static bool StartTgProxy(out string error) { error = ""; string exe = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe"); if (!File.Exists(exe)) { error = "Поместите TgWsProxy_windows.exe в папку программы"; Logger.Warn("TGProxy", error); return false; } try { foreach (var p in Process.GetProcessesByName("TgWsProxy_windows")) { try { p.Kill(); } catch {} } Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = Program.BaseDir }); Logger.Info("TGProxy", "TG WS Proxy запущен"); return true; } catch (Exception ex) { error = ex.Message; Logger.Error("TGProxy", error); return false; } } public static void SetAutostart(bool en) { string exe = Process.GetCurrentProcess().MainModule.FileName; RunCmd("schtasks", "/delete /tn SmartZapretHost /f"); if (en) { string tr = ((char)34) + exe + ((char)34) + " -tray"; RunCmd("schtasks", "/create /tn SmartZapretHost /tr " + ((char)34) + tr + ((char)34) + " /sc onlogon /delay 0000:05 /rl highest /f"); Logger.Info("Settings", "Автозапуск в трей включён"); } else { Logger.Info("Settings", "Автозапуск отключён"); } } public static bool IsAutostartEnabled() { try { var p = Process.Start(new ProcessStartInfo { FileName = "schtasks", Arguments = "/query /tn SmartZapretHost", CreateNoWindow = true, UseShellExecute = false }); if (p != null) { p.WaitForExit(1500); return p.ExitCode == 0; } } catch {} return false; } public static void RunCmd(string f, string a) { try { var p = Process.Start(new ProcessStartInfo { FileName = f, Arguments = a, WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false }); if (p != null) p.WaitForExit(f == "curl.exe" ? 120000 : 3000); } catch {} } }}
+﻿using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.Security;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
+namespace SmartZapretHost
+{
+    static class Engine
+    {
+        private static readonly string HostsPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
+        private static readonly string DataDir = Path.Combine(Program.BaseDir, "data");
+        private static readonly string CachePath = Path.Combine(DataDir, "hosts_cache.txt");
+        private static readonly string UserHostsPath = Path.Combine(DataDir, "user_hosts.txt");
+        private static readonly string ProfDir = Path.Combine(Program.BaseDir, "profiles");
+        private static readonly string PidPath = Path.Combine(DataDir, "winws2.pid");
+        private static readonly string MarkerStart = "# >>> SMART-ZAPRET-HOST >>>";
+        private static readonly string MarkerEnd = "# <<< SMART-ZAPRET-HOST <<<";
+        private const long MaxSafeHostsBytes = 5 * 1024 * 1024;
+        private static readonly Regex DomainPattern = new Regex(@"^\^?[a-z0-9*_-]+(\.[a-z0-9*_-]+)+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static int _trackedZapretPid = -1;
+        private static int _dnsQueryId;
+
+        private sealed class HostProbePool
+        {
+            public readonly string Key;
+            public readonly string ServerName;
+            public readonly string[] Addresses;
+
+            public HostProbePool(string key, string serverName, string[] addresses)
+            {
+                Key = key;
+                ServerName = serverName;
+                Addresses = addresses;
+            }
+        }
+
+        private sealed class HttpsProbeResult
+        {
+            public readonly bool HttpResponseReceived;
+            public readonly int StatusCode;
+            public readonly int ElapsedMilliseconds;
+            public readonly string Error;
+
+            public HttpsProbeResult(bool received, int statusCode, int elapsedMilliseconds, string error)
+            {
+                HttpResponseReceived = received;
+                StatusCode = statusCode;
+                ElapsedMilliseconds = elapsedMilliseconds;
+                Error = error ?? "";
+            }
+
+            public string ToLogText()
+            {
+                if (!HttpResponseReceived)
+                    return "HTTPS-ответ не получен" + (String.IsNullOrWhiteSpace(Error) ? "" : ": " + Error);
+                string serverState = StatusCode >= 400 && StatusCode < 500
+                    ? " (сервер ответил, но запрос отклонён/путь не найден)"
+                    : StatusCode >= 500 ? " (ошибка сервера; TLS/HTTP доступны)" : "";
+                return "HTTP " + StatusCode + " / " + ElapsedMilliseconds + " мс" + serverState;
+            }
+        }
+
+        public static int TrackedZapretPid
+        {
+            get { return _trackedZapretPid; }
+            set { _trackedZapretPid = value; }
+        }
+
+        public const string AppVersion = "v2.7.9";
+
+        private static void Report(IProgress<string> progress, string message)
+        {
+            if (progress != null) progress.Report(message);
+        }
+
+        private static bool IsAdapterExcluded(NetworkInterface adapter)
+        {
+            string name = adapter.Name ?? "";
+            string description = adapter.Description ?? "";
+            return adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                name.IndexOf("Teredo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Radmin", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("vEthernet", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                description.IndexOf("Pseudo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                description.IndexOf("Bluetooth", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static IEnumerable<NetworkInterface> GetSelectedAdapters()
+        {
+            string selected = SettingsManager.Current.SelectedAdapter;
+            return NetworkInterface.GetAllNetworkInterfaces().Where(delegate(NetworkInterface adapter)
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up || IsAdapterExcluded(adapter)) return false;
+                return String.IsNullOrEmpty(selected) || String.Equals(adapter.Name, selected, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        public static string[] GetActiveAdapters()
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(delegate(NetworkInterface adapter)
+                {
+                    return adapter.OperationalStatus == OperationalStatus.Up && !IsAdapterExcluded(adapter);
+                })
+                .Select(delegate(NetworkInterface adapter) { return adapter.Name; })
+                .Where(delegate(string name) { return !String.IsNullOrWhiteSpace(name); })
+                .ToArray();
+        }
+
+        public static string GetCurrentDnsSummary()
+        {
+            try
+            {
+                NetworkInterface adapter = GetSelectedAdapters().FirstOrDefault();
+                if (adapter == null) return "Нет выбранной сети";
+                string[] dns = adapter.GetIPProperties().DnsAddresses.Select(delegate(IPAddress ip)
+                {
+                    return ip.ToString();
+                }).Take(2).ToArray();
+                return dns.Length > 0 ? String.Join(", ", dns) : "DHCP (Авто)";
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("DNS", "Не удалось прочитать DNS", ex.Message);
+                return "Неизвестно";
+            }
+        }
+
+        private static void EnsureHostsFileSizeSafe()
+        {
+            if (!File.Exists(HostsPath)) return;
+            long size = new FileInfo(HostsPath).Length;
+            if (size > MaxSafeHostsBytes)
+                throw new InvalidOperationException(
+                    "Системный файл hosts повреждён или слишком велик (" + (size / (1024 * 1024)) +
+                    " МБ, лимит 5 МБ). Очистите C:\\Windows\\System32\\drivers\\etc\\hosts вручную перед использованием Smart Hosts.");
+        }
+
+        public static bool IsHostsActive()
+        {
+            try
+            {
+                if (!File.Exists(HostsPath)) return false;
+                if (new FileInfo(HostsPath).Length > MaxSafeHostsBytes) return false;
+                string text = File.ReadAllText(HostsPath, Encoding.Default);
+                return text.IndexOf(MarkerStart, StringComparison.Ordinal) >= 0 &&
+                    text.IndexOf(MarkerEnd, StringComparison.Ordinal) >= 0;
+            }
+            catch { return false; }
+        }
+
+        public static bool IsTgRunning()
+        {
+            try
+            {
+                string expected = Path.GetFullPath(Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe"));
+                foreach (Process process in Process.GetProcessesByName("TgWsProxy_windows"))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            if (String.Equals(Path.GetFullPath(process.MainModule.FileName), expected, StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsSamePath(string left, string right)
+        {
+            try
+            {
+                return String.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        private static Process FindOwnedZapretProcess()
+        {
+            string expectedExe = Path.Combine(Program.BaseDir, "bin", "winws2.exe");
+            Process[] candidates;
+            try { candidates = Process.GetProcessesByName("winws2"); }
+            catch { return null; }
+            foreach (Process candidate in candidates)
+            {
+                try
+                {
+                    if (!candidate.HasExited && IsSamePath(candidate.MainModule.FileName, expectedExe))
+                        return candidate;
+                }
+                catch { }
+                candidate.Dispose();
+            }
+            return null;
+        }
+
+        private static Process GetOwnedZapretProcess()
+        {
+            int pid = _trackedZapretPid;
+            if (pid <= 0 && File.Exists(PidPath))
+            {
+                try { Int32.TryParse(File.ReadAllText(PidPath).Trim(), out pid); }
+                catch { pid = -1; }
+            }
+
+            if (pid > 0)
+            {
+                try
+                {
+                    Process process = Process.GetProcessById(pid);
+                    if (!process.HasExited && IsSamePath(process.MainModule.FileName,
+                        Path.Combine(Program.BaseDir, "bin", "winws2.exe")))
+                        return process;
+                    process.Dispose();
+                }
+                catch { }
+            }
+
+            // Recover an owned process even if the PID file is stale or came from v2.7.3.
+            return FindOwnedZapretProcess();
+        }
+
+        public static bool IsZapretRunning()
+        {
+            using (Process process = GetOwnedZapretProcess())
+            {
+                return process != null && !process.HasExited;
+            }
+        }
+
+        public static void UnlockHosts()
+        {
+            try
+            {
+                if (File.Exists(HostsPath)) File.SetAttributes(HostsPath, FileAttributes.Normal);
+            }
+            catch (Exception ex) { Logger.Warn("Hosts", "Не удалось изменить атрибуты hosts", ex.Message); }
+        }
+
+        private static void WriteTextAtomic(string path, string contents)
+        {
+            string directory = Path.GetDirectoryName(path);
+            if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            string temp = path + ".szh.tmp";
+            File.WriteAllText(temp, contents, new UTF8Encoding(false));
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.SetAttributes(path, FileAttributes.Normal);
+                    try { File.Replace(temp, path, null); }
+                    catch
+                    {
+                        File.Copy(temp, path, true);
+                        File.Delete(temp);
+                    }
+                }
+                else File.Move(temp, path);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch { }
+            }
+        }
+
+        private static string ReadHostsText()
+        {
+            if (!File.Exists(HostsPath)) return "";
+            EnsureHostsFileSizeSafe();
+            return File.ReadAllText(HostsPath, Encoding.Default);
+        }
+
+        private static string RemoveManagedHostsBlock(string text)
+        {
+            int start = text.IndexOf(MarkerStart, StringComparison.Ordinal);
+            int end = text.IndexOf(MarkerEnd, StringComparison.Ordinal);
+            if (start < 0 && end < 0) return text;
+            if (start < 0 || end < start)
+                throw new InvalidOperationException("В hosts найден неполный блок Smart-Zapret-Host. Автоматическое изменение отменено, чтобы не повредить файл.");
+            int endAfter = end + MarkerEnd.Length;
+            if (endAfter < text.Length && text[endAfter] == '\r') endAfter++;
+            if (endAfter < text.Length && text[endAfter] == '\n') endAfter++;
+            return text.Remove(start, endAfter - start);
+        }
+
+        // Remove Roblox game/API mappings but preserve the dedicated thumbnail CDN mapping.
+        // Other user/system entries are preserved during a temporary probe failure.
+        private static string RemoveRobloxMappingsFromManagedBlock(string text)
+        {
+            int start = text.IndexOf(MarkerStart, StringComparison.Ordinal);
+            int end = text.IndexOf(MarkerEnd, StringComparison.Ordinal);
+            if (start < 0 && end < 0) return text;
+            if (start < 0 || end < start)
+                throw new InvalidOperationException("В hosts найден неполный блок Smart-Zapret-Host. Автоматическая очистка Roblox отменена, чтобы не повредить файл.");
+
+            int endAfter = end + MarkerEnd.Length;
+            if (endAfter < text.Length && text[endAfter] == '\r') endAfter++;
+            if (endAfter < text.Length && text[endAfter] == '\n') endAfter++;
+
+            string before = text.Substring(0, start);
+            string managed = text.Substring(start, endAfter - start);
+            string after = text.Substring(endAfter);
+            List<string> cleanedLines = new List<string>();
+            foreach (string rawLine in managed.Replace("\r", "").Split('\n'))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0)
+                {
+                    cleanedLines.Add("");
+                    continue;
+                }
+                if (line.StartsWith("#", StringComparison.Ordinal))
+                {
+                    cleanedLines.Add(line);
+                    continue;
+                }
+
+                string[] parts = Regex.Split(line, @"\s+");
+                IPAddress ip;
+                if (parts.Length < 2 || !IPAddress.TryParse(parts[0], out ip))
+                {
+                    cleanedLines.Add(line);
+                    continue;
+                }
+
+                List<string> domains = new List<string>();
+                for (int i = 1; i < parts.Length; i++)
+                {
+                    string domain = parts[i].Trim();
+                    if (!IsRobloxDomain(domain) || IsRobloxThumbnailDomain(domain)) domains.Add(domain);
+                }
+                if (domains.Count > 0)
+                    cleanedLines.Add(ip + " " + String.Join(" ", domains.ToArray()));
+            }
+
+            return before + String.Join(Environment.NewLine, cleanedLines.ToArray()) + after;
+        }
+
+        public static void SuspendHosts()
+        {
+            try
+            {
+                if (!File.Exists(HostsPath)) return;
+                string current = ReadHostsText();
+                string cleaned = RemoveManagedHostsBlock(current);
+                if (!String.Equals(current, cleaned, StringComparison.Ordinal))
+                {
+                    UnlockHosts();
+                    WriteTextAtomic(HostsPath, cleaned.TrimEnd() + Environment.NewLine);
+                    RunCmd("ipconfig", "/flushdns");
+                    Logger.Info("Hosts", "Собственный блок hosts удалён");
+                }
+            }
+            catch (Exception ex) { Logger.Error("Hosts", "Не удалось удалить блок hosts", ex.Message); }
+        }
+
+        public static void RestoreHostsIfCached()
+        {
+            try
+            {
+                if (!File.Exists(CachePath) || IsHostsActive()) return;
+                string block = File.ReadAllText(CachePath, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(block)) return;
+                string current = ReadHostsText();
+                current = RemoveManagedHostsBlock(current);
+                UnlockHosts();
+                WriteTextAtomic(HostsPath, current.TrimEnd() + Environment.NewLine + block + Environment.NewLine);
+                RunCmd("ipconfig", "/flushdns");
+                Logger.Info("Hosts", "Сохранённый блок hosts восстановлен");
+            }
+            catch (Exception ex) { Logger.Error("Hosts", "Не удалось восстановить hosts", ex.Message); }
+        }
+
+        public static string GetUserHosts()
+        {
+            try { return File.Exists(UserHostsPath) ? File.ReadAllText(UserHostsPath, Encoding.UTF8) : ""; }
+            catch (Exception ex) { Logger.Warn("Hosts", "Не удалось прочитать пользовательские hosts", ex.Message); return ""; }
+        }
+
+        public static void SaveUserHosts(string text)
+        {
+            try
+            {
+                Directory.CreateDirectory(DataDir);
+                File.WriteAllText(UserHostsPath, text ?? "", new UTF8Encoding(false));
+                Logger.Info("Hosts", "Пользовательские записи сохранены");
+            }
+            catch (Exception ex) { Logger.Error("Hosts", "Не удалось сохранить пользовательские записи", ex.Message); throw; }
+        }
+
+        private static bool IsValidDomainToken(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return false;
+            return DomainPattern.IsMatch(value.Trim());
+        }
+
+        private static bool IsRobloxDomain(string value)
+        {
+            string domain = value.Trim().TrimStart('^').ToLowerInvariant();
+            return domain == "roblox.com" || domain.EndsWith(".roblox.com", StringComparison.Ordinal) ||
+                domain == "rbxcdn.com" || domain.EndsWith(".rbxcdn.com", StringComparison.Ordinal);
+        }
+
+        // Only the thumbnail CDN hostname is allowed in hosts. Roblox game/API domains remain
+        // excluded from SmartHosts and are kept in the Zapret hostlist-exclude list.
+        private static bool IsRobloxThumbnailDomain(string value)
+        {
+            return String.Equals(value.Trim().TrimStart('^'), "tr.rbxcdn.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string[] GetManagedHostAddressesForDomain(string text, string wantedDomain)
+        {
+            List<string> addresses = new List<string>();
+            int start = text.IndexOf(MarkerStart, StringComparison.Ordinal);
+            int end = text.IndexOf(MarkerEnd, StringComparison.Ordinal);
+            if (start < 0 || end < start) return addresses.ToArray();
+
+            string managed = text.Substring(start, end - start);
+            foreach (string rawLine in managed.Replace("\r", "").Split('\n'))
+            {
+                string[] parts = Regex.Split(rawLine.Trim(), @"\s+");
+                IPAddress ip;
+                if (parts.Length < 2 || !IPAddress.TryParse(parts[0], out ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
+                for (int i = 1; i < parts.Length; i++)
+                {
+                    if (String.Equals(parts[i], wantedDomain, StringComparison.OrdinalIgnoreCase))
+                    {
+                        addresses.Add(ip.ToString());
+                        break;
+                    }
+                }
+            }
+            return addresses.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        private static void MergeDomainList(string path, IEnumerable<string> requiredDomains, bool excludeRoblox)
+        {
+            List<string> output = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (File.Exists(path))
+            {
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    string trimmed = line.Trim();
+                    if (trimmed.Length == 0) continue;
+                    if (trimmed.StartsWith("#", StringComparison.Ordinal))
+                    {
+                        if (seen.Add(trimmed)) output.Add(trimmed);
+                        continue;
+                    }
+                    // Older builds accidentally wrote space-separated domain groups and comment words as entries.
+                    foreach (string token in Regex.Split(trimmed, @"[\s,;]+"))
+                    {
+                        string domain = token.Trim();
+                        if (!IsValidDomainToken(domain) || (excludeRoblox && IsRobloxDomain(domain))) continue;
+                        if (seen.Add(domain)) output.Add(domain);
+                    }
+                }
+            }
+
+            foreach (string required in requiredDomains)
+            {
+                foreach (string token in Regex.Split(required ?? "", @"[\s,;]+"))
+                {
+                    string domain = token.Trim();
+                    if (!IsValidDomainToken(domain) || (excludeRoblox && IsRobloxDomain(domain))) continue;
+                    if (seen.Add(domain)) output.Add(domain);
+                }
+            }
+
+            File.WriteAllLines(path, output.ToArray(), new UTF8Encoding(false));
+        }
+
+        public static void FixLists()
+        {
+            try
+            {
+                string lists = Path.Combine(Program.BaseDir, "lists");
+                Directory.CreateDirectory(lists);
+                string generalUser = Path.Combine(lists, "list-general-user.txt");
+                string excludeUser = Path.Combine(lists, "list-exclude-user.txt");
+
+                string[] required = new string[]
+                {
+                    "speedtest.net", "cdnst.net", "store.steampowered.com",
+                    "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com", "gemini.google.com",
+                    "twitch.tv", "ttvnw.net", "jtvnw.net", "twitchcdn.net", "ext-twitch.tv", "assets.twitch.tv",
+                    "live-video.net", "gql.twitch.tv", "usher.ttvnw.net",
+                    "cloudfront.net", "amazon-adsystem.com", "scorecardresearch.com",
+                    "google.com", "github.com", "githubusercontent.com", "virustotal.com", "share.google",
+                    "discord.com", "gateway.discord.gg", "dl.discordapp.net", "discord.media",
+                    "modrinth.com", "api.modrinth.com", "cdn.modrinth.com", "staging-api.modrinth.com",
+                    "curseforge.com", "api.curseforge.com", "www.curseforge.com", "edge.forgecdn.net", "mediafilez.forgecdn.net",
+                    "epicgames.dev", "api.epicgames.dev", "eos.epicgames.com", "onlineservices.epicgames.com",
+                    "epicgames.com", "ol.epicgames.com", "findtheisle.com", "api.findtheisle.com"
+                };
+                MergeDomainList(generalUser, required, true);
+                MergeDomainList(excludeUser, new string[]
+                {
+                    "roblox.com", "thumbnails.roblox.com", "rbxcdn.com", "tr.rbxcdn.com", "images.rbxcdn.com",
+                    "t0.rbxcdn.com", "t1.rbxcdn.com", "t2.rbxcdn.com", "t3.rbxcdn.com",
+                    "t4.rbxcdn.com", "t5.rbxcdn.com", "t6.rbxcdn.com", "t7.rbxcdn.com"
+                }, false);
+                Logger.Info("Lists", "Списки очищены; Roblox и rbxcdn исключены из общих правил Zapret, CDN миниатюр проверяется отдельно");
+            }
+            catch (Exception ex) { Logger.Error("Lists", "Не удалось обновить списки", ex.Message); throw; }
+        }
+
+        public static string[] GetProfiles()
+        {
+            List<string> profiles = new List<string>
+            {
+                "The Isle Evrima (Sferum + MultiSplit)",
+                "TURBO (Fast Start)",
+                "Flowseal General",
+                "ALT17 (BadSeq + Split2)",
+                "ALT18 (Disorder + Fake)",
+                "Twitch & Media"
+            };
+            try
+            {
+                Directory.CreateDirectory(ProfDir);
+                foreach (string file in Directory.GetFiles(ProfDir, "*.txt"))
+                    profiles.Add(Path.GetFileNameWithoutExtension(file));
+            }
+            catch (Exception ex) { Logger.Warn("Profiles", "Не удалось прочитать папку profiles", ex.Message); }
+            return profiles.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        public static void SaveCustomProfile(string name, string args)
+        {
+            if (String.IsNullOrWhiteSpace(name)) throw new ArgumentException("Укажите имя профиля.");
+            string safeName = name.Trim();
+            foreach (char invalid in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(invalid, '_');
+            safeName = safeName.TrimEnd('.', ' ');
+            if (safeName.Length == 0 || safeName == "." || safeName == "..")
+                throw new ArgumentException("Некорректное имя профиля.");
+            try
+            {
+                Directory.CreateDirectory(ProfDir);
+                File.WriteAllText(Path.Combine(ProfDir, safeName + ".txt"), args ?? "", new UTF8Encoding(false));
+                Logger.Info("Profiles", "Сохранён пользовательский профиль: " + safeName);
+            }
+            catch (Exception ex) { Logger.Error("Profiles", "Не удалось сохранить профиль", ex.Message); throw; }
+        }
+
+        private static Version ParseVersion(string tag)
+        {
+            if (String.IsNullOrWhiteSpace(tag)) return new Version(0, 0, 0, 0);
+            string clean = Regex.Replace(tag.Trim(), "^[vV]", "");
+            int dash = clean.IndexOf('-');
+            if (dash >= 0) clean = clean.Substring(0, dash);
+            Version parsed;
+            if (Version.TryParse(clean, out parsed)) return parsed;
+            return new Version(0, 0, 0, 0);
+        }
+
+        public static async Task<string> CheckUpdateAsync()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(
+                    "https://api.github.com/repos/Baseus-lab/Smart-Zapret-Host/releases/latest");
+                request.UserAgent = "SmartZapretHost/" + AppVersion;
+                request.Timeout = 7000;
+                request.ReadWriteTimeout = 7000;
+                using (WebResponse response = await request.GetResponseAsync())
+                using (StreamReader reader = new StreamReader(response.GetResponseStream()))
+                {
+                    string json = await reader.ReadToEndAsync();
+                    Match match = Regex.Match(json, "\\\"tag_name\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
+                    if (!match.Success) return null;
+                    string tag = match.Groups[1].Value;
+                    return ParseVersion(tag) > ParseVersion(AppVersion) ? tag : null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Update", "Проверка обновлений недоступна", ex.Message);
+                return null;
+            }
+        }
+
+        private static string Quote(string value)
+        {
+            return "\"" + value.Replace("\"", "\\\"") + "\"";
+        }
+
+        private static string BuildDefaultArguments(string lists, string lua)
+        {
+            StringBuilder args = new StringBuilder();
+            args.Append("--wf-tcp-out=80,443,2053,2083,2087,2096,8443 ");
+            args.Append("--wf-udp-out=443,19294-19344,50000-65535 ");
+            args.Append("--blob=zero4:0x00000000 ");
+            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "blobs.lua"))).Append(' ');
+            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "zapret-lib.lua"))).Append(' ');
+            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "zapret-antidpi.lua"))).Append(' ');
+            args.Append("--template=i --ipset-exclude=").Append(Quote(Path.Combine(lists, "ipset-exclude.txt"))).Append(' ');
+            args.Append("--ipset-exclude=").Append(Quote(Path.Combine(lists, "ipset-exclude-user.txt"))).Append(' ');
+            args.Append("--new --template=h --hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude.txt"))).Append(' ');
+            args.Append("--hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude-user.txt"))).Append(' ');
+            args.Append("--new --name=Discord --filter-udp=19294-19344,50000-65535 --filter-l7=discord,stun ");
+            args.Append("--payload=discord_ip_discovery,stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 ");
+            args.Append("--new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media ");
+            args.Append("--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4 ");
+            args.Append("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google ");
+            args.Append("--new --name=Quic --filter-l7=quic ");
+            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
+            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
+            args.Append("--import=h --import=i --payload=quic_initial ");
+            args.Append("--lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero ");
+            args.Append("--new --name=YT --filter-tcp=443 --hostlist=").Append(Quote(Path.Combine(lists, "list-google.txt"))).Append(' ');
+            args.Append("--payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 ");
+            args.Append("--lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2 ");
+            args.Append("--new --name=TLS --filter-tcp=80,443 ");
+            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
+            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
+            args.Append("--import=h --import=i --payload=tls_client_hello,http_req ");
+            args.Append("--lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 ");
+            args.Append("--lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2");
+            return args.ToString();
+        }
+
+        private static string ExpandProfilePaths(string raw, string lists, string lua)
+        {
+            Regex pathOption = new Regex(@"(?<prefix>--(?:lua-init|hostlist(?:-exclude)?|ipset(?:-exclude)?)=@?)(?<root>%LISTS%|%LUA%)(?<file>[^\s""]+)", RegexOptions.IgnoreCase);
+            return pathOption.Replace(raw, delegate(Match match)
+            {
+                string root = match.Groups["root"].Value.Equals("%LUA%", StringComparison.OrdinalIgnoreCase) ? lua : lists;
+                string file = match.Groups["file"].Value.Trim('"');
+                return match.Groups["prefix"].Value + Quote(Path.Combine(root, file));
+            });
+        }
+
+        public static bool StartZapret(string profile, out string error)
+        {
+            error = "";
+            if (String.IsNullOrWhiteSpace(profile))
+            {
+                error = "Не выбран профиль.";
+                return false;
+            }
+
+            string bin = Path.Combine(Program.BaseDir, "bin", "winws2.exe");
+            string lists = Path.Combine(Program.BaseDir, "lists");
+            string lua = Path.Combine(Program.BaseDir, "lua");
+            if (!File.Exists(bin)) { error = "Не найден bin/winws2.exe"; Logger.Error("Zapret", error); return false; }
+
+            string[] requiredFiles = new string[]
+            {
+                Path.Combine(lua, "blobs.lua"), Path.Combine(lua, "zapret-lib.lua"), Path.Combine(lua, "zapret-antidpi.lua"),
+                Path.Combine(lists, "ipset-exclude.txt"), Path.Combine(lists, "ipset-exclude-user.txt"),
+                Path.Combine(lists, "list-exclude.txt"), Path.Combine(lists, "list-exclude-user.txt"),
+                Path.Combine(lists, "list-general.txt"), Path.Combine(lists, "list-general-user.txt"),
+                Path.Combine(lists, "list-google.txt")
+            };
+            string missing = requiredFiles.FirstOrDefault(delegate(string file) { return !File.Exists(file); });
+            if (missing != null)
+            {
+                error = "Не найден обязательный файл: " + missing;
+                Logger.Error("Zapret", error);
+                return false;
+            }
+
+            try
+            {
+                string args = BuildDefaultArguments(lists, lua);
+                string profilePath = Path.Combine(ProfDir, Path.GetFileName(profile) + ".txt");
+                if (File.Exists(profilePath))
+                {
+                    string raw = File.ReadAllText(profilePath, Encoding.UTF8).Trim();
+                    if (raw.Length > 0) args = ExpandProfilePaths(raw, lists, lua);
+                }
+                else if (profile.Equals("TURBO (Fast Start)", StringComparison.OrdinalIgnoreCase))
+                {
+                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
+                        "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1");
+                }
+                else if (profile.Equals("Twitch & Media", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Discord rules are already present in the base arguments. Add only Twitch here.
+                    args += " --new --name=Twitch --filter-tcp=443 --hostlist-domains=twitch.tv,ttvnw.net,jtvnw.net,live-video.net,twitchcdn.net " +
+                        "--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=3 " +
+                        "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google";
+                }
+                else if (profile.Equals("ALT17 (BadSeq + Split2)", StringComparison.OrdinalIgnoreCase))
+                {
+                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
+                        "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2");
+                }
+                else if (profile.Equals("ALT18 (Disorder + Fake)", StringComparison.OrdinalIgnoreCase))
+                {
+                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
+                        "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld");
+                }
+
+                // All required files and profile arguments are validated; now switch from the previous profile.
+                StopZapret(false);
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = bin;
+                start.Arguments = args;
+                start.WorkingDirectory = Path.Combine(Program.BaseDir, "bin");
+                start.WindowStyle = ProcessWindowStyle.Hidden;
+                start.CreateNoWindow = true;
+                start.UseShellExecute = false;
+
+                Process process = Process.Start(start);
+                if (process == null) throw new InvalidOperationException("Windows не создала процесс winws2.exe.");
+                _trackedZapretPid = process.Id;
+
+                // Many configuration errors make winws2 exit immediately; detect that instead of reporting a false success.
+                if (process.WaitForExit(1200))
+                {
+                    int exitCode = process.ExitCode;
+                    process.Dispose();
+                    _trackedZapretPid = -1;
+                    error = "winws2.exe завершился сразу (код " + exitCode + "). Проверьте профиль и файлы bin/lua/lists.";
+                    Logger.Error("Zapret", "Не удалось запустить профиль: " + profile, error);
+                    return false;
+                }
+
+                Directory.CreateDirectory(DataDir);
+                File.WriteAllText(PidPath, process.Id.ToString(), Encoding.ASCII);
+                process.Dispose();
+                RestoreHostsIfCached();
+                Logger.Info("Zapret", "Запущен профиль: " + profile, "PID: " + _trackedZapretPid);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _trackedZapretPid = -1;
+                error = ex.Message;
+                Logger.Error("Zapret", "Ошибка запуска", ex.ToString());
+                return false;
+            }
+        }
+
+        public static void StopZapret(bool clearHosts = true)
+        {
+            try
+            {
+                using (Process process = GetOwnedZapretProcess())
+                {
+                    if (process != null)
+                    {
+                        try
+                        {
+                            process.Kill();
+                            process.WaitForExit(2500);
+                            Logger.Info("Zapret", "Остановлен собственный процесс winws2", "PID: " + process.Id);
+                        }
+                        catch (Exception ex) { Logger.Warn("Zapret", "Не удалось остановить winws2", ex.Message); }
+                    }
+                }
+            }
+            catch (Exception ex) { Logger.Warn("Zapret", "Ошибка остановки winws2", ex.Message); }
+
+            _trackedZapretPid = -1;
+            try { if (File.Exists(PidPath)) File.Delete(PidPath); }
+            catch (Exception ex) { Logger.Warn("Zapret", "Не удалось удалить PID-файл", ex.Message); }
+            if (clearHosts) SuspendHosts();
+            Logger.Info("Zapret", "Остановка Smart-Zapret-Host завершена");
+        }
+
+        public static async Task<int> PingTcpAsync(string host, int port, int timeoutMs = 1500)
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                using (TcpClient client = new TcpClient())
+                {
+                    Task connect = client.ConnectAsync(host, port);
+                    Task completed = await Task.WhenAny(connect, Task.Delay(timeoutMs));
+                    if (completed != connect)
+                    {
+                        Task ignoredConnect = connect.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
+                            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                        return -1;
+                    }
+                    await connect;
+                    watch.Stop();
+                    return (int)watch.ElapsedMilliseconds;
+                }
+            }
+            catch { return -1; }
+        }
+
+        public static async Task<int> PingDnsAsync(string server, string queryName, int timeoutMs = 1200)
+        {
+            IPAddress address;
+            if (!IPAddress.TryParse(server, out address)) return -1;
+            try
+            {
+                int id = System.Threading.Interlocked.Increment(ref _dnsQueryId) & 0xFFFF;
+                List<byte> packet = new List<byte>();
+                packet.Add((byte)(id >> 8)); packet.Add((byte)(id & 0xFF));
+                packet.Add(0x01); packet.Add(0x00); // recursion desired
+                packet.Add(0x00); packet.Add(0x01); // one question
+                packet.Add(0x00); packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x00);
+                foreach (string label in queryName.Split('.'))
+                {
+                    byte[] bytes = Encoding.ASCII.GetBytes(label);
+                    if (bytes.Length == 0 || bytes.Length > 63) return -1;
+                    packet.Add((byte)bytes.Length);
+                    packet.AddRange(bytes);
+                }
+                packet.Add(0x00); // end of QNAME
+                packet.Add(0x00); packet.Add(0x01); // A record
+                packet.Add(0x00); packet.Add(0x01); // IN class
+
+                Stopwatch watch = Stopwatch.StartNew();
+                using (UdpClient udp = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    udp.Connect(new IPEndPoint(address, 53));
+                    byte[] payload = packet.ToArray();
+                    Task<int> sent = udp.SendAsync(payload, payload.Length);
+                    if (await Task.WhenAny(sent, Task.Delay(timeoutMs)) != sent) return -1;
+                    await sent;
+                    Task<UdpReceiveResult> receive = udp.ReceiveAsync();
+                    if (await Task.WhenAny(receive, Task.Delay(timeoutMs)) != receive) return -1;
+                    UdpReceiveResult result = await receive;
+                    byte[] response = result.Buffer;
+                    if (response == null || response.Length < 12) return -1;
+                    int responseId = (response[0] << 8) | response[1];
+                    bool isResponse = (response[2] & 0x80) != 0;
+                    int responseCode = response[3] & 0x0F;
+                    int answerCount = (response[6] << 8) | response[7];
+                    if (responseId != id || !isResponse || responseCode != 0 || answerCount == 0) return -1;
+                    watch.Stop();
+                    return (int)watch.ElapsedMilliseconds;
+                }
+            }
+            catch { return -1; }
+        }
+
+        private static int SkipDnsName(byte[] data, int offset)
+        {
+            while (offset < data.Length)
+            {
+                int length = data[offset++];
+                if (length == 0) return offset;
+                if ((length & 0xC0) == 0xC0)
+                {
+                    if (offset >= data.Length) return -1;
+                    return offset + 1;
+                }
+                if ((length & 0xC0) != 0 || offset + length > data.Length) return -1;
+                offset += length;
+            }
+            return -1;
+        }
+
+        // Query a public recursive resolver directly. This is used only as a fallback for the
+        // Roblox thumbnail CDN because some ISP resolvers return a CNAME without an A record.
+        private static async Task<string[]> QueryDnsARecordsAsync(string server, string queryName, int timeoutMs)
+        {
+            IPAddress address;
+            if (!IPAddress.TryParse(server, out address) || address.AddressFamily != AddressFamily.InterNetwork)
+                return new string[0];
+
+            try
+            {
+                int id = System.Threading.Interlocked.Increment(ref _dnsQueryId) & 0xFFFF;
+                List<byte> packet = new List<byte>();
+                packet.Add((byte)(id >> 8)); packet.Add((byte)(id & 0xFF));
+                packet.Add(0x01); packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x01);
+                packet.Add(0x00); packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x00);
+                foreach (string label in queryName.Split('.'))
+                {
+                    byte[] bytes = Encoding.ASCII.GetBytes(label);
+                    if (bytes.Length == 0 || bytes.Length > 63) return new string[0];
+                    packet.Add((byte)bytes.Length);
+                    packet.AddRange(bytes);
+                }
+                packet.Add(0x00);
+                packet.Add(0x00); packet.Add(0x01);
+                packet.Add(0x00); packet.Add(0x01);
+
+                using (UdpClient udp = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    udp.Connect(new IPEndPoint(address, 53));
+                    byte[] payload = packet.ToArray();
+                    Task<int> sendTask = udp.SendAsync(payload, payload.Length);
+                    if (await Task.WhenAny(sendTask, Task.Delay(timeoutMs)) != sendTask) return new string[0];
+                    await sendTask;
+
+                    Task<UdpReceiveResult> receiveTask = udp.ReceiveAsync();
+                    if (await Task.WhenAny(receiveTask, Task.Delay(timeoutMs)) != receiveTask)
+                    {
+                        udp.Close();
+                        return new string[0];
+                    }
+                    byte[] response = (await receiveTask).Buffer;
+                    if (response == null || response.Length < 12) return new string[0];
+                    int responseId = (response[0] << 8) | response[1];
+                    if (responseId != id || (response[2] & 0x80) == 0 || (response[3] & 0x0F) != 0)
+                        return new string[0];
+
+                    int questions = (response[4] << 8) | response[5];
+                    int answers = (response[6] << 8) | response[7];
+                    int offset = 12;
+                    for (int i = 0; i < questions; i++)
+                    {
+                        offset = SkipDnsName(response, offset);
+                        if (offset < 0 || offset + 4 > response.Length) return new string[0];
+                        offset += 4;
+                    }
+
+                    List<string> result = new List<string>();
+                    for (int i = 0; i < answers; i++)
+                    {
+                        offset = SkipDnsName(response, offset);
+                        if (offset < 0 || offset + 10 > response.Length) break;
+                        int type = (response[offset] << 8) | response[offset + 1];
+                        int recordClass = (response[offset + 2] << 8) | response[offset + 3];
+                        int dataLength = (response[offset + 8] << 8) | response[offset + 9];
+                        offset += 10;
+                        if (offset + dataLength > response.Length) break;
+                        if (type == 1 && recordClass == 1 && dataLength == 4)
+                        {
+                            byte[] ipBytes = new byte[4];
+                            Buffer.BlockCopy(response, offset, ipBytes, 0, 4);
+                            result.Add(new IPAddress(ipBytes).ToString());
+                        }
+                        offset += dataLength;
+                    }
+                    return result.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("RobloxCDN", "DNS fallback не удался: " + server, ex.Message);
+                return new string[0];
+            }
+        }
+
+        private static async Task<HttpsProbeResult> ProbeHttpsAsync(string url, int timeoutMs)
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            HttpWebRequest request = null;
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                request = (HttpWebRequest)WebRequest.Create(url);
+                request.Method = "GET";
+                request.UserAgent = "SmartZapretHost-Diagnostics/" + AppVersion;
+                request.Timeout = timeoutMs;
+                request.ReadWriteTimeout = timeoutMs;
+                request.AllowAutoRedirect = true;
+                request.KeepAlive = false;
+                Task<WebResponse> responseTask = request.GetResponseAsync();
+                if (await Task.WhenAny(responseTask, Task.Delay(timeoutMs + 300)) != responseTask)
+                {
+                    request.Abort();
+                    Task ignored = responseTask.ContinueWith(delegate(Task<WebResponse> task) { var ignoredError = task.Exception; },
+                        System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                    return new HttpsProbeResult(false, 0, (int)watch.ElapsedMilliseconds, "timeout");
+                }
+                using (WebResponse response = await responseTask)
+                {
+                    HttpWebResponse http = response as HttpWebResponse;
+                    int status = http == null ? 0 : (int)http.StatusCode;
+                    return new HttpsProbeResult(true, status, (int)watch.ElapsedMilliseconds, "");
+                }
+            }
+            catch (WebException ex)
+            {
+                if (ex.Response != null)
+                {
+                    using (WebResponse response = ex.Response)
+                    {
+                        HttpWebResponse http = response as HttpWebResponse;
+                        int status = http == null ? 0 : (int)http.StatusCode;
+                        return new HttpsProbeResult(true, status, (int)watch.ElapsedMilliseconds, "");
+                    }
+                }
+                return new HttpsProbeResult(false, 0, (int)watch.ElapsedMilliseconds, ex.Status + ": " + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                return new HttpsProbeResult(false, 0, (int)watch.ElapsedMilliseconds, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                if (request != null) request.Abort();
+            }
+        }
+
+        public static async Task<string> DiagnoseServicesAsync(IProgress<string> progress)
+        {
+            string[] labels = new string[] { "YouTube", "Discord", "Roblox thumbnails CDN", "The Isle directory API", "Epic Online Services" };
+            string[] urls = new string[]
+            {
+                "https://www.youtube.com/generate_204",
+                "https://discord.com/api/v9/ping",
+                "https://tr.rbxcdn.com/",
+                "https://api.findtheisle.com/",
+                "https://api.epicgames.dev/"
+            };
+
+            Task<HttpsProbeResult>[] tasks = urls.Select(delegate(string url)
+            {
+                return ProbeHttpsAsync(url, 3500);
+            }).ToArray();
+            HttpsProbeResult[] results = await Task.WhenAll(tasks);
+            List<string> lines = new List<string>();
+            for (int i = 0; i < results.Length; i++)
+            {
+                string line = labels[i] + ": " + results[i].ToLogText();
+                lines.Add(line);
+                if (results[i].HttpResponseReceived)
+                    Logger.Info("NetworkDiag", "HTTPS-проверка " + labels[i], results[i].ToLogText() + " | " + urls[i]);
+                else
+                    Logger.Warn("NetworkDiag", "HTTPS-проверка " + labels[i] + " не пройдена", results[i].ToLogText() + " | " + urls[i]);
+                Report(progress, line);
+            }
+
+            string note = "The Isle: проверены только HTTPS-службы FindTheIsle/EOS; подключение к конкретному игровому серверу по UDP не подтверждено.";
+            lines.Add(note);
+            Logger.Warn("NetworkDiag", "The Isle game-server handshake не проверялся", "Для точной проверки нужен протокол игрового сервера; обычная отправка UDP-пакета не подтверждает доступность сервера.");
+            Report(progress, note);
+            return String.Join(Environment.NewLine, lines.ToArray());
+        }
+
+        private static void BackupHosts()
+        {
+            if (!File.Exists(HostsPath)) return;
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (String.IsNullOrEmpty(desktop)) desktop = Program.BaseDir;
+            string backupDirectory = Path.Combine(desktop, "Zapret_Hosts_Backups");
+            Directory.CreateDirectory(backupDirectory);
+            string backup = Path.Combine(backupDirectory, "hosts." + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".bak");
+            File.Copy(HostsPath, backup, false);
+            Logger.Info("Hosts", "Создана резервная копия", backup);
+        }
+
+        private static List<string> ValidateUserHosts(string raw)
+        {
+            List<string> valid = new List<string>();
+            if (String.IsNullOrWhiteSpace(raw)) return valid;
+            string[] lines = raw.Replace("\r", "").Split('\n');
+            foreach (string rawLine in lines)
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                string[] parts = Regex.Split(line, @"\s+");
+                IPAddress ip;
+                if (parts.Length < 2 || !IPAddress.TryParse(parts[0], out ip))
+                {
+                    Logger.Warn("Hosts", "Пропущена некорректная пользовательская запись", line);
+                    continue;
+                }
+
+                bool validDomains = true;
+                List<string> allowedDomains = new List<string>();
+                for (int i = 1; i < parts.Length; i++)
+                {
+                    string domain = parts[i].Trim();
+                    if (!IsValidDomainToken(domain))
+                    {
+                        validDomains = false;
+                        break;
+                    }
+                    if (IsRobloxDomain(domain) && !IsRobloxThumbnailDomain(domain))
+                    {
+                        Logger.Warn("SmartHosts", "Игровые/API-домены Roblox исключены из пользовательских Hosts; разрешён только CDN миниатюр", domain);
+                        continue;
+                    }
+                    allowedDomains.Add(domain);
+                }
+
+                if (validDomains && allowedDomains.Count > 0)
+                    valid.Add(ip + " " + String.Join(" ", allowedDomains.ToArray()));
+                else if (!validDomains)
+                    Logger.Warn("Hosts", "Пропущена запись с некорректным доменом", line);
+            }
+            return valid;
+        }
+
+        // A TCP connect alone only proves that a socket accepted a connection.
+        // This probe also performs TLS with SNI and validates the certificate for the intended hostname.
+        private static async Task<int> PingTlsAsync(string ip, string serverName, int timeoutMs)
+        {
+            IPAddress address;
+            if (!IPAddress.TryParse(ip, out address) || address.AddressFamily != AddressFamily.InterNetwork)
+                return -1;
+
+            Stopwatch watch = Stopwatch.StartNew();
+            TcpClient client = new TcpClient(AddressFamily.InterNetwork);
+            try
+            {
+                Task connectTask = client.ConnectAsync(address, 443);
+                if (await Task.WhenAny(connectTask, Task.Delay(timeoutMs)) != connectTask)
+                {
+                    Task ignoredConnect = connectTask.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
+                        System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                    client.Close();
+                    return -1;
+                }
+                await connectTask;
+
+                using (SslStream ssl = new SslStream(client.GetStream(), false))
+                {
+                    int remaining = Math.Max(250, timeoutMs - (int)watch.ElapsedMilliseconds);
+                    Task handshakeTask = ssl.AuthenticateAsClientAsync(serverName);
+                    if (await Task.WhenAny(handshakeTask, Task.Delay(remaining)) != handshakeTask)
+                    {
+                        Task ignoredHandshake = handshakeTask.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
+                            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                        return -1;
+                    }
+                    await handshakeTask;
+                    if (!ssl.IsAuthenticated || !ssl.IsEncrypted) return -1;
+                }
+
+                watch.Stop();
+                return (int)watch.ElapsedMilliseconds;
+            }
+            catch { return -1; }
+            finally { client.Close(); }
+        }
+
+        public static async Task<string> ApplySmartHostsAsync(IProgress<string> progress)
+        {
+            Report(progress, "Проверка Smart Hosts через TLS/SNI...");
+
+            string[] existingRobloxIps = GetManagedHostAddressesForDomain(ReadHostsText(), "tr.rbxcdn.com");
+            List<string> robloxImageCandidates = new List<string>(existingRobloxIps);
+            robloxImageCandidates.AddRange(new string[]
+            {
+                // Candidate CDN edges only. None is written to hosts unless TLS/SNI certificate
+                // validation succeeds for tr.rbxcdn.com on this machine.
+                "23.73.2.78", "2.20.245.170", "18.64.211.78", "18.64.211.88",
+                "18.64.211.103", "18.64.211.77", "13.33.235.105"
+            });
+
+            Task<string[]> dnsOpenDns1 = QueryDnsARecordsAsync("208.67.222.222", "tr.rbxcdn.com", 1800);
+            Task<string[]> dnsOpenDns2 = QueryDnsARecordsAsync("208.67.220.220", "tr.rbxcdn.com", 1800);
+            try
+            {
+                Task<IPAddress[]> systemDnsTask = Dns.GetHostAddressesAsync("tr.rbxcdn.com");
+                if (await Task.WhenAny(systemDnsTask, Task.Delay(2500)) == systemDnsTask)
+                {
+                    IPAddress[] systemRobloxDns = await systemDnsTask;
+                    robloxImageCandidates.AddRange(systemRobloxDns.Where(delegate(IPAddress ip)
+                    {
+                        return ip.AddressFamily == AddressFamily.InterNetwork;
+                    }).Select(delegate(IPAddress ip) { return ip.ToString(); }));
+                }
+                else
+                {
+                    Logger.Warn("RobloxCDN", "Системный DNS не ответил за 2,5 секунды", "Продолжается проверка через OpenDNS и TLS-кандидаты.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("RobloxCDN", "Системный DNS не разрешил tr.rbxcdn.com", ex.Message);
+            }
+            string[][] resolverResults = await Task.WhenAll(dnsOpenDns1, dnsOpenDns2);
+            robloxImageCandidates.AddRange(resolverResults[0]);
+            robloxImageCandidates.AddRange(resolverResults[1]);
+            string[] distinctRobloxCandidates = robloxImageCandidates
+                .Where(delegate(string ip) { IPAddress parsed; return IPAddress.TryParse(ip, out parsed) && parsed.AddressFamily == AddressFamily.InterNetwork; })
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+            HostProbePool[] pools = new HostProbePool[]
+            {
+                new HostProbePool("YT", "i.ytimg.com", new string[] { "142.250.74.46", "142.250.74.142", "142.250.186.46", "172.217.22.14", "142.251.39.110" }),
+                new HostProbePool("DC", "cdn.discordapp.com", new string[] { "162.159.136.232", "162.159.128.233", "162.159.133.233" }),
+                new HostProbePool("RBX-IMG", "tr.rbxcdn.com", distinctRobloxCandidates),
+                new HostProbePool("GH", "release-assets.githubusercontent.com", new string[] { "185.199.110.133", "185.199.108.133", "185.199.109.133" })
+            };
+            Dictionary<string, string> best = new Dictionary<string, string>();
+
+            foreach (HostProbePool pool in pools)
+            {
+                Report(progress, "TLS/SNI-проверка узла " + pool.Key + " (" + pool.ServerName + ")...");
+                Task<int>[] probes = pool.Addresses.Select(delegate(string ip)
+                {
+                    return PingTlsAsync(ip, pool.ServerName, 1800);
+                }).ToArray();
+                int[] results = await Task.WhenAll(probes);
+                string bestIp = null;
+                int bestMs = Int32.MaxValue;
+                for (int i = 0; i < results.Length; i++)
+                {
+                    int ms = results[i];
+                    if (ms >= 0 && ms < bestMs)
+                    {
+                        bestMs = ms;
+                        bestIp = pool.Addresses[i];
+                    }
+                }
+                if (bestIp != null)
+                {
+                    best[pool.Key] = bestIp;
+                    Logger.Info("SmartHosts", "Выбран TLS-проверенный узел " + pool.Key,
+                        bestIp + " / " + bestMs + " мс TLS/SNI для " + pool.ServerName);
+                }
+                else
+                {
+                    Logger.Warn("SmartHosts", "Нет TLS-проверенного узла для " + pool.Key,
+                        "Запись в hosts для этой группы не добавлена; TCP-подключение само по себе не считается достаточной проверкой.");
+                }
+            }
+
+            List<string> userEntries = ValidateUserHosts(GetUserHosts());
+            if (best.ContainsKey("RBX-IMG") || existingRobloxIps.Length > 0)
+            {
+                userEntries = userEntries.Where(delegate(string entry)
+                {
+                    string[] parts = Regex.Split(entry.Trim(), @"\s+");
+                    return !parts.Skip(1).Any(IsRobloxThumbnailDomain);
+                }).ToList();
+            }
+            if (best.Count == 0 && userEntries.Count == 0)
+            {
+                string currentWithoutRoblox = ReadHostsText();
+                string cleanedRoblox = RemoveRobloxMappingsFromManagedBlock(currentWithoutRoblox);
+                bool removedRoblox = !String.Equals(currentWithoutRoblox, cleanedRoblox, StringComparison.Ordinal);
+                if (removedRoblox)
+                {
+                    BackupHosts();
+                    UnlockHosts();
+                    WriteTextAtomic(HostsPath, cleanedRoblox);
+                    RunCmd("ipconfig", "/flushdns");
+                    Logger.Info("SmartHosts", "Удалены только старые Roblox-записи", "Остальные записи managed-блока сохранены; новые узлы не добавлялись из-за неудачной TLS/SNI-проверки.");
+                }
+
+                if (File.Exists(CachePath))
+                {
+                    string oldCache = File.ReadAllText(CachePath, Encoding.UTF8);
+                    string cleanCache = RemoveRobloxMappingsFromManagedBlock(oldCache);
+                    if (!String.Equals(oldCache, cleanCache, StringComparison.Ordinal))
+                        WriteTextAtomic(CachePath, cleanCache);
+                }
+
+                string message = "TLS/SNI-кандидаты не подтверждены; новые IP не добавлены. Игровые/API-домены Roblox удалены из managed-блока, " +
+                    (removedRoblox ? "прежняя запись CDN миниатюр сохранена, если присутствовала" : "CDN миниатюр не найден") +
+                    "; остальные hosts-записи сохранены.";
+                Logger.Warn("SmartHosts", message);
+                return message;
+            }
+
+            List<string> block = new List<string> { "", MarkerStart };
+            if (best.ContainsKey("YT")) block.Add(best["YT"] + " ytimg.com i.ytimg.com i1.ytimg.com i2.ytimg.com ggpht.com yt3.ggpht.com yt4.ggpht.com yt3.googleusercontent.com lh3.googleusercontent.com");
+            if (best.ContainsKey("DC")) block.Add(best["DC"] + " discordapp.com cdn.discordapp.com media.discordapp.net images-ext-1.discordapp.net");
+            if (best.ContainsKey("RBX-IMG"))
+                block.Add(best["RBX-IMG"] + " tr.rbxcdn.com");
+            else
+            {
+                // If a transient probe fails, preserve an existing user-approved thumbnail mapping
+                // rather than deleting it during an unrelated YT/Discord update.
+                string[] previousImageIps = GetManagedHostAddressesForDomain(ReadHostsText(), "tr.rbxcdn.com");
+                if (previousImageIps.Length > 0)
+                    block.Add(previousImageIps[0] + " tr.rbxcdn.com");
+            }
+            if (best.ContainsKey("GH")) block.Add(best["GH"] + " release-assets.githubusercontent.com objects.githubusercontent.com");
+            block.AddRange(userEntries);
+            block.Add(MarkerEnd);
+            string newBlock = String.Join(Environment.NewLine, block);
+
+            string current = ReadHostsText();
+            string cleaned = RemoveManagedHostsBlock(current);
+            string desiredText = cleaned.TrimEnd() + Environment.NewLine + newBlock + Environment.NewLine;
+            bool hostsChanged = !String.Equals(current, desiredText, StringComparison.Ordinal);
+
+            if (hostsChanged)
+            {
+                BackupHosts();
+                UnlockHosts();
+                WriteTextAtomic(HostsPath, desiredText);
+                RunCmd("ipconfig", "/flushdns");
+                Logger.Info("Hosts", "Managed-блок hosts обновлён", "Создана резервная копия только потому, что содержимое действительно изменилось.");
+            }
+            else
+            {
+                Logger.Info("Hosts", "Содержимое hosts не изменилось", "Повторная резервная копия не создавалась.");
+            }
+
+            string cached = File.Exists(CachePath) ? File.ReadAllText(CachePath, Encoding.UTF8) : "";
+            string cacheText = newBlock + Environment.NewLine;
+            if (!String.Equals(cached, cacheText, StringComparison.Ordinal))
+                WriteTextAtomic(CachePath, cacheText);
+
+            string selectedNodes = best.Count == 0 ? "автоматические IP-узлы не выбраны" :
+                String.Join(", ", best.Select(delegate(KeyValuePair<string, string> item)
+                {
+                    return item.Key + "=" + item.Value;
+                }).ToArray());
+            return "Hosts " + (hostsChanged ? "обновлён" : "не изменился") + ": " + selectedNodes +
+                (userEntries.Count > 0 ? "; пользовательских записей: " + userEntries.Count : "") +
+                "; Roblox hostnames находятся в hostlist-exclude; CDN миниатюр: " +
+                (best.ContainsKey("RBX-IMG") ? "TLS-проверен и закреплён" : "сохранена прежняя запись или DNS используется напрямую") +
+                "; " + (hostsChanged ? "резервная копия создана" : "новая резервная копия не нужна");
+        }
+
+        public static async Task<string> AutoTuneAsync(IProgress<string> progress)
+        {
+            Report(progress, "1/4 Проверка конфликтующих сетевых программ...");
+            foreach (string processName in new string[] { "goodbyedpi", "ciadpi", "bdpi" })
+            {
+                Process[] conflicts = Process.GetProcessesByName(processName);
+                if (conflicts.Length > 0)
+                {
+                    Logger.Warn("Conflict", "Обнаружен другой сетевой фильтр: " + processName,
+                        "Он не был принудительно закрыт. При конфликте драйверов остановите его вручную.");
+                    foreach (Process conflict in conflicts) conflict.Dispose();
+                }
+            }
+
+            try { FixLists(); }
+            catch (Exception ex) { Logger.Warn("AutoTune", "Не удалось обновить списки", ex.Message); }
+
+            Report(progress, "2/4 Проверка DNS настоящими UDP-запросами...");
+            int[] dnsResults = await Task.WhenAll(
+                PingDnsAsync("77.88.8.8", "example.com", 1400),
+                PingDnsAsync("83.220.169.155", "example.com", 1400));
+            int yandexMs = dnsResults[0];
+            int comssMs = dnsResults[1];
+            string dnsLabel = "текущий DNS сохранён";
+            if (yandexMs >= 0 || comssMs >= 0)
+            {
+                string primary;
+                string secondary;
+                if (comssMs >= 0 && (yandexMs < 0 || comssMs + 8 < yandexMs))
+                {
+                    primary = "83.220.169.155";
+                    secondary = "212.109.195.93";
+                    dnsLabel = "Comss (UDP DNS " + comssMs + " мс)";
+                }
+                else
+                {
+                    primary = "77.88.8.8";
+                    secondary = "77.88.8.1";
+                    dnsLabel = "Yandex (UDP DNS " + yandexMs + " мс)";
+                }
+
+                try { SetDns(primary, secondary); }
+                catch (Exception ex)
+                {
+                    Logger.Warn("AutoTune", "Не удалось применить выбранный DNS; текущие настройки не менялись гарантированно", ex.Message);
+                    dnsLabel = "DNS-проверка: " + dnsLabel + "; применение не подтверждено (" + ex.Message + ")";
+                }
+            }
+            else Logger.Warn("AutoTune", "DNS-серверы не ответили; текущие DNS не менялись");
+
+            Report(progress, "3/4 TLS/SNI-проверка Smart Hosts и CDN миниатюр Roblox...");
+            string hostsResult = await ApplySmartHostsAsync(progress);
+
+            // AutoTune must not rotate game profiles based on unrelated web services.
+            // Keep the user's selected profile and current process state unchanged.
+            string selectedProfile = String.IsNullOrWhiteSpace(SettingsManager.Current.SelectedProfile)
+                ? "(профиль не выбран)"
+                : SettingsManager.Current.SelectedProfile;
+            bool zapretRunning = IsZapretRunning();
+            Logger.Info("AutoTune", "Профиль Zapret сохранён без переключения",
+                selectedProfile + "; процесс " + (zapretRunning ? "активен" : "не запущен"));
+
+            Report(progress, "4/4 Раздельная HTTPS-проверка YouTube, Discord, FindTheIsle и EOS; профиль не переключается...");
+            string serviceReport = await DiagnoseServicesAsync(progress);
+            SettingsManager.Save();
+
+            string summary = "AutoTune завершён без переключения профиля. DNS: " + dnsLabel +
+                ". " + hostsResult + ". Профиль сохранён: " + selectedProfile +
+                " (Zapret " + (zapretRunning ? "активен" : "не запущен") + "). Проверки сервисов: " +
+                serviceReport.Replace(Environment.NewLine, "; ");
+            Logger.Info("AutoTune", summary);
+            return summary;
+        }
+
+        private static string GetOriginalDnsState(NetworkInterface adapter)
+        {
+            try
+            {
+                string path = @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\" + adapter.Id;
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(path, false))
+                {
+                    // A missing registry key is not proof of DHCP; do not guess and convert
+                    // dynamically supplied DNS servers into a static configuration.
+                    if (key == null) return null;
+                    string staticDns = Convert.ToString(key.GetValue("NameServer", "")).Trim();
+                    if (String.IsNullOrWhiteSpace(staticDns)) return "DHCP";
+                    List<string> addresses = Regex.Split(staticDns, @"[,;\s]+")
+                        .Where(delegate(string item)
+                        {
+                            IPAddress parsed;
+                            return IPAddress.TryParse(item, out parsed) && parsed.AddressFamily == AddressFamily.InterNetwork;
+                        })
+                        .ToList();
+                    return addresses.Count > 0 ? "STATIC:" + String.Join(",", addresses.ToArray()) : null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("DNS", "Не удалось безопасно определить исходный DNS", adapter.Name + ": " + ex.Message);
+                return null;
+            }
+        }
+
+        private static bool SetAdapterDns(NetworkInterface adapter, string primary, string secondary)
+        {
+            string quotedName = Quote(adapter.Name);
+            if (!RunCmd("netsh.exe", "interface ipv4 set dnsservers name=" + quotedName + " static " + primary + " primary validate=no", 10000))
+                return false;
+            if (!String.IsNullOrWhiteSpace(secondary))
+            {
+                if (!RunCmd("netsh.exe", "interface ipv4 add dnsservers name=" + quotedName + " address=" + secondary + " index=2 validate=no", 10000))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool SetAdapterDhcp(NetworkInterface adapter)
+        {
+            return RunCmd("netsh.exe", "interface ipv4 set dnsservers name=" + Quote(adapter.Name) + " source=dhcp", 10000);
+        }
+
+        public static void SetDns(string primary, string secondary)
+        {
+            IPAddress ip1, ip2;
+            if (!IPAddress.TryParse(primary, out ip1) || ip1.AddressFamily != AddressFamily.InterNetwork)
+                throw new ArgumentException("Некорректный основной IPv4 DNS: " + primary);
+            if (!String.IsNullOrWhiteSpace(secondary) &&
+                (!IPAddress.TryParse(secondary, out ip2) || ip2.AddressFamily != AddressFamily.InterNetwork))
+                throw new ArgumentException("Некорректный дополнительный IPv4 DNS: " + secondary);
+
+            List<NetworkInterface> adapters = GetSelectedAdapters().ToList();
+            if (adapters.Count == 0) throw new InvalidOperationException("Не найден активный сетевой адаптер для изменения DNS.");
+
+            // Migrate the single-adapter backup from v2.7.3 before writing new per-adapter backups.
+            if (SettingsManager.Current.SavedDnsByAdapter.Count == 0 && !String.IsNullOrWhiteSpace(SettingsManager.Current.SavedOriginalDns))
+            {
+                NetworkInterface legacyAdapter = adapters.FirstOrDefault();
+                if (legacyAdapter != null)
+                {
+                    string[] legacyParts = SettingsManager.Current.SavedOriginalDns.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    List<string> validLegacy = legacyParts.Where(delegate(string value) { IPAddress parsed; return IPAddress.TryParse(value.Trim(), out parsed) && parsed.AddressFamily == AddressFamily.InterNetwork; }).Select(delegate(string value) { return value.Trim(); }).ToList();
+                    SettingsManager.Current.SavedDnsByAdapter[legacyAdapter.Id] = validLegacy.Count > 0 ? "STATIC:" + String.Join(",", validLegacy.ToArray()) : "DHCP";
+                    SettingsManager.Current.SavedOriginalDns = "";
+                    SettingsManager.SaveOrThrow();
+                }
+            }
+
+            // Capture every original adapter state before changing any adapter. If one
+            // cannot be identified safely, abort instead of leaving a partially changed setup.
+            foreach (NetworkInterface adapter in adapters)
+            {
+                if (!SettingsManager.Current.SavedDnsByAdapter.ContainsKey(adapter.Id))
+                {
+                    string originalState = GetOriginalDnsState(adapter);
+                    if (String.IsNullOrEmpty(originalState))
+                        throw new InvalidOperationException("Не удалось определить исходный DHCP/Static DNS для адаптера \"" + adapter.Name + "\". DNS не менялся.");
+                    SettingsManager.Current.SavedDnsByAdapter[adapter.Id] = originalState;
+                }
+            }
+            SettingsManager.SaveOrThrow();
+
+            foreach (NetworkInterface adapter in adapters)
+            {
+                if (!SetAdapterDns(adapter, primary, secondary))
+                    throw new InvalidOperationException("Не удалось назначить DNS для адаптера \"" + adapter.Name + "\". Исходная конфигурация сохранена; при необходимости используйте «Откатить Hosts и DNS».");
+                Logger.Info("DNS", "Назначен DNS", adapter.Name + ": " + primary + (String.IsNullOrWhiteSpace(secondary) ? "" : ", " + secondary));
+            }
+            RunCmd("ipconfig.exe", "/flushdns");
+        }
+
+        public static void ResetDnsOnly()
+        {
+            List<NetworkInterface> adapters = GetSelectedAdapters().ToList();
+            if (adapters.Count == 0) throw new InvalidOperationException("Не найден активный сетевой адаптер.");
+            foreach (NetworkInterface adapter in adapters)
+            {
+                if (!SetAdapterDhcp(adapter))
+                    throw new InvalidOperationException("Не удалось переключить DNS на DHCP для адаптера \"" + adapter.Name + "\".");
+                Logger.Info("DNS", "DNS переключён на DHCP", adapter.Name);
+            }
+            RunCmd("ipconfig.exe", "/flushdns");
+        }
+
+        public static void ResetAll()
+        {
+            SuspendHosts();
+            List<string> errors = new List<string>();
+            foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                string state;
+                if (!SettingsManager.Current.SavedDnsByAdapter.TryGetValue(adapter.Id, out state)) continue;
+                bool ok = false;
+                if (state == "DHCP") ok = SetAdapterDhcp(adapter);
+                else if (state.StartsWith("STATIC:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string[] dns = state.Substring(7).Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (dns.Length > 0)
+                    {
+                        ok = SetAdapterDns(adapter, dns[0], dns.Length > 1 ? dns[1] : "");
+                        for (int i = 2; ok && i < dns.Length; i++)
+                            ok = RunCmd("netsh.exe", "interface ipv4 add dnsservers name=" + Quote(adapter.Name) + " address=" + dns[i] + " index=" + (i + 1) + " validate=no", 10000);
+                    }
+                }
+                if (ok)
+                {
+                    SettingsManager.Current.SavedDnsByAdapter.Remove(adapter.Id);
+                    Logger.Info("Rollback", "Исходный DNS восстановлен", adapter.Name + ": " + state);
+                }
+                else errors.Add(adapter.Name);
+            }
+
+            if (!String.IsNullOrWhiteSpace(SettingsManager.Current.SavedOriginalDns))
+            {
+                NetworkInterface legacyAdapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(delegate(NetworkInterface adapter)
+                {
+                    return adapter.OperationalStatus == OperationalStatus.Up && !IsAdapterExcluded(adapter) &&
+                        (String.IsNullOrEmpty(SettingsManager.Current.SelectedAdapter) || String.Equals(adapter.Name, SettingsManager.Current.SelectedAdapter, StringComparison.OrdinalIgnoreCase));
+                });
+                if (legacyAdapter != null)
+                {
+                    string[] legacyParts = SettingsManager.Current.SavedOriginalDns.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    List<string> validLegacy = legacyParts.Where(delegate(string value) { IPAddress parsed; return IPAddress.TryParse(value.Trim(), out parsed); }).Select(delegate(string value) { return value.Trim(); }).ToList();
+                    bool legacyRestored = validLegacy.Count == 0 ? SetAdapterDhcp(legacyAdapter) : SetAdapterDns(legacyAdapter, validLegacy[0], validLegacy.Count > 1 ? validLegacy[1] : "");
+                    if (legacyRestored) SettingsManager.Current.SavedOriginalDns = "";
+                    else errors.Add(legacyAdapter.Name);
+                }
+            }
+
+            SettingsManager.Save();
+            if (File.Exists(CachePath))
+            {
+                try { File.Delete(CachePath); }
+                catch (Exception ex) { Logger.Warn("Rollback", "Не удалось удалить кэш hosts", ex.Message); }
+            }
+            RunCmd("ipconfig.exe", "/flushdns");
+            if (errors.Count > 0)
+                throw new InvalidOperationException("Не удалось восстановить DNS на адаптерах: " + String.Join(", ", errors.ToArray()) + ". Сохранённые данные оставлены для повторной попытки.");
+            Logger.Info("Rollback", "Блок hosts удалён; сохранённые DNS восстановлены");
+        }
+
+        public static async Task<bool> DownloadTgProxyAsync(IProgress<string> progress)
+        {
+            string exe = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe");
+            if (File.Exists(exe) && new FileInfo(exe).Length > 1000000) return true;
+            Report(progress, "Скачивание TgWsProxy v1.12.0...");
+            Logger.Info("TGProxy", "Загрузка TgWsProxy_windows.exe...");
+            if (File.Exists(exe))
+            {
+                try { File.Delete(exe); }
+                catch { }
+            }
+            string args = "-fL --fail --connect-timeout 15 --max-time 120 -o " + Quote(exe) +
+                " https://github.com/Flowseal/tg-ws-proxy/releases/download/v1.12.0/TgWsProxy_windows.exe";
+            bool downloaded = await Task.Run(delegate { return RunCmd("curl.exe", args, 125000); });
+            bool validSize = File.Exists(exe) && new FileInfo(exe).Length > 1000000;
+            if (!downloaded || !validSize)
+            {
+                try { if (File.Exists(exe)) File.Delete(exe); }
+                catch { }
+                Logger.Error("TGProxy", "Не удалось скачать TgWsProxy или файл неполный");
+                return false;
+            }
+            Logger.Info("TGProxy", "TgWsProxy_windows.exe загружен", "Проверьте источник перед запуском стороннего EXE.");
+            return true;
+        }
+
+        public static bool StartTgProxy(out string error)
+        {
+            error = "";
+            string exe = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe");
+            if (!File.Exists(exe))
+            {
+                error = "Поместите TgWsProxy_windows.exe в папку программы";
+                Logger.Warn("TGProxy", error);
+                return false;
+            }
+            try
+            {
+                string expected = Path.GetFullPath(exe);
+                foreach (Process process in Process.GetProcessesByName("TgWsProxy_windows"))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            if (IsSamePath(process.MainModule.FileName, expected))
+                            {
+                                process.Kill();
+                                process.WaitForExit(1500);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = Program.BaseDir, UseShellExecute = false });
+                Logger.Info("TGProxy", "TG WS Proxy запущен");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Logger.Error("TGProxy", error);
+                return false;
+            }
+        }
+
+        public static void SetAutostart(bool enabled)
+        {
+            string exe = Process.GetCurrentProcess().MainModule.FileName;
+            RunCmd("schtasks.exe", "/delete /tn SmartZapretHost /f", 5000);
+            if (enabled)
+            {
+                string taskCommand = Quote(exe) + " -tray";
+                bool ok = RunCmd("schtasks.exe", "/create /tn SmartZapretHost /tr " + Quote(taskCommand) +
+                    " /sc onlogon /delay 0000:05 /rl highest /f", 10000);
+                if (!ok) throw new InvalidOperationException("Не удалось создать задачу автозапуска SmartZapretHost.");
+                Logger.Info("Settings", "Автозапуск в трей включён");
+            }
+            else Logger.Info("Settings", "Автозапуск отключён");
+        }
+
+        public static bool IsAutostartEnabled()
+        {
+            try
+            {
+                using (Process process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "schtasks.exe",
+                    Arguments = "/query /tn SmartZapretHost",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                }))
+                {
+                    if (process == null) return false;
+                    if (!process.WaitForExit(2500)) { process.Kill(); return false; }
+                    return process.ExitCode == 0;
+                }
+            }
+            catch { return false; }
+        }
+
+        public static bool RunCmd(string fileName, string arguments, int timeoutMs = 8000)
+        {
+            try
+            {
+                using (Process process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = fileName,
+                    Arguments = arguments,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                }))
+                {
+                    if (process == null) return false;
+                    if (!process.WaitForExit(timeoutMs))
+                    {
+                        try { process.Kill(); }
+                        catch { }
+                        Logger.Warn("Process", fileName + " превысил время ожидания", arguments);
+                        return false;
+                    }
+                    if (process.ExitCode != 0)
+                    {
+                        Logger.Warn("Process", fileName + " завершился с ошибкой", "Код " + process.ExitCode + ": " + arguments);
+                        return false;
+                    }
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Process", "Не удалось выполнить " + fileName, ex.Message);
+                return false;
+            }
+        }
+    }
+}

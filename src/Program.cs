@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Principal;
@@ -14,8 +14,17 @@ namespace SmartZapretHost
 
         public static bool IsAdmin
         {
-            get { try { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } catch { return false; } }
+            get
+            {
+                try
+                {
+                    WindowsPrincipal principal = new WindowsPrincipal(WindowsIdentity.GetCurrent());
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+                catch { return false; }
+            }
         }
+
 
         [STAThread]
         static void Main(string[] args)
@@ -24,29 +33,56 @@ namespace SmartZapretHost
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = Assembly.GetExecutingAssembly().Location,
-                        Arguments = string.Join(" ", args),
-                        Verb = "runas",
-                        UseShellExecute = true
-                    });
+                    ProcessStartInfo start = new ProcessStartInfo();
+                    start.FileName = Assembly.GetExecutingAssembly().Location;
+                    start.Arguments = String.Join(" ", args);
+                    start.Verb = "runas";
+                    start.UseShellExecute = true;
+                    Process.Start(start);
                     return;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Для управления DNS, hosts и сетевым драйвером нужны права администратора.\n\n" + ex.Message,
+                        "Smart-Zapret-Host", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            // Settings must be loaded before the selected profile, adapter and startup mode are read.
+            SettingsManager.Load();
+            string[] availableProfiles = Engine.GetProfiles();
+            bool profileExists = Array.Exists(availableProfiles, delegate(string name)
+            {
+                return String.Equals(name, SettingsManager.Current.SelectedProfile, StringComparison.OrdinalIgnoreCase);
+            });
+            if (!profileExists)
+            {
+                string oldProfile = SettingsManager.Current.SelectedProfile;
+                SettingsManager.Current.SelectedProfile = availableProfiles.Length > 0
+                    ? availableProfiles[0] : "The Isle Evrima (Sferum + MultiSplit)";
+                SettingsManager.Save();
+                Logger.Warn("Settings", "Сохранённый профиль отсутствует; выбран профиль по умолчанию", oldProfile);
             }
 
             bool createdNew;
             _mtx = new Mutex(true, "Local\\SmartZapretHost_v26_Mutex", out createdNew);
             if (!createdNew)
             {
-                try { EventWaitHandle.OpenExisting("Local\\SmartZapretHost_ShowEvent").Set(); } catch { }
+                try { EventWaitHandle.OpenExisting("Local\\SmartZapretHost_ShowEvent").Set(); }
+                catch { }
                 return;
             }
 
-            bool startTray = Array.Exists(args, a => a.Equals("-tray", StringComparison.OrdinalIgnoreCase));
-            var app = new Application();
-            app.Run(new MainWindow(startTray));
+            bool autoStartZapret = Array.Exists(args, delegate(string arg)
+            {
+                return arg.Equals("-tray", StringComparison.OrdinalIgnoreCase);
+            });
+            bool startMinimized = autoStartZapret || SettingsManager.Current.StartMinimized;
+
+            Application app = new Application();
+            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            app.Run(new MainWindow(startMinimized, autoStartZapret));
         }
     }
 }
