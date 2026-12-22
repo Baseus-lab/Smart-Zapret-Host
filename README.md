@@ -1,15 +1,62 @@
-# Smart-Zapret-Host v2.7.7 — Complete Local Build Package
+# Smart-Zapret-Host (v2.8.0)
 
-This archive combines the v2.7.7 C# source snapshot with the runtime files carried forward from the user-provided v2.7.6 archive. It is intended for local testing and compilation on Windows.
+Настольный центр управления сетевыми маршрутами и обходом DPI для **Windows 10 / 11 (x64)**, объединяющий движок `winws2`, менеджер **Smart Hosts** с проверкой TLS/SNI, переключатель **DNS**, локальный **Telegram WebSocket Proxy** и диагностику сервисов в едином графическом интерфейсе.
 
-## Build
-1. Extract this complete archive into a new folder.
-2. Confirm that `src`, `bin`, `lua`, `lists`, and `profiles` are all present.
-3. Run `build.bat` from this folder. Do not run a build script from an update-only patch folder.
-4. The script uses the .NET Framework 4.8 reference assemblies and C# 5.
+> **Важно:** Для работы с драйвером перехвата пакетов `WinDivert64.sys`, системным файлом `hosts` и DNS сетевых адаптеров приложение требует запуска **от имени администратора**.
 
-## Important
-- `build.bat` is saved as ASCII without a UTF-8 BOM, so `cmd.exe` reads `@echo off` correctly.
-- Runtime files were inherited from the supplied v2.7.6 archive; their exact provenance and redistribution rights have not been independently verified. Keep this complete package private until the third-party licensing review is finished.
-- v2.7.7 has not been compiled or run in this environment. Build and test it on Windows before treating it as a release.
-- Review `LICENSING_STATUS.md`, `RUNTIME_DEPENDENCIES.md`, and `THIRD_PARTY_NOTICES.md` before publishing any runtime binaries.
+---
+
+## Основные возможности
+
+- **Управление Zapret (`winws2`):** запуск и остановка собственного экземпляра `winws2.exe` с отслеживанием PID и проверкой пути процесса.
+- **Профили и кастомные «Альты»:** готовые профили (`The Isle Evrima (Sferum + MultiSplit)`, `TURBO (Fast Start)`, `Flowseal General`, `ALT17`, `ALT18`, `Twitch & Media`) и редактор собственных `.txt`-профилей с поддержкой макросов `%LUA%` и `%LISTS%`.
+- **Smart Hosts с валидацией TLS/SNI:** проверка узлов-кандидатов через полноценное рукопожатие **TLS + SNI** и проверку X.509-сертификата. Атомарная запись в `hosts` с защитой от повреждённых файлов (> 5 МБ) и автоматическим созданием резервных копий на Рабочем столе.
+- **Максимальная скорость в Steam и совместимость с играми (v2.8.0):**
+  - Серверы загрузки контента Steam (`steamcontent.com`, `steampowered.com`, `steamstatic.com`, `steamserver.net`) выведены из-под перехвата `winws2`, чтобы загрузки игр шли на полной скорости канала без потери пропускной способности (`steamcommunity.com` остаётся доступным).
+  - Домены **Epic Online Services** (`epicgames.*`), **Easy Anti-Cheat** (`easy.ac`, `eac-cdn.com`) и `genoma-evrima.ru` добавлены в исключения, чтобы исключить ошибки авторизации EOS при входе на игровые серверы.
+  - Изолированная поддержка CDN миниатюр и аватаров Roblox (`https://rbxcdn.com`) без вмешательства в игровой трафик Roblox.
+- **DNS Manager:** быстрое переключение DNS на выбранном или всех активных адаптерах (`Cloudflare + Quad9`, `Quad9`, `Google`, `AdGuard`, `Comss`, `Yandex`) с индивидуальным сохранением исходного состояния (`DHCP` или `Static`) и полным откатом.
+- **AutoTune:** комплексная проверка DNS (реальными UDP-запросами) и Smart Hosts **без принудительного переключения** выбранного игрового профиля.
+- **Telegram Proxy (`127.0.0.1:1080`):** загрузка и управление `TgWsProxy_windows.exe` с защитой от дублирования процессов.
+
+---
+
+## Установка и запуск
+
+1. Перейдите в раздел **[Releases](../../releases/latest)** и скачайте архив **`Smart-Zapret-Host-v2.8.0-win64.zip`**.
+2. Распакуйте архив в отдельную папку без кириллицы в пути (например, `C:\Tools\Smart-Zapret-Host`).
+3. Убедитесь, что рядом с `Smart-Zapret-Host.exe` находятся папки `bin`, `lua`, `lists` и `profiles`.
+4. Запустите **`Smart-Zapret-Host.exe`** **от имени администратора**.
+5. При обновлении со старой версии откройте вкладку **Zapret & Alts** и нажмите **«Обновить списки (Twitch, Steam, AI, GitHub)»**, затем перезапустите Zapret.
+
+### Удаление программы
+1. Нажмите **«Остановить»** (или выберите **«Выход»** в системном трее), чтобы завершить `winws2.exe`.
+2. Откройте вкладку **Smart Hosts** и нажмите **«Откатить Hosts и DNS»** — программа удалит свой блок из `hosts` и вернёт исходные настройки DNS адаптеров.
+3. При необходимости отключите автозапуск во вкладке **Settings** и удалите папку с программой.
+
+---
+
+## Работа с антивирусами (Kaspersky / Windows Defender)
+
+Драйвер `WinDivert64.sys` и движок `winws2.exe` работают на уровне перехвата и модификации сетевых пакетов ядра Windows, из-за чего антивирусы (в том числе **Kaspersky**) классифицируют их как утилиты вмешательства в трафик (`RiskTool` / `HackTool`).
+
+Чтобы антивирус не блокировал запуск:
+1. Откройте **Настройки** антивируса -> **Исключения** (в Kaspersky: *Настройки безопасности -> Исключения и действия с найденными объектами -> Настроить исключения*).
+2. Добавьте **всю папку** с программой целиком (например, `C:\Tools\Smart-Zapret-Host`) в доверенную зону.
+3. Если файлы из папки `bin/` уже были помещены в карантин — восстановите их из карантина.
+
+---
+
+## Сборка из исходников
+
+1. Установите [.NET Framework 4.8 Developer Pack](https://microsoft.com).
+2. Поместите папку `src/` и `build.bat` рядом с runtime-папками `bin/`, `lua/`, `lists/` и `profiles/`.
+3. Запустите **`build.bat`** — скрипт скомпилирует `Smart-Zapret-Host.exe` с помощью системного `csc.exe` (`/langversion:5`).
+
+Подробности архитектуры и сборки описаны в [ARCHITECTURE.md](ARCHITECTURE.md) и [BUILD.md](BUILD.md).
+
+---
+
+## Сторонние компоненты и лицензии
+
+Проект использует сторонние компоненты (`zapret` / `winws2`, `WinDivert`, `Cygwin`, наборы конфигураций/списков и `TgWsProxy`). Информация об авторах и условиях распространения приведена в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
