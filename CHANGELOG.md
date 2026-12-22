@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.0
+
+### Changed
+- Excluded Steam content delivery and store domains (`steamcontent.com`, `steampowered.com`, `steamstatic.com`, `steamserver.net`) from DPI packet interception in `FixLists()` so game downloads run at full line speed without `winws2` throughput overhead, while keeping `steamcommunity.com` accessible.
+- Excluded Epic Online Services (`epicgames.*`), Easy Anti-Cheat (`easy.ac`, `eac-cdn.com`), and `genoma-evrima.ru` from DPI modification to prevent Redpoint EOS `invalid_parameters` errors when joining servers, while keeping `findtheisle.com` available.
+
 ## v2.7.9 — Hosts size guard
 
 ### Fixed

@@ -242,7 +242,7 @@ namespace SmartZapretHost
 
             var spSide = new StackPanel();
             spSide.Children.Add(new TextBlock { Text = "SMART-ZAPRET", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248), Margin = new Thickness(8, 0, 0, 2) });
-            spSide.Children.Add(new TextBlock { Text = "v2.7.9 • Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
+            spSide.Children.Add(new TextBlock { Text = "v2.8.0 • Speed & Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
 
             var navItems = new string[][]
             {
@@ -862,7 +862,7 @@ namespace SmartZapretHost
             AddPage(host, "Settings", Card(pSt, new Thickness(0)));
 
             var pAb = new StackPanel();
-            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host v2.7.9 (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
+            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host v2.8.0 (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
             pAb.Children.Add(new TextBlock { Text = "Центр управления обходом DPI, Smart Hosts, DNS и пользовательскими профилями.", Foreground = Br(255, 175, 188, 210), Margin = new Thickness(0, 6, 0, 14) });
             var bOG = GlassBtn("Открыть репозиторий", 190, 34, Br(255, 14, 145, 210));
             bOG.HorizontalAlignment = HorizontalAlignment.Left;
@@ -1080,7 +1080,7 @@ namespace SmartZapretHost
             tray = new System.Windows.Forms.NotifyIcon
             {
                 Icon = appIcon,
-                Text = "Smart-Zapret-Host v2.7.9",
+                Text = "Smart-Zapret-Host v2.8.0",
                 Visible = true,
                 ContextMenuStrip = cms
             };

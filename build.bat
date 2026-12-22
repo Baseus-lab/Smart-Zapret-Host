@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title Build Smart-Zapret-Host v2.7.8
+title Build Smart-Zapret-Host v2.8.0
 
 rem Resolve all paths relative to this file.
 set "ROOT=%~dp0"
@@ -42,7 +42,7 @@ if not exist "%ROOT%lists\list-general.txt" goto :missing_runtime
 if not exist "%ROOT%profiles\The Isle Evrima (Sferum + MultiSplit).txt" goto :missing_runtime
 
 echo.
-echo Building Smart-Zapret-Host v2.7.8...
+echo Building Smart-Zapret-Host v2.8.0...
 echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo.
