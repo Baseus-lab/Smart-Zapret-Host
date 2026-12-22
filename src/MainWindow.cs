@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -242,7 +242,8 @@ namespace SmartZapretHost
 
             var spSide = new StackPanel();
             spSide.Children.Add(new TextBlock { Text = "SMART-ZAPRET", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248), Margin = new Thickness(8, 0, 0, 2) });
-            spSide.Children.Add(new TextBlock { Text = "v2.8.0 • Speed & Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
+            // v2.8.2
+            spSide.Children.Add(new TextBlock { Text = "v2.8.2 • Speed & Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
 
             var navItems = new string[][]
             {
@@ -734,21 +735,17 @@ namespace SmartZapretHost
             var bSTg = GlassBtn("Запустить TG WS Proxy", 210, 36, Br(255, 14, 145, 210));
             bSTg.Click += async (s, ev) => await Guard(async () =>
             {
-                if (!File.Exists(Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe")))
+                if (!await Engine.DownloadTgProxyAsync(new Progress<string>(m => Toast(m))))
                 {
-                    if (!await Engine.DownloadTgProxyAsync(new Progress<string>(m => Toast(m))))
-                    {
-                        Toast("Ошибка загрузки (включите Zapret)", true);
-                        return;
-                    }
+                    Toast("Не удалось проверить или скачать официальный TG WS Proxy. Проверьте доступ к GitHub.", true);
+                    return;
                 }
                 string err = null;
                 bool started = await Task.Run(() => Engine.StartTgProxy(out err));
                 if (started) Toast("TG Proxy запущен");
                 else Toast(err, true);
                 RefreshStat();
-            });
-            var bDlTg = GlassBtn("Скачать TgWsProxy v1.12.0", 215, 36, Br(255, 30, 37, 52));
+            });            var bDlTg = GlassBtn("Скачать TgWsProxy v1.12.0", 215, 36, Br(255, 30, 37, 52));
             bDlTg.Margin = new Thickness(10, 0, 0, 0);
             bDlTg.Click += async (s, ev) => await Guard(async () =>
             {
@@ -862,7 +859,8 @@ namespace SmartZapretHost
             AddPage(host, "Settings", Card(pSt, new Thickness(0)));
 
             var pAb = new StackPanel();
-            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host v2.8.0 (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
+            // v2.8.2
+            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host v2.8.2 (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
             pAb.Children.Add(new TextBlock { Text = "Центр управления обходом DPI, Smart Hosts, DNS и пользовательскими профилями.", Foreground = Br(255, 175, 188, 210), Margin = new Thickness(0, 6, 0, 14) });
             var bOG = GlassBtn("Открыть репозиторий", 190, 34, Br(255, 14, 145, 210));
             bOG.HorizontalAlignment = HorizontalAlignment.Left;
@@ -1080,7 +1078,8 @@ namespace SmartZapretHost
             tray = new System.Windows.Forms.NotifyIcon
             {
                 Icon = appIcon,
-                Text = "Smart-Zapret-Host v2.8.0",
+                // v2.8.2
+                Text = "Smart-Zapret-Host v2.8.2",
                 Visible = true,
                 ContextMenuStrip = cms
             };

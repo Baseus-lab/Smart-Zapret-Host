@@ -1,10 +1,33 @@
 # Changelog
 
-## 2.8.0
+All notable changes to Smart-Zapret-Host are recorded here.
+
+## 2.8.2
+
+### Fixed & Improved
+- Added automatic creation of missing user domain/IP lists (`ipset-exclude-user.txt`, `list-general-user.txt`, `list-exclude-user.txt`) in `FixLists()` and before starting Zapret.
+- Implemented transactional DNS updates in `SetDns()` with automatic rollback of already modified adapters if a subsequent adapter fails.
+- Added official SHA-256 verification via GitHub Releases API (with PE `MZ` header check) for `TgWsProxy_windows.exe` before downloading and launching.
+- Added TLS latency hysteresis in `ApplySmartHostsAsync()` to preserve existing working nodes during minor latency fluctuations and avoid redundant `hosts` backups.
+- Added a retry attempt for single-timeout HTTPS probes in `DiagnoseServicesAsync()`.
+- Fixed thread-safety in `MainWindow.QueueRefreshLog()` by moving UI visibility checks inside `Dispatcher.BeginInvoke`.
+- Updated `build.bat` to compile to a temporary executable and back up the previous working binary before replacement.
+
+## 2.8.1
+
+### Fixed & Improved
+- Restored the official GitHub Releases API endpoint in `CheckUpdateAsync()` and added dynamic parsing from `SettingsManager.Current.RepoUrl`.
+- Excluded VPN and virtual tunnel network adapters (`Tunnel`, `TAP`, `Wintun`, `OpenVPN`, `WireGuard`, `Planet`, `Amnezia`, `Outline`, `Hiddify`) in `IsAdapterExcluded()` when auto-selecting adapters.
+- Restored full CDN subdomains (`https://ytimg.com`, `https://discordapp.com`, `https://rbxcdn.com`, `https://githubusercontent.com`) in Smart Hosts and Diagnostics, and added a dedicated HTTPS probe for `www.genoma-evrima.ru`.
+
+## v2.8.0 — Steam direct downloads
 
 ### Changed
-- Excluded Steam content delivery and store domains (`steamcontent.com`, `steampowered.com`, `steamstatic.com`, `steamserver.net`) from DPI packet interception in `FixLists()` so game downloads run at full line speed without `winws2` throughput overhead, while keeping `steamcommunity.com` accessible.
-- Excluded Epic Online Services (`epicgames.*`), Easy Anti-Cheat (`easy.ac`, `eac-cdn.com`), and `genoma-evrima.ru` from DPI modification to prevent Redpoint EOS `invalid_parameters` errors when joining servers, while keeping `findtheisle.com` available.
+- Excluded Steam content delivery and store domains (`steamcontent.com`, `steampowered.com`, `steamstatic.com`, `steamserver.net`) from DPI packet interception in `FixLists()` so game downloads run at full line speed without `winws2` CPU/throughput overhead, while keeping `steamcommunity.com` accessible.
+- `FixLists()` now removes stale Steam entries (including subdomains such as `https://steampowered.com`) from `list-general-user.txt` when the user presses «Обновить списки».
+- Added `steamcommunity.com`, `githubassets.com`, `discord.gg`, `discordapp.com`, `discordapp.net`, `7tv.app`, `7tv.io`, `betterttv.net`, `frankerfacez.com` to `list-general-user.txt`, and moved `easy.ac`, `eac-cdn.com`, `epicgames.*`, and `genoma-evrima.ru` to `list-exclude-user.txt`.
+- Added `steamcontent.com`, `steampowered.com`, `steamstatic.com`, `steamserver.net` to `list-exclude-user.txt`.
+- Bumped version to `v2.8.0` in `Engine.AppVersion`, sidebar, About page, tray tooltip and `build.bat`.
 
 ## v2.7.9 — Hosts size guard
 
@@ -13,40 +36,3 @@
 - Disabled WPF `TextBox` undo history (`IsUndoEnabled = false`, `UndoLimit = 0`) and capped `Activity Log` rendering to the latest 120 entries.
 - Added `MinimalWindowAutomationPeer` to prevent external UI Automation hooks from traversing the visual tree and allocating text buffers.
 - Added LOH compaction (`GCLargeObjectHeapCompactionMode.CompactOnce`) and log view cleanup when hiding to the system tray.
-- Extracted the tray icon directly from the compiled executable resources and synchronized version `v2.7.9` across all modules.
-
-## v2.7.8 — UI responsiveness hotfix
-- Moved blocking process and system operations invoked by UI controls to background tasks.
-- Moved status polling off the WPF dispatcher.
-- Coalesced Activity Log refresh events and refreshes the log only when its tab is visible.
-- No DNS, Hosts, SmartHosts, Roblox CDN, Lua, lists, or profile behavior changed.
-
-
-All notable changes to Smart-Zapret-Host are recorded here.
-
-## [2.7.7] - 2026-12-21
-
-### Changed
-- Restored the previously selected network adapter in the Settings UI when it is still available.
-- Cleared a stale adapter selection when the saved adapter is no longer present.
-- Added a null/empty guard to the profile start button.
-- Loaded the tray icon from the executable's embedded icon resource, with a system icon fallback.
-- Moved stop operations invoked from the profile page and tray to background tasks to reduce UI blocking.
-- Disposed the tray icon and stopped UI timers when the window is permanently closed.
-- Unsubscribed from `SystemEvents.SessionEnding` when the window is permanently closed.
-- Updated the application version identifier to `v2.7.7`.
-
-### Documentation
-- Added Russian and English READMEs, architecture/build notes, runtime dependency notes, and a third-party licensing status file.
-- Prepared a source-only GitHub snapshot without bundled third-party runtime artifacts.
-
-### Not changed
-- No Zapret profile arguments, Lua scripts, domain lists, Smart Hosts candidate selection, DNS behavior, or AutoTune network behavior were changed in this maintenance snapshot.
-
-### Verification status
-- Static source checks and archive-content checks completed in the packaging environment.
-- Windows/.NET Framework compilation and runtime UI tests have not been performed for v2.7.7 in this environment.
-
-## [2.7.6]
-
-See the project owner's v2.7.6 source archive and its `README.md` for the previous feature set. That archive is not included in this source-only repository snapshot.
