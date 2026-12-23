@@ -1,0 +1,21 @@
+# Never leave this file empty
+steamcontent.com
+steamserver.net
+steamstatic.com
+steamusercontent.com
+akamaihd.net
+telegram.org
+t.me
+roblox.com
+rbxcdn.com
+tr.rbxcdn.com
+t0.rbxcdn.com
+t1.rbxcdn.com
+t2.rbxcdn.com
+t3.rbxcdn.com
+t4.rbxcdn.com
+t5.rbxcdn.com
+t6.rbxcdn.com
+t7.rbxcdn.com
+thumbnails.roblox.com
+images.rbxcdn.com
