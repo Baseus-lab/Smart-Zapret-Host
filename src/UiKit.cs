@@ -508,32 +508,36 @@ namespace SmartZapretHost
     {
         public static Style CreateDarkScrollBarStyle()
         {
-            Style style = new Style(typeof(ScrollBar));
-            style.Setters.Add(new Setter(FrameworkElement.WidthProperty, 6.0));
-            style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 6.0));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-
-            ControlTemplate thumbTpl = new ControlTemplate(typeof(Thumb));
-            FrameworkElementFactory rect = new FrameworkElementFactory(typeof(Border));
-            rect.Name = "thumbBd";
-            rect.SetValue(Border.BackgroundProperty, UiTheme.Brush(120, 90, 104, 132));
-            rect.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
-            thumbTpl.VisualTree = rect;
-            Trigger hoverTr = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hoverTr.Setters.Add(new Setter(Border.BackgroundProperty, UiTheme.Brush(200, 120, 138, 172), "thumbBd"));
-            thumbTpl.Triggers.Add(hoverTr);
-
-            ControlTemplate sbTpl = new ControlTemplate(typeof(ScrollBar));
-            FrameworkElementFactory track = new FrameworkElementFactory(typeof(Track));
-            track.Name = "PART_Track";
-            track.SetValue(Track.IsDirectionReversedProperty, true);
-            FrameworkElementFactory thumb = new FrameworkElementFactory(typeof(Thumb));
-            thumb.SetValue(Control.TemplateProperty, thumbTpl);
-            track.SetValue(Track.ThumbProperty, thumb);
-            sbTpl.VisualTree = track;
-
-            style.Setters.Add(new Setter(Control.TemplateProperty, sbTpl));
-            return style;
+            const string xaml =
+                "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>" +
+                "<Setter Property='Width' Value='6'/>" +
+                "<Setter Property='MinWidth' Value='6'/>" +
+                "<Setter Property='Background' Value='Transparent'/>" +
+                "<Setter Property='Template'>" +
+                "<Setter.Value>" +
+                "<ControlTemplate TargetType='ScrollBar'>" +
+                "<Track x:Name='PART_Track' IsDirectionReversed='True'>" +
+                "<Track.Thumb>" +
+                "<Thumb>" +
+                "<Thumb.Template>" +
+                "<ControlTemplate TargetType='Thumb'>" +
+                "<Border x:Name='bd' CornerRadius='3' Background='#785A6884'/>" +
+                "<ControlTemplate.Triggers>" +
+                "<Trigger Property='IsMouseOver' Value='True'>" +
+                "<Setter TargetName='bd' Property='Background' Value='#C8788AAC'/>" +
+                "</Trigger>" +
+                "</ControlTemplate.Triggers>" +
+                "</ControlTemplate>" +
+                "</Thumb.Template>" +
+                "</Thumb>" +
+                "</Track.Thumb>" +
+                "</Track>" +
+                "</ControlTemplate>" +
+                "</Setter.Value>" +
+                "</Setter>" +
+                "</Style>";
+            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
         }
 
         public static Border Card(UIElement child, Thickness margin, double padding = 18)
