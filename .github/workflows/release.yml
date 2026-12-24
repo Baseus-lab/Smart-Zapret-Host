@@ -42,9 +42,9 @@ jobs:
           BIN_TAG: ${{ inputs.bin_source_tag }}
         run: |
           New-Item -ItemType Directory -Force -Path "_rel_src" | Out-Null
-          gh release download $BIN_TAG -R "${{ github.repository }}" --pattern "*.zip" --dir "_rel_src"
+          gh release download $env:BIN_TAG -R "${{ github.repository }}" --pattern "*.zip" --dir "_rel_src"
           $zip = Get-ChildItem "_rel_src\*.zip" | Select-Object -First 1
-          if (-not $zip) { throw "No zip asset found in release $BIN_TAG" }
+          if (-not $zip) { throw "No zip asset found in release $($env:BIN_TAG)" }
           Write-Host "Extracting bin/ from $($zip.Name)..."
           Expand-Archive -Path $zip.FullName -DestinationPath "_rel_extracted" -Force
           if (-not (Test-Path "_rel_extracted\bin\winws2.exe")) {
@@ -93,7 +93,7 @@ jobs:
             }
           }
 
-          $zipName = "Smart-Zapret-Host-$REL_TAG-win64.zip"
+          $zipName = "Smart-Zapret-Host-$($env:REL_TAG)-win64.zip"
           if (Test-Path $zipName) { Remove-Item -Force $zipName }
           Compress-Archive -Path "$pkg\*" -DestinationPath $zipName -CompressionLevel Optimal -Force
 
@@ -113,7 +113,7 @@ jobs:
           ZIP_SHA256: ${{ env.ZIP_SHA256 }}
         run: |
           $notes = @"
-          ## Что нового в $REL_TAG
+          ## Что нового в $($env:REL_TAG)
 
           - **Очистка структуры репозитория:** файлы проекта перенесены из вложенной папки ``Smart-Zapret-Host-Repo/`` в корень репозитория, удалены ``lists/ipset-all.txt.backup`` и дубликат ``profiles/The Isle Evrima.txt``, добавлен ``.gitignore``.
           - **Исправление конфликтов списков доменов:** ``steamcommunity.com`` убран из базового ``lists/list-exclude.txt`` (где ``--hostlist-exclude`` перекрывал ``list-general-user.txt``), убраны конфликтующие домены ``epicgames.*`` из ``lists/list-general.txt``, пользовательские списки синхронизированы с ``FixLists()``, а ``steamcommunity.com`` и ``findtheisle.com`` защищены от попадания в ``list-exclude-user.txt``.
@@ -123,18 +123,18 @@ jobs:
           - **Полировка UI и сборка/CI:** единый источник версии ``Engine.AppVersion`` во всём интерфейсе, добавлены ограничения и тултип для ``lblToast``, кнопка обновления адаптеров в настройках, актуализирован текст всех 6 проверок в диагностике/AutoTune и добавлен GitHub Actions CI (``windows-latest``).
 
           ### Установка
-          1. Скачайте архив **``$ZIP_NAME``** ниже.
+          1. Скачайте архив **``$($env:ZIP_NAME)``** ниже.
           2. Распакуйте в отдельную папку и запустите **``Smart-Zapret-Host.exe``** от имени администратора.
           3. Во вкладке **Zapret & Alts** нажмите **«Обновить списки»** и запустите выбранный профиль.
 
           ### Состав архива
-          - ``Smart-Zapret-Host.exe`` — свежая сборка из тега ``$REL_TAG`` (MSBuild Release)
-          - ``bin/`` — полные бинарники Zapret/WinDivert (``winws2.exe``, ``WinDivert.dll``, ``WinDivert64.sys``, ``cygwin1.dll``, payload-файлы) из релиза ``$BIN_TAG``
-          - ``lists/``, ``lua/``, ``profiles/`` — актуальные файлы из репозитория ``$REL_TAG``
+          - ``Smart-Zapret-Host.exe`` — свежая сборка из тега ``$($env:REL_TAG)`` (MSBuild Release)
+          - ``bin/`` — полные бинарники Zapret/WinDivert (``winws2.exe``, ``WinDivert.dll``, ``WinDivert64.sys``, ``cygwin1.dll``, payload-файлы) из релиза ``$($env:BIN_TAG)``
+          - ``lists/``, ``lua/``, ``profiles/`` — актуальные файлы из репозитория ``$($env:REL_TAG)``
           - ``README.md``, ``CHANGELOG.md``, ``THIRD_PARTY_NOTICES.md``
 
           ### SHA-256
-          ``$ZIP_SHA256``  ``$ZIP_NAME``
+          ``$($env:ZIP_SHA256)``  ``$($env:ZIP_NAME)``
           "@
           Set-Content -Path "_release_notes.md" -Value $notes -Encoding UTF8
 
@@ -146,10 +146,13 @@ jobs:
           REL_TITLE: ${{ inputs.title }}
           ZIP_NAME: ${{ env.ZIP_NAME }}
         run: |
-          $exists = gh release view $REL_TAG -R "${{ github.repository }}" 2>$null
+          $null = gh release view $env:REL_TAG -R "${{ github.repository }}" 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $REL_TAG $ZIP_NAME -R "${{ github.repository }}" --clobber
-            gh release edit $REL_TAG -R "${{ github.repository }}" --title $REL_TITLE --notes-file "_release_notes.md" --latest
+            gh release upload $env:REL_TAG $env:ZIP_NAME -R "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit $env:REL_TAG -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $REL_TAG $ZIP_NAME -R "${{ github.repository }}" --title $REL_TITLE --notes-file "_release_notes.md" --latest
+            gh release create $env:REL_TAG $env:ZIP_NAME -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
