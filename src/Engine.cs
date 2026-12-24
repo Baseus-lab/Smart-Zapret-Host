@@ -67,7 +67,7 @@ namespace SmartZapretHost
                 if (!HttpResponseReceived)
                     return "HTTPS-ответ не получен" + (String.IsNullOrWhiteSpace(Error) ? "" : ": " + Error);
                 string serverState = StatusCode >= 400 && StatusCode < 500
-                    ? " (сервер ответил, но запрос отклонён/путь не найден)"
+                    ? " (TLS/HTTP доступны)"
                     : StatusCode >= 500 ? " (ошибка сервера; TLS/HTTP доступны)" : "";
                 return "HTTP " + StatusCode + " / " + ElapsedMilliseconds + " мс" + serverState;
             }
@@ -824,6 +824,7 @@ namespace SmartZapretHost
         private static string BuildDefaultArguments(string lists, string lua, string profile)
         {
             string ytStrategy = "--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2";
+            string tlsStrategy = "--lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2";
             string extraProfileArgs = "";
             if (!String.IsNullOrWhiteSpace(profile))
             {
@@ -831,13 +832,20 @@ namespace SmartZapretHost
                 {
                     ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1";
                 }
+                else if (profile.Equals("Flowseal General", StringComparison.OrdinalIgnoreCase))
+                {
+                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=5 --lua-desync=multisplit:pos=1,midsld";
+                    tlsStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=4 --lua-desync=multisplit:pos=1,midsld";
+                }
                 else if (profile.Equals("ALT17 (BadSeq + Split2)", StringComparison.OrdinalIgnoreCase))
                 {
                     ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2";
+                    tlsStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=4 --lua-desync=multisplit:pos=2";
                 }
                 else if (profile.Equals("ALT18 (Disorder + Fake)", StringComparison.OrdinalIgnoreCase))
                 {
                     ytStrategy = "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld";
+                    tlsStrategy = "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=3 --lua-desync=multidisorder:pos=1,midsld";
                 }
                 else if (profile.Equals("Twitch & Media", StringComparison.OrdinalIgnoreCase))
                 {
@@ -858,9 +866,11 @@ namespace SmartZapretHost
             args.Append("--ipset-exclude=").Append(Quote(Path.Combine(lists, "ipset-exclude-user.txt"))).Append(' ');
             args.Append("--new --template=h --hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude.txt"))).Append(' ');
             args.Append("--hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude-user.txt"))).Append(' ');
-            args.Append("--new --name=Discord --filter-udp=19294-19344,50000-65535 --filter-l7=discord,stun ");
-            args.Append("--payload=discord_ip_discovery,stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 ");
-            args.Append("--new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media ");
+            args.Append("--new --name=DiscordVoice --filter-udp=19294-19344,50000-65535 --import=i --filter-l7=discord ");
+            args.Append("--payload=discord_ip_discovery --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 ");
+            args.Append("--new --name=DiscordStun --filter-udp=19294-19344 --import=i --filter-l7=stun ");
+            args.Append("--payload=stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=4 ");
+            args.Append("--new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media --import=i ");
             args.Append("--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4 ");
             args.Append("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google ");
             args.Append("--new --name=Quic --filter-l7=quic ");
@@ -868,14 +878,13 @@ namespace SmartZapretHost
             args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
             args.Append("--import=h --import=i --payload=quic_initial ");
             args.Append("--lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero ");
-            args.Append("--new --name=YT --filter-tcp=443 --hostlist=").Append(Quote(Path.Combine(lists, "list-google.txt"))).Append(' ');
+            args.Append("--new --name=YT --filter-tcp=443 --hostlist=").Append(Quote(Path.Combine(lists, "list-google.txt"))).Append(" --import=h --import=i ");
             args.Append("--payload=tls_client_hello ").Append(ytStrategy).Append(' ');
             args.Append("--new --name=TLS --filter-tcp=80,443 ");
             args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
             args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
             args.Append("--import=h --import=i --payload=tls_client_hello,http_req ");
-            args.Append("--lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 ");
-            args.Append("--lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2");
+            args.Append(tlsStrategy);
             args.Append(extraProfileArgs);
             return args.ToString();
         }
@@ -1597,7 +1606,7 @@ namespace SmartZapretHost
             {
                 string primary;
                 string secondary;
-                if (comssMs >= 0 && (yandexMs < 0 || comssMs + 8 < yandexMs))
+                if (comssMs >= 0 && (yandexMs < 0 || comssMs <= yandexMs + 25))
                 {
                     primary = "83.220.169.155";
                     secondary = "212.109.195.93";
@@ -1625,6 +1634,7 @@ namespace SmartZapretHost
             bool zapretRunning = IsZapretRunning();
             Logger.Info("AutoTune", "Профиль Zapret сохранён без переключения",
                 selectedProfile + "; процесс " + (zapretRunning ? "активен" : "не запущен"));
+            await Task.Delay(1500);
             Report(progress, "4/4 Раздельная HTTPS-проверка YouTube, Discord, Roblox CDN, FindTheIsle, EOS и Genoma Evrima...");
             string serviceReport = await DiagnoseServicesAsync(progress);
             SettingsManager.Save();
