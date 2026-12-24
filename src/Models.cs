@@ -1,33 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Text;
 
 namespace SmartZapretHost
 {
-    static class ThemeManager
-    {
-        public static readonly Color BgWindow = Color.FromArgb(13, 15, 20);
-        public static readonly Color BgSidebar = Color.FromArgb(17, 20, 27);
-        public static readonly Color BgCard = Color.FromArgb(22, 26, 35);
-        public static readonly Color BgCardHover = Color.FromArgb(28, 33, 45);
-        public static readonly Color BgControl = Color.FromArgb(30, 35, 48);
-        public static readonly Color BorderSubtle = Color.FromArgb(42, 49, 66);
-        public static readonly Color AccentCyan = Color.FromArgb(56, 189, 248);
-        public static readonly Color AccentBlue = Color.FromArgb(14, 165, 233);
-        public static readonly Color SuccessGreen = Color.FromArgb(34, 197, 94);
-        public static readonly Color WarningAmber = Color.FromArgb(245, 158, 11);
-        public static readonly Color DangerRed = Color.FromArgb(239, 68, 68);
-        public static readonly Color TextPrimary = Color.FromArgb(244, 246, 250);
-        public static readonly Color TextSecondary = Color.FromArgb(156, 163, 175);
-        public static readonly Font FontTitle = new Font("Segoe UI", 14f, FontStyle.Bold);
-        public static readonly Font FontHeader = new Font("Segoe UI", 11f, FontStyle.Bold);
-        public static readonly Font FontBody = new Font("Segoe UI", 9.5f);
-        public static readonly Font FontSmall = new Font("Segoe UI", 8.5f);
-        public static readonly Font FontMono = new Font("Consolas", 9f);
-    }
-
     class AppSettings
     {
         public string SelectedProfile = "The Isle Evrima (Sferum + MultiSplit)";
@@ -37,6 +14,8 @@ namespace SmartZapretHost
         public string RepoUrl = "https://github.com/Baseus-lab/Smart-Zapret-Host";
         public string CfWorkerDomain = "";
         public bool StartMinimized = false;
+        public bool SnowEnabled = true;
+        public string AccentTheme = "Cyan";
         public string TgProxyVerifiedTag = "";
         public long TgProxyVerifiedSize = 0;
         public string TgProxyVerifiedSha256 = "";
@@ -73,6 +52,11 @@ namespace SmartZapretHost
                     }
                     else if (key == "CfWorkerDomain") Current.CfWorkerDomain = value;
                     else if (key == "StartMinimized") Current.StartMinimized = value.Equals("True", StringComparison.OrdinalIgnoreCase);
+                    else if (key == "SnowEnabled") Current.SnowEnabled = !value.Equals("False", StringComparison.OrdinalIgnoreCase);
+                    else if (key == "AccentTheme")
+                    {
+                        if (!String.IsNullOrWhiteSpace(value)) Current.AccentTheme = value;
+                    }
                     else if (key == "TgProxyVerifiedTag") Current.TgProxyVerifiedTag = value;
                     else if (key == "TgProxyVerifiedSize")
                     {
@@ -126,6 +110,8 @@ namespace SmartZapretHost
             lines.Add("RepoUrl=" + (Current.RepoUrl ?? ""));
             lines.Add("CfWorkerDomain=" + (Current.CfWorkerDomain ?? ""));
             lines.Add("StartMinimized=" + Current.StartMinimized);
+            lines.Add("SnowEnabled=" + Current.SnowEnabled);
+            lines.Add("AccentTheme=" + (Current.AccentTheme ?? "Cyan"));
             lines.Add("TgProxyVerifiedTag=" + (Current.TgProxyVerifiedTag ?? ""));
             lines.Add("TgProxyVerifiedSize=" + Current.TgProxyVerifiedSize);
             lines.Add("TgProxyVerifiedSha256=" + (Current.TgProxyVerifiedSha256 ?? ""));
@@ -149,7 +135,17 @@ namespace SmartZapretHost
             }
             else File.Move(temp, CfgPath);
         }
+    }
 
+    class ServiceCheckResult
+    {
+        public string Label;
+        public string Url;
+        public bool Ok;
+        public int StatusCode;
+        public int ElapsedMs;
+        public string Summary;
+        public string Error;
     }
 
     class LogEntry

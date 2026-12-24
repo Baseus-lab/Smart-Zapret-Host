@@ -73,13 +73,22 @@ namespace SmartZapretHost
             }
         }
 
+        private static DateTime? _zapretStartedAt;
+
         public static int TrackedZapretPid
         {
             get { return _trackedZapretPid; }
             set { _trackedZapretPid = value; }
         }
 
-        public const string AppVersion = "v2.8.4";
+        public static TimeSpan? GetZapretUptime()
+        {
+            if (_zapretStartedAt.HasValue && IsZapretRunning())
+                return DateTime.UtcNow - _zapretStartedAt.Value;
+            return null;
+        }
+
+        public const string AppVersion = "v2.9.0";
         public const string TgProxyReleaseTag = "v1.12.0";
 
         private static string AppUserAgent
@@ -678,6 +687,84 @@ namespace SmartZapretHost
             catch (Exception ex) { Logger.Error("Profiles", "Не удалось сохранить профиль", ex.Message); throw; }
         }
 
+        private static readonly string[] BuiltInProfiles = new string[]
+        {
+            "The Isle Evrima (Sferum + MultiSplit)",
+            "TURBO (Fast Start)",
+            "Flowseal General",
+            "ALT17 (BadSeq + Split2)",
+            "ALT18 (Disorder + Fake)",
+            "Twitch & Media"
+        };
+
+        public static bool IsCustomProfile(string name)
+        {
+            if (String.IsNullOrWhiteSpace(name)) return false;
+            string safeName = Path.GetFileName(name.Trim());
+            string path = Path.Combine(ProfDir, safeName + ".txt");
+            if (!File.Exists(path)) return false;
+            return !Array.Exists(BuiltInProfiles, delegate(string b)
+            {
+                return String.Equals(b, safeName, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        public static string GetProfileArguments(string profile)
+        {
+            if (String.IsNullOrWhiteSpace(profile)) return "";
+            try
+            {
+                string profilePath = Path.Combine(ProfDir, Path.GetFileName(profile.Trim()) + ".txt");
+                if (File.Exists(profilePath))
+                {
+                    string raw = File.ReadAllText(profilePath, Encoding.UTF8).Trim();
+                    if (raw.Length > 0) return raw;
+                }
+            }
+            catch { }
+            return BuildDefaultArguments("%LISTS%", "%LUA%", profile);
+        }
+
+        public static void DeleteCustomProfile(string name)
+        {
+            if (!IsCustomProfile(name))
+                throw new InvalidOperationException("Встроенный профиль нельзя удалить.");
+            string path = Path.Combine(ProfDir, Path.GetFileName(name.Trim()) + ".txt");
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                Logger.Info("Profiles", "Удалён пользовательский профиль: " + name);
+            }
+        }
+
+        public static string GetUserList(string fileName)
+        {
+            try
+            {
+                string safe = Path.GetFileName(fileName ?? "");
+                if (safe != "list-general-user.txt" && safe != "list-exclude-user.txt" && safe != "ipset-exclude-user.txt")
+                    return "";
+                string path = Path.Combine(Program.BaseDir, "lists", safe);
+                return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : "";
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Lists", "Не удалось прочитать список " + fileName, ex.Message);
+                return "";
+            }
+        }
+
+        public static void SaveUserList(string fileName, string content)
+        {
+            string safe = Path.GetFileName(fileName ?? "");
+            if (safe != "list-general-user.txt" && safe != "list-exclude-user.txt" && safe != "ipset-exclude-user.txt")
+                throw new ArgumentException("Недопустимый файл списка.");
+            string dir = Path.Combine(Program.BaseDir, "lists");
+            Directory.CreateDirectory(dir);
+            WriteTextAtomic(Path.Combine(dir, safe), content ?? "");
+            Logger.Info("Lists", "Сохранён пользовательский список: " + safe);
+        }
+
         private static Version ParseVersion(string tag)
         {
             if (String.IsNullOrWhiteSpace(tag)) return new Version(0, 0, 0, 0);
@@ -870,6 +957,7 @@ namespace SmartZapretHost
                 Directory.CreateDirectory(DataDir);
                 File.WriteAllText(PidPath, process.Id.ToString(), Encoding.ASCII);
                 process.Dispose();
+                _zapretStartedAt = DateTime.UtcNow;
                 RestoreHostsIfCached();
                 Logger.Info("Zapret", "Запущен профиль: " + profile, "PID: " + _trackedZapretPid);
                 return true;
@@ -877,6 +965,7 @@ namespace SmartZapretHost
             catch (Exception ex)
             {
                 _trackedZapretPid = -1;
+                _zapretStartedAt = null;
                 error = ex.Message;
                 Logger.Error("Zapret", "Ошибка запуска", ex.ToString());
                 return false;
@@ -903,6 +992,7 @@ namespace SmartZapretHost
             }
             catch (Exception ex) { Logger.Warn("Zapret", "Ошибка остановки winws2", ex.Message); }
             _trackedZapretPid = -1;
+            _zapretStartedAt = null;
             try { if (File.Exists(PidPath)) File.Delete(PidPath); }
             catch (Exception ex) { Logger.Warn("Zapret", "Не удалось удалить PID-файл", ex.Message); }
             if (clearHosts) SuspendHosts();
@@ -1118,7 +1208,7 @@ namespace SmartZapretHost
             return new HttpsProbeResult(false, 0, first.ElapsedMilliseconds + second.ElapsedMilliseconds,
                 "две попытки не получили HTTP-ответ; последняя ошибка: " + second.Error);
         }
-        public static async Task<string> DiagnoseServicesAsync(IProgress<string> progress)
+        public static async Task<ServiceCheckResult[]> DiagnoseServicesStructuredAsync(IProgress<ServiceCheckResult> progress)
         {
             string[] labels = new string[]
             {
@@ -1138,39 +1228,80 @@ namespace SmartZapretHost
                 "https://api.epicgames.dev/",
                 "https://www.genoma-evrima.ru/"
             };
-            Task<HttpsProbeResult>[] tasks = urls.Select(delegate(string url)
+            ServiceCheckResult[] output = new ServiceCheckResult[urls.Length];
+            Task[] tasks = new Task[urls.Length];
+            for (int i = 0; i < urls.Length; i++)
             {
-                return ProbeHttpsWithRetryAsync(url, 3500);
-            }).ToArray();
-            HttpsProbeResult[] results = await Task.WhenAll(tasks);
+                int idx = i;
+                tasks[i] = Task.Run(async delegate
+                {
+                    HttpsProbeResult probe = await ProbeHttpsWithRetryAsync(urls[idx], 3500);
+                    ServiceCheckResult item = new ServiceCheckResult
+                    {
+                        Label = labels[idx],
+                        Url = urls[idx],
+                        Ok = probe.HttpResponseReceived,
+                        StatusCode = probe.StatusCode,
+                        ElapsedMs = probe.ElapsedMilliseconds,
+                        Summary = probe.ToLogText(),
+                        Error = probe.Error
+                    };
+                    output[idx] = item;
+                    if (item.Ok)
+                        Logger.Info("NetworkDiag", "HTTPS-проверка " + item.Label, item.Summary + " | " + item.Url);
+                    else
+                        Logger.Warn("NetworkDiag", "HTTPS-проверка " + item.Label + " не пройдена", item.Summary + " | " + item.Url);
+                    if (progress != null) progress.Report(item);
+                });
+            }
+            await Task.WhenAll(tasks);
+            Logger.Warn("NetworkDiag", "The Isle game-server handshake не проверялся", "Для точной проверки нужен протокол игрового сервера; обычная отправка UDP-пакета не подтверждает доступность сервера.");
+            return output;
+        }
+
+        public static async Task<string> DiagnoseServicesAsync(IProgress<string> progress)
+        {
+            ServiceCheckResult[] results = await DiagnoseServicesStructuredAsync(null);
             List<string> lines = new List<string>();
             for (int i = 0; i < results.Length; i++)
             {
-                string line = labels[i] + ": " + results[i].ToLogText();
+                string line = results[i].Label + ": " + results[i].Summary;
                 lines.Add(line);
-                if (results[i].HttpResponseReceived)
-                    Logger.Info("NetworkDiag", "HTTPS-проверка " + labels[i], results[i].ToLogText() + " | " + urls[i]);
-                else
-                    Logger.Warn("NetworkDiag", "HTTPS-проверка " + labels[i] + " не пройдена", results[i].ToLogText() + " | " + urls[i]);
                 Report(progress, line);
             }
             string note = "The Isle: проверены только HTTPS-службы FindTheIsle/EOS и Genoma; подключение к игровому серверу по UDP не подтверждено.";
             lines.Add(note);
-            Logger.Warn("NetworkDiag", "The Isle game-server handshake не проверялся", "Для точной проверки нужен протокол игрового сервера; обычная отправка UDP-пакета не подтверждает доступность сервера.");
             Report(progress, note);
             return String.Join(Environment.NewLine, lines.ToArray());
+        }
+
+        public static string GetHostsBackupDirectory()
+        {
+            string dir = Path.Combine(DataDir, "backups", "hosts");
+            Directory.CreateDirectory(dir);
+            return dir;
         }
 
         private static void BackupHosts()
         {
             if (!File.Exists(HostsPath)) return;
-            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            if (String.IsNullOrEmpty(desktop)) desktop = Program.BaseDir;
-            string backupDirectory = Path.Combine(desktop, "Zapret_Hosts_Backups");
-            Directory.CreateDirectory(backupDirectory);
+            string backupDirectory = GetHostsBackupDirectory();
             string backup = Path.Combine(backupDirectory, "hosts." + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".bak");
             File.Copy(HostsPath, backup, false);
             Logger.Info("Hosts", "Создана резервная копия", backup);
+            try
+            {
+                string[] files = Directory.GetFiles(backupDirectory, "hosts.*.bak");
+                if (files.Length > 20)
+                {
+                    Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < files.Length - 20; i++)
+                    {
+                        try { File.Delete(files[i]); } catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static List<string> ValidateUserHosts(string raw)
@@ -1977,6 +2108,37 @@ namespace SmartZapretHost
                 Logger.Error("TGProxy", error);
                 return false;
             }
+        }
+
+        public static bool StopTgProxy()
+        {
+            bool stopped = false;
+            try
+            {
+                string expected = Path.GetFullPath(Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe"));
+                foreach (Process process in Process.GetProcessesByName("TgWsProxy_windows"))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            if (IsSamePath(process.MainModule.FileName, expected))
+                            {
+                                process.Kill();
+                                process.WaitForExit(2000);
+                                stopped = true;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                if (stopped) Logger.Info("TGProxy", "TG WS Proxy остановлен");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("TGProxy", "Ошибка остановки TG WS Proxy", ex.Message);
+            }
+            return stopped;
         }
         public static void SetAutostart(bool enabled)
         {

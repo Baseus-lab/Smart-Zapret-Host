@@ -35,7 +35,13 @@ namespace SmartZapretHost
                 {
                     ProcessStartInfo start = new ProcessStartInfo();
                     start.FileName = Assembly.GetExecutingAssembly().Location;
-                    start.Arguments = String.Join(" ", args);
+                    string[] quotedArgs = new string[args.Length];
+                    for (int i = 0; i < args.Length; i++)
+                    {
+                        string a = args[i] ?? "";
+                        quotedArgs[i] = a.IndexOf(' ') >= 0 ? "\"" + a.Replace("\"", "\\\"") + "\"" : a;
+                    }
+                    start.Arguments = String.Join(" ", quotedArgs);
                     start.Verb = "runas";
                     start.UseShellExecute = true;
                     Process.Start(start);

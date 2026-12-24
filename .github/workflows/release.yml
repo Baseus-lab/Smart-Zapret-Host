@@ -6,15 +6,15 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.8.4'
+        default: 'v2.9.0'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.8.3'
+        default: 'v2.8.4'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.8.4 — Clean Layout, List Conflict Fixes & TG Proxy Cache'
+        default: 'Smart-Zapret-Host v2.9.0 — Obsidian Desktop Client, Snowfall & Windows Installer'
 
 permissions:
   contents: write
@@ -51,7 +51,7 @@ jobs:
             throw "bin/winws2.exe not found in $($zip.Name)"
           }
 
-      - name: Assemble release archive
+      - name: Assemble portable ZIP and Windows Installer
         shell: pwsh
         env:
           REL_TAG: ${{ inputs.tag }}
@@ -68,6 +68,8 @@ jobs:
           Copy-Item "README.md" "$pkg\README.md" -Force
           Copy-Item "CHANGELOG.md" "$pkg\CHANGELOG.md" -Force
           Copy-Item "THIRD_PARTY_NOTICES.md" "$pkg\THIRD_PARTY_NOTICES.md" -Force
+          New-Item -ItemType Directory -Force -Path "$pkg\src" | Out-Null
+          Copy-Item "src\app.ico" "$pkg\src\app.ico" -Force
 
           $required = @(
             "Smart-Zapret-Host.exe",
@@ -93,48 +95,62 @@ jobs:
             }
           }
 
+          $ver = $env:REL_TAG.TrimStart('v', 'V')
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+
+          New-Item -ItemType Directory -Force -Path "_dist" | Out-Null
+          & $iscc "/DAppVersion=$ver" "/DSourceDir=$((Resolve-Path $pkg).Path)" "/DOutputDir=$((Resolve-Path '_dist').Path)" "installer\Smart-Zapret-Host.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+
+          $setupExe = "_dist\Smart-Zapret-Host-v$ver-Setup.exe"
+          if (-not (Test-Path $setupExe)) { throw "Installer not found: $setupExe" }
+
+          $instZip = "Smart-Zapret-Host-$($env:REL_TAG)-Installer-win64.zip"
+          if (Test-Path $instZip) { Remove-Item -Force $instZip }
+          Compress-Archive -Path $setupExe -DestinationPath $instZip -CompressionLevel Optimal -Force
+
+          Remove-Item -Recurse -Force "$pkg\src"
           $zipName = "Smart-Zapret-Host-$($env:REL_TAG)-win64.zip"
           if (Test-Path $zipName) { Remove-Item -Force $zipName }
           Compress-Archive -Path "$pkg\*" -DestinationPath $zipName -CompressionLevel Optimal -Force
 
           $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $size = (Get-Item $zipName).Length
-          Write-Host "Built $zipName ($size bytes)"
-          Write-Host "SHA-256: $hash"
+          $instHash = (Get-FileHash -Path $instZip -Algorithm SHA256).Hash.ToLowerInvariant()
           "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
           "ZIP_SHA256=$hash" >> $env:GITHUB_ENV
+          "INST_ZIP=$instZip" >> $env:GITHUB_ENV
+          "INST_SHA256=$instHash" >> $env:GITHUB_ENV
 
       - name: Generate release notes
         shell: pwsh
         env:
           REL_TAG: ${{ inputs.tag }}
-          BIN_TAG: ${{ inputs.bin_source_tag }}
           ZIP_NAME: ${{ env.ZIP_NAME }}
           ZIP_SHA256: ${{ env.ZIP_SHA256 }}
+          INST_ZIP: ${{ env.INST_ZIP }}
+          INST_SHA256: ${{ env.INST_SHA256 }}
         run: |
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Очистка структуры репозитория:** файлы проекта перенесены из вложенной папки ``Smart-Zapret-Host-Repo/`` в корень репозитория, удалены ``lists/ipset-all.txt.backup`` и дубликат ``profiles/The Isle Evrima.txt``, добавлен ``.gitignore``.
-          - **Исправление конфликтов списков доменов:** ``steamcommunity.com`` убран из базового ``lists/list-exclude.txt`` (где ``--hostlist-exclude`` перекрывал ``list-general-user.txt``), убраны конфликтующие домены ``epicgames.*`` из ``lists/list-general.txt``, пользовательские списки синхронизированы с ``FixLists()``, а ``steamcommunity.com`` и ``findtheisle.com`` защищены от попадания в ``list-exclude-user.txt``.
-          - **Кэширование TG WS Proxy и оффлайн-запуск:** проверенные тег релиза, размер и SHA-256 для ``TgWsProxy_windows.exe`` сохраняются в ``settings.ini`` — повторный запрос к GitHub API сразу после скачивания не выполняется, а уже проверенный бинарник можно запускать оффлайн.
-          - **Безопасная работа с ``hosts`` и Smart Hosts:** ``ApplySmartHostsAsync()`` читает ``hosts`` один раз, определяет и сохраняет исходную кодировку (UTF-8/ANSI) при записи и переиспользует результаты проверки TLS/SNI.
-          - **Надёжные профили, DNS и TLS:** генерация аргументов профилей в ``StartZapret()`` переведена с ``args.Replace(...)`` на явные параметры ``BuildDefaultArguments(..., profile)``; ``ResetDnsOnly()`` очищает ``SavedDnsByAdapter`` для адаптеров, переключённых на DHCP; добавлен ``EnableModernTls()`` для поддержки TLS 1.3 наряду с TLS 1.2.
-          - **Полировка UI и сборка/CI:** единый источник версии ``Engine.AppVersion`` во всём интерфейсе, добавлены ограничения и тултип для ``lblToast``, кнопка обновления адаптеров в настройках, актуализирован текст всех 6 проверок в диагностике/AutoTune и добавлен GitHub Actions CI (``windows-latest``).
+          - **Новый десктопный интерфейс (Obsidian Black Client):** глубокая чёрная палитра, боковая навигация с векторными SVG-иконками и анимированным индикатором, нативные скругления/тень Windows 11 (``dwmapi.dll`` + ``WindowChrome``), плавные ``ToggleSwitch``, кастомный ``Popup``-селектор и тонкие тёмные скроллбары.
+          - **Плавные анимации и снегопад:** лёгкая фоновая анимация снежинок (включается/выключается в настройках, автоматически ставится на паузу при сворачивании в трей) и выбор из 4 акцентных тем (*Неон Циан*, *Изумруд*, *Аметист*, *Рубин*).
+          - **Визуальные карточки вместо терминала:** диагностика сервисов в виде сетки из 6 карточек с живым HTTP-статусом и пингом, стилизованный журнал событий с цветными тегами и поиском, а также замер UDP-пинга всех DNS-серверов в 1 клик + ввод своего IPv4 DNS.
+          - **Исправления багов и новые функции:** добавлена остановка Telegram Proxy, динамическое меню системного трея с переключением профилей, редактирование и удаление пользовательских профилей, встроенный редактор пользовательских списков доменов, перенос бэкапов ``hosts`` в ``data\backups\hosts\`` с автоочисткой (лимит 20 копий) и встроенный ``app.manifest`` (``requireAdministrator`` + ``PerMonitorV2`` DPI).
+          - **Установщик Windows:** добавлен полноценный десктопный инсталлер (Inno Setup) с ярлыками в меню Пуск / на Рабочем столе и деинсталлятором.
 
           ### Установка
-          1. Скачайте архив **``$($env:ZIP_NAME)``** ниже.
-          2. Распакуйте в отдельную папку и запустите **``Smart-Zapret-Host.exe``** от имени администратора.
-          3. Во вкладке **Zapret & Alts** нажмите **«Обновить списки»** и запустите выбранный профиль.
-
-          ### Состав архива
-          - ``Smart-Zapret-Host.exe`` — свежая сборка из тега ``$($env:REL_TAG)`` (MSBuild Release)
-          - ``bin/`` — полные бинарники Zapret/WinDivert (``winws2.exe``, ``WinDivert.dll``, ``WinDivert64.sys``, ``cygwin1.dll``, payload-файлы) из релиза ``$($env:BIN_TAG)``
-          - ``lists/``, ``lua/``, ``profiles/`` — актуальные файлы из репозитория ``$($env:REL_TAG)``
-          - ``README.md``, ``CHANGELOG.md``, ``THIRD_PARTY_NOTICES.md``
+          - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.
+          - **Портативная версия:** скачайте **``$($env:ZIP_NAME)``**, распакуйте в отдельную папку и запустите ``Smart-Zapret-Host.exe``.
 
           ### SHA-256
-          ``$($env:ZIP_SHA256)``  ``$($env:ZIP_NAME)``
+          - ``$($env:INST_SHA256)``  ``$($env:INST_ZIP)``
+          - ``$($env:ZIP_SHA256)``  ``$($env:ZIP_NAME)``
           "@
           Set-Content -Path "_release_notes.md" -Value $notes -Encoding UTF8
 
@@ -145,14 +161,15 @@ jobs:
           REL_TAG: ${{ inputs.tag }}
           REL_TITLE: ${{ inputs.title }}
           ZIP_NAME: ${{ env.ZIP_NAME }}
+          INST_ZIP: ${{ env.INST_ZIP }}
         run: |
           $null = gh release view $env:REL_TAG -R "${{ github.repository }}" 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:REL_TAG $env:ZIP_NAME -R "${{ github.repository }}" --clobber
+            gh release upload $env:REL_TAG $env:ZIP_NAME $env:INST_ZIP -R "${{ github.repository }}" --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $env:REL_TAG -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $env:REL_TAG $env:ZIP_NAME -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
+            gh release create $env:REL_TAG $env:ZIP_NAME $env:INST_ZIP -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }

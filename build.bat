@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Build Smart-Zapret-Host v2.8.4
+title Build Smart-Zapret-Host v2.9.0
 
 rem Resolve all paths relative to this file.
 set "ROOT=%~dp0"
@@ -14,8 +14,11 @@ set "FINAL_OUT=%ROOT%Smart-Zapret-Host.exe"
 if not exist "%ROOT%src\Program.cs" goto :missing_source
 if not exist "%ROOT%src\Models.cs" goto :missing_source
 if not exist "%ROOT%src\Engine.cs" goto :missing_source
+if not exist "%ROOT%src\Win11Glass.cs" goto :missing_source
+if not exist "%ROOT%src\UiKit.cs" goto :missing_source
 if not exist "%ROOT%src\MainWindow.cs" goto :missing_source
 if not exist "%ROOT%src\TrayStyle.cs" goto :missing_source
+if not exist "%ROOT%src\app.manifest" goto :missing_source
 if not exist "%ROOT%src\app.ico" goto :missing_source
 
 rem Find the .NET Framework compiler.
@@ -59,12 +62,12 @@ if not exist "%ROOT%lists\list-general-user.txt" type nul > "%ROOT%lists\list-ge
 if exist "%TEMP_OUT%" del /f /q "%TEMP_OUT%" >nul 2>&1
 
 echo.
-echo Building Smart-Zapret-Host v2.8.4...
+echo Building Smart-Zapret-Host v2.9.0...
 echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"
 echo.
-"%CSC%" /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\TrayStyle.cs"
+"%CSC%" /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\TrayStyle.cs"
 if errorlevel 1 goto :build_failed
 if not exist "%TEMP_OUT%" goto :output_missing
 

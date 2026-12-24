@@ -11,6 +11,7 @@
     <TargetFrameworkProfile />
     <LangVersion>5</LangVersion>
     <ApplicationIcon>src\app.ico</ApplicationIcon>
+    <ApplicationManifest>src\app.manifest</ApplicationManifest>
     <OutputPath>bin-build\</OutputPath>
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
@@ -32,6 +33,8 @@
     <Compile Include="src\Program.cs" />
     <Compile Include="src\Models.cs" />
     <Compile Include="src\Engine.cs" />
+    <Compile Include="src\Win11Glass.cs" />
+    <Compile Include="src\UiKit.cs" />
     <Compile Include="src\MainWindow.cs" />
     <Compile Include="src\TrayStyle.cs" />
   </ItemGroup>

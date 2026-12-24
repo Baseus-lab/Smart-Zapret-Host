@@ -82,7 +82,7 @@ jobs:
           if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
           if (-not (Test-Path "$ref\PresentationFramework.dll")) { throw ".NET 4.8 ref pack not found at $ref" }
           $out = "Smart-Zapret-Host.ci.exe"
-          & $csc /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:$out /win32icon:src\app.ico `
+          & $csc /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:$out /win32icon:src\app.ico /win32manifest:src\app.manifest `
             /reference:"$ref\mscorlib.dll" `
             /reference:"$ref\System.dll" `
             /reference:"$ref\System.Core.dll" `
@@ -93,7 +93,7 @@ jobs:
             /reference:"$ref\PresentationCore.dll" `
             /reference:"$ref\PresentationFramework.dll" `
             /reference:"$ref\System.Xaml.dll" `
-            src\Program.cs src\Models.cs src\Engine.cs src\MainWindow.cs src\TrayStyle.cs
+            src\Program.cs src\Models.cs src\Engine.cs src\Win11Glass.cs src\UiKit.cs src\MainWindow.cs src\TrayStyle.cs
           if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path $out)) { throw "Compiled executable $out not found" }
           Write-Host "csc.exe C# 5 build succeeded!"
