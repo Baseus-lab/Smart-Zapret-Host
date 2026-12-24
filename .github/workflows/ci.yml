@@ -67,12 +67,12 @@ jobs:
 
           Write-Host "Lists validation passed! General: $($general.Count), Exclude: $($exclude.Count)"
 
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Build with MSBuild (Smart-Zapret-Host.csproj)
         shell: cmd
-        run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo 2>nul || ^
-          call "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\VsDevCmd.bat" -no_logo
-          msbuild Smart-Zapret-Host.csproj /p:Configuration=Release /p:Platform=AnyCPU /nologo
+        run: msbuild Smart-Zapret-Host.csproj /p:Configuration=Release /p:Platform=AnyCPU /nologo
 
       - name: Build with csc.exe /langversion:5 (same flags as build.bat)
         shell: pwsh
