@@ -90,7 +90,8 @@ namespace SmartZapretHost
 
         // Hosts / DNS / TG / Diagnostics / Log / Settings
         private TextBox _txtUserHosts, _txtDns1, _txtDns2, _txtWorker, _txtRepo, _txtLogSearch;
-        private Button _btnTgStop;
+        private Button _btnTgStop, _btnSideUpdate, _btnInstallUpdate;
+        private ReleaseUpdateInfo _pendingUpdate;
         private DarkCombo _cmbAdap;
         private ToggleSwitch _swAuto, _swMin, _swSnow;
         private StackPanel _logItemsPanel;
@@ -333,7 +334,14 @@ namespace SmartZapretHost
             Grid.SetRow(navHost, 1);
             sideGrid.Children.Add(navHost);
 
-            // Sidebar footer status pill (pure monochrome)
+            // Sidebar footer: optional 1-click Update button + live status pill
+            StackPanel sideBottom = new StackPanel();
+            _btnSideUpdate = UiFactory.PrimaryButton("Обновить", 0, 34, Icons.Refresh);
+            _btnSideUpdate.Margin = new Thickness(0, 0, 0, 8);
+            _btnSideUpdate.Visibility = Visibility.Collapsed;
+            _btnSideUpdate.Click += async delegate { await InstallUpdateFlowAsync(); };
+            sideBottom.Children.Add(_btnSideUpdate);
+
             Border sideFooter = new Border
             {
                 Background = UiTheme.BgSurface,
@@ -350,8 +358,9 @@ namespace SmartZapretHost
             sfSp.Children.Add(_sideStatusText);
             sideFooter.Child = sfSp;
             sideFooter.MouseLeftButtonUp += delegate { SwitchPage("Overview", true); };
-            Grid.SetRow(sideFooter, 2);
-            sideGrid.Children.Add(sideFooter);
+            sideBottom.Children.Add(sideFooter);
+            Grid.SetRow(sideBottom, 2);
+            sideGrid.Children.Add(sideBottom);
 
             sidebar.Child = sideGrid;
             Grid.SetColumn(sidebar, 0);
@@ -626,9 +635,18 @@ namespace SmartZapretHost
             {
                 await Task.Delay(3500);
                 if (_allowClose) return;
-                string nv = await Engine.CheckUpdateAsync();
-                if (!String.IsNullOrEmpty(nv) && !_allowClose)
-                    Dispatcher.BeginInvoke((Action)delegate { if (!_allowClose) Toast("Доступно обновление: " + nv + " (см. О приложении)"); });
+                ReleaseUpdateInfo rel = await Engine.GetLatestReleaseAsync();
+                if (rel != null && !_allowClose)
+                {
+                    Dispatcher.BeginInvoke((Action)delegate
+                    {
+                        if (!_allowClose)
+                        {
+                            ShowAvailableUpdate(rel);
+                            Toast("Доступно обновление: " + rel.TagName + " — нажмите «Обновить»");
+                        }
+                    });
+                }
             });
         }
 
@@ -1605,26 +1623,93 @@ namespace SmartZapretHost
             });
 
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal };
-            Button bGit = UiFactory.PrimaryButton("Открыть GitHub", 170, 36, Icons.Globe);
-            bGit.Click += delegate { try { Process.Start(SettingsManager.Current.RepoUrl); } catch { } };
-            Button bUpd = UiFactory.SecondaryButton("Проверить обновления", 195, 36, Icons.Refresh);
-            bUpd.Margin = new Thickness(10, 0, 0, 0);
+            _btnInstallUpdate = UiFactory.PrimaryButton("Установить обновление", 0, 36, Icons.Refresh);
+            _btnInstallUpdate.Margin = new Thickness(0, 0, 10, 0);
+            _btnInstallUpdate.Visibility = Visibility.Collapsed;
+            _btnInstallUpdate.Click += async delegate { await InstallUpdateFlowAsync(); };
+
+            Button bUpd = UiFactory.PrimaryButton("Проверить обновления", 195, 36, Icons.Refresh);
             bUpd.Click += async delegate
             {
                 await Guard(async delegate
                 {
-                    Toast("Проверка обновлений...");
-                    string nv = await Engine.CheckUpdateAsync();
-                    if (!String.IsNullOrEmpty(nv)) Toast("Доступна новая версия: " + nv);
-                    else Toast("Установлена актуальная версия (" + Engine.AppVersion + ")");
+                    Toast("Проверка обновлений на GitHub...");
+                    ReleaseUpdateInfo rel = await Engine.GetLatestReleaseAsync();
+                    if (rel != null)
+                    {
+                        ShowAvailableUpdate(rel);
+                        Toast("Доступна новая версия " + rel.TagName + " — нажмите «Установить обновление»");
+                    }
+                    else
+                    {
+                        Toast("Установлена актуальная версия (" + Engine.AppVersion + ")");
+                    }
                 });
             };
-            btns.Children.Add(bGit);
+
+            Button bGit = UiFactory.SecondaryButton("Открыть GitHub", 165, 36, Icons.Globe);
+            bGit.Margin = new Thickness(10, 0, 0, 0);
+            bGit.Click += delegate { try { Process.Start(SettingsManager.Current.RepoUrl); } catch { } };
+
+            btns.Children.Add(_btnInstallUpdate);
             btns.Children.Add(bUpd);
+            btns.Children.Add(bGit);
             card.Children.Add(btns);
 
             page.Children.Add(UiFactory.Surface(card, new Thickness(0), 22));
             AddPage(host, "About", page);
+        }
+
+        private void ShowAvailableUpdate(ReleaseUpdateInfo rel)
+        {
+            _pendingUpdate = rel;
+            if (rel == null) return;
+            if (_btnSideUpdate != null)
+            {
+                _btnSideUpdate.Content = "Обновить до " + rel.TagName;
+                _btnSideUpdate.Visibility = Visibility.Visible;
+            }
+            if (_btnInstallUpdate != null)
+            {
+                _btnInstallUpdate.Content = "Установить " + rel.TagName;
+                _btnInstallUpdate.Visibility = Visibility.Visible;
+            }
+        }
+
+        private async Task InstallUpdateFlowAsync()
+        {
+            await Guard(async delegate
+            {
+                ReleaseUpdateInfo rel = _pendingUpdate;
+                if (rel == null)
+                {
+                    Toast("Поиск последнего релиза на GitHub...");
+                    rel = await Engine.GetLatestReleaseAsync();
+                    if (rel == null)
+                    {
+                        Toast("Установлена актуальная версия (" + Engine.AppVersion + ")");
+                        return;
+                    }
+                    ShowAvailableUpdate(rel);
+                }
+
+                if (MessageBox.Show(
+                    "Скачать и установить Smart-Zapret-Host " + rel.TagName + " прямо сейчас?\n\nВаши настройки, пользовательские профили и списки будут сохранены, а клиент автоматически перезапустится.",
+                    "Обновление Smart-Zapret-Host",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                bool launched = await Engine.DownloadAndApplyUpdateAsync(rel, new Progress<string>(delegate(string m) { Toast(m); }));
+                if (launched)
+                {
+                    _allowClose = true;
+                    if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
+                    Application.Current.Shutdown();
+                }
+            });
         }
 
         // ============================================================

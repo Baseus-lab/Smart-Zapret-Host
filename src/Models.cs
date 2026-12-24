@@ -148,6 +148,15 @@ namespace SmartZapretHost
         public string Error;
     }
 
+    class ReleaseUpdateInfo
+    {
+        public string TagName;
+        public string DownloadUrl;
+        public string AssetName;
+        public long Size;
+        public string Sha256;
+    }
+
     class LogEntry
     {
         public DateTime Timestamp;
