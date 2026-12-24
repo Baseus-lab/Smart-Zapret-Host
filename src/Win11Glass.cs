@@ -42,7 +42,7 @@ namespace SmartZapretHost
                 int round = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
 
-                int captionRgb = 0x000B0807; // BGR for #07080B
+                int captionRgb = 0x00060505; // Pure OLED black BGR
                 DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionRgb, sizeof(int));
 
                 UpdateBorderColor(window, borderColor);
@@ -56,7 +56,6 @@ namespace SmartZapretHost
             {
                 IntPtr hwnd = new WindowInteropHelper(window).Handle;
                 if (hwnd == IntPtr.Zero) return;
-                // DWM COLORREF uses 0x00BBGGRR
                 int colorRef = (borderColor.B << 16) | (borderColor.G << 8) | borderColor.R;
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorRef, sizeof(int));
             }

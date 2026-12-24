@@ -8,13 +8,13 @@ namespace SmartZapretHost
     {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(14, 16, 22)))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(10, 10, 12)))
                 e.Graphics.FillRectangle(b, e.AffectedBounds);
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            using (Pen p = new Pen(Color.FromArgb(36, 42, 58)))
+            using (Pen p = new Pen(Color.FromArgb(32, 32, 38)))
                 e.Graphics.DrawRectangle(p, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
         }
 
@@ -23,7 +23,7 @@ namespace SmartZapretHost
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (e.Item.Selected && e.Item.Enabled)
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 34, 48)))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 26, 32)))
                     e.Graphics.FillRectangle(b, 5, 2, e.Item.Width - 10, e.Item.Height - 4);
             }
         }
@@ -31,21 +31,21 @@ namespace SmartZapretHost
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             if (!e.Item.Enabled)
-                e.Item.ForeColor = Color.FromArgb(110, 120, 140);
+                e.Item.ForeColor = Color.FromArgb(105, 105, 115);
             else
-                e.Item.ForeColor = e.Item.Selected ? Color.FromArgb(56, 189, 248) : Color.FromArgb(236, 240, 248);
+                e.Item.ForeColor = e.Item.Selected ? Color.White : Color.FromArgb(215, 215, 222);
             base.OnRenderItemText(e);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            using (Pen p = new Pen(Color.FromArgb(30, 36, 50)))
+            using (Pen p = new Pen(Color.FromArgb(26, 26, 32)))
                 e.Graphics.DrawLine(p, 12, e.Item.Height / 2, e.Item.Width - 12, e.Item.Height / 2);
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = Color.FromArgb(130, 145, 170);
+            e.ArrowColor = Color.FromArgb(150, 150, 160);
             base.OnRenderArrow(e);
         }
     }
