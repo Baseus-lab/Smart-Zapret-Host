@@ -37,6 +37,9 @@ namespace SmartZapretHost
         public string RepoUrl = "https://github.com/Baseus-lab/Smart-Zapret-Host";
         public string CfWorkerDomain = "";
         public bool StartMinimized = false;
+        public string TgProxyVerifiedTag = "";
+        public long TgProxyVerifiedSize = 0;
+        public string TgProxyVerifiedSha256 = "";
         // Key: NetworkInterface.Id; value: DHCP or STATIC:ip1,ip2.
         public readonly Dictionary<string, string> SavedDnsByAdapter = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
@@ -70,6 +73,14 @@ namespace SmartZapretHost
                     }
                     else if (key == "CfWorkerDomain") Current.CfWorkerDomain = value;
                     else if (key == "StartMinimized") Current.StartMinimized = value.Equals("True", StringComparison.OrdinalIgnoreCase);
+                    else if (key == "TgProxyVerifiedTag") Current.TgProxyVerifiedTag = value;
+                    else if (key == "TgProxyVerifiedSize")
+                    {
+                        long parsedSize;
+                        if (Int64.TryParse(value, out parsedSize) && parsedSize >= 0)
+                            Current.TgProxyVerifiedSize = parsedSize;
+                    }
+                    else if (key == "TgProxyVerifiedSha256") Current.TgProxyVerifiedSha256 = value;
                     else if (key.StartsWith("SavedDns.", StringComparison.OrdinalIgnoreCase))
                     {
                         try
@@ -115,6 +126,9 @@ namespace SmartZapretHost
             lines.Add("RepoUrl=" + (Current.RepoUrl ?? ""));
             lines.Add("CfWorkerDomain=" + (Current.CfWorkerDomain ?? ""));
             lines.Add("StartMinimized=" + Current.StartMinimized);
+            lines.Add("TgProxyVerifiedTag=" + (Current.TgProxyVerifiedTag ?? ""));
+            lines.Add("TgProxyVerifiedSize=" + Current.TgProxyVerifiedSize);
+            lines.Add("TgProxyVerifiedSha256=" + (Current.TgProxyVerifiedSha256 ?? ""));
             foreach (KeyValuePair<string, string> item in Current.SavedDnsByAdapter)
             {
                 string encodedId = Uri.EscapeDataString(item.Key);

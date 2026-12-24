@@ -27,7 +27,7 @@ The project targets .NET Framework 4.8 and C# 5.
 
 ## Runtime components are separate
 
-This source-only repository does not contain the runtime payloads. The application will not provide the complete feature set until the required runtime components are supplied in the folders described in [RUNTIME_DEPENDENCIES.md](RUNTIME_DEPENDENCIES.md). Do not copy unknown binaries into a public Release without recording their upstream source, exact version, checksums, and applicable license notices.
+This source repository does not include native binaries (`bin/winws2.exe`, `bin/WinDivert.dll`, `bin/WinDivert64.sys`, `bin/cygwin1.dll`, or `TgWsProxy_windows.exe`). Place those runtime binaries in `bin/` (or beside the executable) before running `build.bat` or launching the application. Do not copy unknown binaries into a public Release without recording their upstream source, exact version, checksums, and applicable license notices.
 
 ## Report a build failure
 

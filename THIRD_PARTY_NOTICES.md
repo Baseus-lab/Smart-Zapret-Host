@@ -41,4 +41,4 @@ This v2.7.7 GitHub source snapshot contains the Smart-Zapret-Host C# source file
 
 ## Smart-Zapret-Host source license
 
-No license has been selected for the Smart-Zapret-Host source code in this snapshot. See [LICENSING_STATUS.md](LICENSING_STATUS.md). Do not add a blanket MIT license for the whole repository until the project owner has chosen a license for their own code and completed the third-party audit.
+No license has been selected for the Smart-Zapret-Host source code yet. Do not add a blanket MIT license for the whole repository until the project owner has chosen a license for their own code and completed the third-party audit (including license files required when redistributing `WinDivert` and `cygwin1.dll` in release archives).

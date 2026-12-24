@@ -1,0 +1,25 @@
+# Build outputs and temporary files
+*.building.exe
+*.backup
+*.backup-*
+*.bak
+*.tmp
+*.szh.tmp
+*.download-*
+*.unverified-backup-*
+bin-build/
+obj/
+backups/
+data/
+dist/
+*.zip
+
+# Local runtime downloads / secrets
+TgWsProxy_windows.exe
+settings.ini
+
+# OS / Editor
+Thumbs.db
+.DS_Store
+.vs/
+*.user

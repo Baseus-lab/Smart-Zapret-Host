@@ -68,9 +68,3 @@ cdn.modrinth.com
 staging-api.modrinth.com
 api.curseforge.com
 www.curseforge.com
-epicgames.dev
-api.epicgames.dev
-eos.epicgames.com
-onlineservices.epicgames.com
-epicgames.com
-ol.epicgames.com

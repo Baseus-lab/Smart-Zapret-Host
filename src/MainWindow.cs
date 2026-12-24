@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -128,6 +128,7 @@ namespace SmartZapretHost
         DispatcherTimer tmrToast, tmrStat;
         bool busy, allowClose;
         bool _statusRefreshBusy;
+        bool _suppressAdapterSave;
         Task _statusRefreshTask, _showEventTask, _startupUpdateTask;
         int _logRefreshQueued;
         EventWaitHandle _showEv;
@@ -242,8 +243,7 @@ namespace SmartZapretHost
 
             var spSide = new StackPanel();
             spSide.Children.Add(new TextBlock { Text = "SMART-ZAPRET", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248), Margin = new Thickness(8, 0, 0, 2) });
-            // v2.8.2
-            spSide.Children.Add(new TextBlock { Text = "v2.8.2 • Speed & Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
+            spSide.Children.Add(new TextBlock { Text = Engine.AppVersion + " • Speed & Memory Optimized", FontSize = 11.5, Foreground = Br(255, 130, 145, 170), Margin = new Thickness(8, 0, 0, 20) });
 
             var navItems = new string[][]
             {
@@ -275,8 +275,18 @@ namespace SmartZapretHost
 
             var topBar = new Grid { Background = Brushes.Transparent };
             topBar.MouseLeftButtonDown += (s, ev) => DragMove();
-            lblTitle = new TextBlock { Text = "Overview", FontSize = 21, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            lblToast = new TextBlock { Visibility = Visibility.Collapsed, Foreground = Br(255, 56, 189, 248), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 88, 0) };
+            lblTitle = new TextBlock { Text = "Overview", FontSize = 21, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+            lblToast = new TextBlock
+            {
+                Visibility = Visibility.Collapsed,
+                Foreground = Br(255, 56, 189, 248),
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 420,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 88, 0)
+            };
             var bMin = GlassBtn("—", 34, 30, Br(255, 26, 32, 44));
             bMin.HorizontalAlignment = HorizontalAlignment.Right;
             bMin.Margin = new Thickness(0, 0, 40, 0);
@@ -461,10 +471,62 @@ namespace SmartZapretHost
         void Toast(string m, bool err = false)
         {
             lblToast.Text = m;
+            lblToast.ToolTip = String.IsNullOrWhiteSpace(m) ? null : m;
             lblToast.Foreground = err ? Br(255, 248, 113, 113) : Br(255, 56, 189, 248);
             lblToast.Visibility = Visibility.Visible;
             tmrToast.Stop();
             tmrToast.Start();
+        }
+
+        void RefreshAdapterList(bool logStale)
+        {
+            if (cmbAdap == null) return;
+            var ads = new List<string> { "Все активные адаптеры" };
+            ads.AddRange(Engine.GetActiveAdapters());
+            _suppressAdapterSave = true;
+            try
+            {
+                cmbAdap.SetItems(ads.ToArray());
+                if (!String.IsNullOrWhiteSpace(SettingsManager.Current.SelectedAdapter))
+                {
+                    if (ads.Contains(SettingsManager.Current.SelectedAdapter, StringComparer.OrdinalIgnoreCase))
+                        cmbAdap.SelectedItem = SettingsManager.Current.SelectedAdapter;
+                    else
+                    {
+                        if (logStale)
+                            Logger.Warn("Settings", "Сохранённый сетевой адаптер больше не доступен; выбран режим всех адаптеров", SettingsManager.Current.SelectedAdapter);
+                        SettingsManager.Current.SelectedAdapter = "";
+                        SettingsManager.Save();
+                        cmbAdap.SelectedIndex = 0;
+                    }
+                }
+                else
+                {
+                    cmbAdap.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _suppressAdapterSave = false;
+            }
+        }
+
+        async Task StartTgProxyFlowAsync()
+        {
+            string exePath = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe");
+            if (!File.Exists(exePath))
+            {
+                if (!await Engine.DownloadTgProxyAsync(new Progress<string>(m => Toast(m))))
+                {
+                    Toast("Не удалось проверить или скачать официальный TG WS Proxy. Проверьте доступ к GitHub.", true);
+                    return;
+                }
+            }
+            string err = null;
+            bool started = await Task.Run(() => Engine.StartTgProxy(out err));
+            if (started) Toast("TG Proxy запущен");
+            else Toast(err, true);
+            RefreshStat();
         }
 
         void SwitchPage(string n)
@@ -481,6 +543,7 @@ namespace SmartZapretHost
             }
             if (n == "Activity Log") RefreshLog();
             else if (txtLog != null && txtLog.Text.Length > 0) txtLog.Clear();
+            if (n == "Settings") RefreshAdapterList(false);
         }
 
         void BuildPages(Grid host)
@@ -526,20 +589,13 @@ namespace SmartZapretHost
                 Toast(await Engine.ApplySmartHostsAsync(new Progress<string>(m => Toast(m))));
                 RefreshStat();
             })));
-            ug.Children.Add(MakeCard("DNS Manager", "Серверы разрешения имён", out stDns, "1.1.1.1 / 9.9.9.9", async (s, ev) => await Guard(async () =>
+            ug.Children.Add(MakeCard("DNS Manager", "Быстрый выбор: 1.1.1.1 / 9.9.9.9", out stDns, "Cloudflare/Quad9", async (s, ev) => await Guard(async () =>
             {
                 await Task.Run(() => Engine.SetDns("1.1.1.1", "9.9.9.9"));
-                Toast("DNS обновлены");
+                Toast("DNS обновлены (Cloudflare / Quad9)");
                 RefreshStat();
             })));
-            ug.Children.Add(MakeCard("Telegram Proxy", "Локальный туннель 1080", out stTg, "Запустить", async (s, ev) => await Guard(async () =>
-            {
-                string err = null;
-                bool started = await Task.Run(() => Engine.StartTgProxy(out err));
-                if (started) Toast("TG Proxy запущен");
-                else Toast(err, true);
-                RefreshStat();
-            })));
+            ug.Children.Add(MakeCard("Telegram Proxy", "Локальный туннель 1080", out stTg, "Запустить", async (s, ev) => await Guard(StartTgProxyFlowAsync)));
             pOv.Children.Add(ug);
 
             var bAutoTune = GlassBtn("⚡ Автоподбор настроек (IP + DNS + ALT)", 580, 38, Br(255, 16, 185, 129));
@@ -728,36 +784,34 @@ namespace SmartZapretHost
                 SettingsManager.Save();
                 Toast("Сохранено");
             };
-            var spT = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 12) };
+            var spT = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 6) };
             spT.Children.Add(txtWorker);
             spT.Children.Add(bSW);
+            var lblWorkerNote = new TextBlock
+            {
+                Text = "Примечание: домен сохраняется в settings.ini для совместимости; текущий бинарник TgWsProxy " + Engine.TgProxyReleaseTag + " не получает его автоматически.",
+                FontSize = 11,
+                Foreground = Br(255, 145, 160, 185),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
             var spTgBtns = new StackPanel { Orientation = Orientation.Horizontal };
             var bSTg = GlassBtn("Запустить TG WS Proxy", 210, 36, Br(255, 14, 145, 210));
-            bSTg.Click += async (s, ev) => await Guard(async () =>
-            {
-                if (!await Engine.DownloadTgProxyAsync(new Progress<string>(m => Toast(m))))
-                {
-                    Toast("Не удалось проверить или скачать официальный TG WS Proxy. Проверьте доступ к GitHub.", true);
-                    return;
-                }
-                string err = null;
-                bool started = await Task.Run(() => Engine.StartTgProxy(out err));
-                if (started) Toast("TG Proxy запущен");
-                else Toast(err, true);
-                RefreshStat();
-            });            var bDlTg = GlassBtn("Скачать TgWsProxy v1.12.0", 215, 36, Br(255, 30, 37, 52));
+            bSTg.Click += async (s, ev) => await Guard(StartTgProxyFlowAsync);
+            var bDlTg = GlassBtn("Скачать / проверить " + Engine.TgProxyReleaseTag, 240, 36, Br(255, 30, 37, 52));
             bDlTg.Margin = new Thickness(10, 0, 0, 0);
             bDlTg.Click += async (s, ev) => await Guard(async () =>
             {
                 if (await Engine.DownloadTgProxyAsync(new Progress<string>(m => Toast(m))))
-                    Toast("TgWsProxy v1.12.0 загружен!");
+                    Toast("TgWsProxy " + Engine.TgProxyReleaseTag + " проверен и готов!");
                 else
-                    Toast("Ошибка загрузки (включите Zapret)", true);
+                    Toast("Ошибка проверки/загрузки (проверьте доступ к GitHub)", true);
             });
             spTgBtns.Children.Add(bSTg);
             spTgBtns.Children.Add(bDlTg);
             pT.Children.Add(new TextBlock { Text = "Локальный прокси Telegram (127.0.0.1:1080)", FontSize = 15, FontWeight = FontWeights.SemiBold });
             pT.Children.Add(spT);
+            pT.Children.Add(lblWorkerNote);
             pT.Children.Add(spTgBtns);
             AddPage(host, "Telegram Proxy", Card(pT, new Thickness(0)));
 
@@ -771,7 +825,7 @@ namespace SmartZapretHost
             bRD.Click += async (s, ev) => await Guard(async () =>
             {
                 txtDiag.Clear();
-                txtDiag.Text = "HTTPS-проверка YouTube, Discord, FindTheIsle и EOS...\n\n";
+                txtDiag.Text = "HTTPS-проверка YouTube, Discord, Roblox CDN, FindTheIsle, EOS и Genoma Evrima...\n\n";
                 await Engine.DiagnoseServicesAsync(new Progress<string>(m => txtDiag.AppendText(m + Environment.NewLine)));
                 txtDiag.ScrollToEnd();
             });
@@ -803,27 +857,27 @@ namespace SmartZapretHost
             AddPage(host, "Activity Log", Card(pLg, new Thickness(0)));
 
             var pSt = new StackPanel();
-            var ads = new List<string> { "Все активные адаптеры" };
-            ads.AddRange(Engine.GetActiveAdapters());
             cmbAdap = new DarkCombo(320, 32) { HorizontalAlignment = HorizontalAlignment.Left };
-            cmbAdap.SetItems(ads.ToArray());
-            if (!String.IsNullOrWhiteSpace(SettingsManager.Current.SelectedAdapter))
-            {
-                if (ads.Contains(SettingsManager.Current.SelectedAdapter, StringComparer.OrdinalIgnoreCase))
-                    cmbAdap.SelectedItem = SettingsManager.Current.SelectedAdapter;
-                else
-                {
-                    Logger.Warn("Settings", "Сохранённый сетевой адаптер больше не доступен; выбран режим всех адаптеров", SettingsManager.Current.SelectedAdapter);
-                    SettingsManager.Current.SelectedAdapter = "";
-                    SettingsManager.Save();
-                }
-            }
+            RefreshAdapterList(true);
             cmbAdap.SelectionChanged += () =>
             {
+                if (_suppressAdapterSave) return;
                 SettingsManager.Current.SelectedAdapter = cmbAdap.SelectedIndex == 0 ? "" : cmbAdap.SelectedItem.ToString();
                 SettingsManager.Save();
                 RefreshStat();
             };
+            var bRefAdap = GlassBtn("↻", 36, 32, Br(255, 30, 37, 52));
+            bRefAdap.Margin = new Thickness(8, 0, 0, 0);
+            bRefAdap.ToolTip = "Обновить список сетевых адаптеров";
+            bRefAdap.Click += (s, ev) =>
+            {
+                RefreshAdapterList(false);
+                RefreshStat();
+                Toast("Список адаптеров обновлён");
+            };
+            var spAdap = new StackPanel { Orientation = Orientation.Horizontal };
+            spAdap.Children.Add(cmbAdap);
+            spAdap.Children.Add(bRefAdap);
             chkAuto = new CheckBox { Content = "Автозапускать Zapret вместе с Windows (в трее)", Foreground = Brushes.White, IsChecked = Engine.IsAutostartEnabled(), Margin = new Thickness(0, 12, 0, 6) };
             chkAuto.Click += (s, ev) =>
             {
@@ -852,15 +906,14 @@ namespace SmartZapretHost
             var spR = new StackPanel { Orientation = Orientation.Horizontal };
             spR.Children.Add(txtRepo);
             spR.Children.Add(bSR);
-            pSt.Children.Add(cmbAdap);
+            pSt.Children.Add(spAdap);
             pSt.Children.Add(chkAuto);
             pSt.Children.Add(chkMin);
             pSt.Children.Add(spR);
             AddPage(host, "Settings", Card(pSt, new Thickness(0)));
 
             var pAb = new StackPanel();
-            // v2.8.2
-            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host v2.8.2 (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
+            pAb.Children.Add(new TextBlock { Text = "Smart-Zapret-Host " + Engine.AppVersion + " (Windows 11 Edition)", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Br(255, 56, 189, 248) });
             pAb.Children.Add(new TextBlock { Text = "Центр управления обходом DPI, Smart Hosts, DNS и пользовательскими профилями.", Foreground = Br(255, 175, 188, 210), Margin = new Thickness(0, 6, 0, 14) });
             var bOG = GlassBtn("Открыть репозиторий", 190, 34, Br(255, 14, 145, 210));
             bOG.HorizontalAlignment = HorizontalAlignment.Left;
@@ -1078,8 +1131,7 @@ namespace SmartZapretHost
             tray = new System.Windows.Forms.NotifyIcon
             {
                 Icon = appIcon,
-                // v2.8.2
-                Text = "Smart-Zapret-Host v2.8.2",
+                Text = "Smart-Zapret-Host " + Engine.AppVersion,
                 Visible = true,
                 ContextMenuStrip = cms
             };

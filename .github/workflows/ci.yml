@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-and-build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate repository structure and domain lists
+        shell: pwsh
+        run: |
+          if (Test-Path "Smart-Zapret-Host-Repo") {
+            throw "Nested Smart-Zapret-Host-Repo/ directory must not exist."
+          }
+          if (Test-Path "lists/ipset-all.txt.backup") {
+            throw "Backup file lists/ipset-all.txt.backup must not be committed."
+          }
+
+          function Read-Domains([string]$Path) {
+            if (-not (Test-Path $Path)) { return @() }
+            $items = @()
+            foreach ($line in Get-Content -Path $Path -Encoding UTF8) {
+              $s = $line.Trim().TrimStart('^').ToLowerInvariant()
+              if ($s -and -not $s.StartsWith('#')) {
+                $items += $s
+              }
+            }
+            return $items | Sort-Object -Unique
+          }
+
+          $general = @((Read-Domains "lists/list-general.txt") + (Read-Domains "lists/list-general-user.txt")) | Sort-Object -Unique
+          $exclude = @((Read-Domains "lists/list-exclude.txt") + (Read-Domains "lists/list-exclude-user.txt")) | Sort-Object -Unique
+
+          $exactOverlap = Compare-Object -ReferenceObject $general -DifferenceObject $exclude -IncludeEqual -ExcludeDifferent |
+            ForEach-Object { $_.InputObject }
+          if ($exactOverlap) {
+            throw "Exact overlap between general and exclude lists: $($exactOverlap -join ', ')"
+          }
+
+          foreach ($g in $general) {
+            foreach ($e in $exclude) {
+              if ($g.EndsWith(".$e")) {
+                throw "General domain '$g' is overridden by excluded parent domain '$e'"
+              }
+            }
+          }
+
+          if ($exclude -contains "steamcommunity.com") {
+            throw "steamcommunity.com must not be in exclude lists."
+          }
+          if ($exclude -contains "findtheisle.com") {
+            throw "findtheisle.com must not be in exclude lists."
+          }
+          foreach ($mustExclude in @("steamcontent.com", "steampowered.com", "steamstatic.com", "steamserver.net", "genoma-evrima.ru", "epicgames.com", "epicgames.dev", "easy.ac", "eac-cdn.com")) {
+            if ($exclude -notcontains $mustExclude) {
+              throw "Expected '$mustExclude' to be in exclude lists."
+            }
+          }
+
+          Write-Host "Lists validation passed! General: $($general.Count), Exclude: $($exclude.Count)"
+
+      - name: Build with MSBuild (Smart-Zapret-Host.csproj)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo 2>nul || ^
+          call "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\VsDevCmd.bat" -no_logo
+          msbuild Smart-Zapret-Host.csproj /p:Configuration=Release /p:Platform=AnyCPU /nologo
+
+      - name: Build with csc.exe /langversion:5 (same flags as build.bat)
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $ref = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
+          if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+          if (-not (Test-Path "$ref\PresentationFramework.dll")) { throw ".NET 4.8 ref pack not found at $ref" }
+          $out = "Smart-Zapret-Host.ci.exe"
+          & $csc /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:$out /win32icon:src\app.ico `
+            /reference:"$ref\mscorlib.dll" `
+            /reference:"$ref\System.dll" `
+            /reference:"$ref\System.Core.dll" `
+            /reference:"$ref\System.Drawing.dll" `
+            /reference:"$ref\System.Windows.Forms.dll" `
+            /reference:"$ref\System.Web.Extensions.dll" `
+            /reference:"$ref\WindowsBase.dll" `
+            /reference:"$ref\PresentationCore.dll" `
+            /reference:"$ref\PresentationFramework.dll" `
+            /reference:"$ref\System.Xaml.dll" `
+            src\Program.cs src\Models.cs src\Engine.cs src\MainWindow.cs src\TrayStyle.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path $out)) { throw "Compiled executable $out not found" }
+          Write-Host "csc.exe C# 5 build succeeded!"
+
+      - name: Upload compiled executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smart-Zapret-Host-win64-exe
+          path: bin-build/Smart-Zapret-Host.exe

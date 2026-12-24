@@ -79,15 +79,29 @@ namespace SmartZapretHost
             set { _trackedZapretPid = value; }
         }
 
-        // v2.8.1: bump version
-        public const string AppVersion = "v2.8.2";
+        public const string AppVersion = "v2.8.4";
+        public const string TgProxyReleaseTag = "v1.12.0";
+
+        private static string AppUserAgent
+        {
+            get { return "Smart-Zapret-Host/" + AppVersion.TrimStart('v', 'V'); }
+        }
+
+        private static void EnableModernTls()
+        {
+            SecurityProtocolType protocols = SecurityProtocolType.Tls12;
+            try { protocols |= (SecurityProtocolType)12288; } // TLS 1.3 on supported Windows / .NET 4.8
+            catch { }
+            try { ServicePointManager.SecurityProtocol = protocols; }
+            catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
+        }
 
         private static void Report(IProgress<string> progress, string message)
         {
             if (progress != null) progress.Report(message);
         }
 
-        // v2.8.1: exclude VPN/Tunnel/TAP/Wintun/OpenVPN/WireGuard/Amnezia/Outline/Hiddify adapters
+        // Exclude VPN/Tunnel/TAP/Wintun/OpenVPN/WireGuard/Amnezia/Outline/Hiddify adapters
         private static bool IsAdapterExcluded(NetworkInterface adapter)
         {
             string name = adapter.Name ?? "";
@@ -169,7 +183,8 @@ namespace SmartZapretHost
             {
                 if (!File.Exists(HostsPath)) return false;
                 if (new FileInfo(HostsPath).Length > MaxSafeHostsBytes) return false;
-                string text = File.ReadAllText(HostsPath, Encoding.Default);
+                Encoding encoding;
+                string text = ReadHostsText(out encoding);
                 return text.IndexOf(MarkerStart, StringComparison.Ordinal) >= 0 &&
                     text.IndexOf(MarkerEnd, StringComparison.Ordinal) >= 0;
             }
@@ -270,10 +285,15 @@ namespace SmartZapretHost
 
         private static void WriteTextAtomic(string path, string contents)
         {
+            WriteTextAtomic(path, contents, new UTF8Encoding(false));
+        }
+
+        private static void WriteTextAtomic(string path, string contents, Encoding encoding)
+        {
             string directory = Path.GetDirectoryName(path);
             if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             string temp = path + ".szh.tmp";
-            File.WriteAllText(temp, contents, new UTF8Encoding(false));
+            File.WriteAllText(temp, contents, encoding ?? new UTF8Encoding(false));
             try
             {
                 if (File.Exists(path))
@@ -297,9 +317,33 @@ namespace SmartZapretHost
 
         private static string ReadHostsText()
         {
+            Encoding encoding;
+            return ReadHostsText(out encoding);
+        }
+
+        private static string ReadHostsText(out Encoding detectedEncoding)
+        {
+            detectedEncoding = new UTF8Encoding(false);
             if (!File.Exists(HostsPath)) return "";
             EnsureHostsFileSizeSafe();
-            return File.ReadAllText(HostsPath, Encoding.Default);
+            byte[] bytes = File.ReadAllBytes(HostsPath);
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            {
+                detectedEncoding = new UTF8Encoding(true);
+                return detectedEncoding.GetString(bytes, 3, bytes.Length - 3);
+            }
+            try
+            {
+                UTF8Encoding strictUtf8 = new UTF8Encoding(false, true);
+                string utf8Text = strictUtf8.GetString(bytes);
+                detectedEncoding = new UTF8Encoding(false);
+                return utf8Text;
+            }
+            catch (DecoderFallbackException)
+            {
+                detectedEncoding = Encoding.Default;
+                return detectedEncoding.GetString(bytes);
+            }
         }
 
         private static string RemoveManagedHostsBlock(string text)
@@ -366,12 +410,13 @@ namespace SmartZapretHost
             try
             {
                 if (!File.Exists(HostsPath)) return;
-                string current = ReadHostsText();
+                Encoding hostsEncoding;
+                string current = ReadHostsText(out hostsEncoding);
                 string cleaned = RemoveManagedHostsBlock(current);
                 if (!String.Equals(current, cleaned, StringComparison.Ordinal))
                 {
                     UnlockHosts();
-                    WriteTextAtomic(HostsPath, cleaned.TrimEnd() + Environment.NewLine);
+                    WriteTextAtomic(HostsPath, cleaned.TrimEnd() + Environment.NewLine, hostsEncoding);
                     RunCmd("ipconfig", "/flushdns");
                     Logger.Info("Hosts", "Собственный блок hosts удалён");
                 }
@@ -386,10 +431,11 @@ namespace SmartZapretHost
                 if (!File.Exists(CachePath) || IsHostsActive()) return;
                 string block = File.ReadAllText(CachePath, Encoding.UTF8).Trim();
                 if (String.IsNullOrWhiteSpace(block)) return;
-                string current = ReadHostsText();
+                Encoding hostsEncoding;
+                string current = ReadHostsText(out hostsEncoding);
                 current = RemoveManagedHostsBlock(current);
                 UnlockHosts();
-                WriteTextAtomic(HostsPath, current.TrimEnd() + Environment.NewLine + block + Environment.NewLine);
+                WriteTextAtomic(HostsPath, current.TrimEnd() + Environment.NewLine + block + Environment.NewLine, hostsEncoding);
                 RunCmd("ipconfig", "/flushdns");
                 Logger.Info("Hosts", "Сохранённый блок hosts восстановлен");
             }
@@ -443,6 +489,13 @@ namespace SmartZapretHost
                 domain == "easy.ac" || domain.EndsWith(".easy.ac", StringComparison.Ordinal) ||
                 domain == "eac-cdn.com" || domain.EndsWith(".eac-cdn.com", StringComparison.Ordinal) ||
                 domain == "genoma-evrima.ru" || domain.EndsWith(".genoma-evrima.ru", StringComparison.Ordinal);
+        }
+
+        private static bool IsProtectedBypassDomain(string value)
+        {
+            string domain = value.Trim().TrimStart('^').ToLowerInvariant();
+            return domain == "steamcommunity.com" || domain.EndsWith(".steamcommunity.com", StringComparison.Ordinal) ||
+                domain == "findtheisle.com" || domain.EndsWith(".findtheisle.com", StringComparison.Ordinal);
         }
 
         private static void FilterDomainList(string path, Func<string, bool> shouldRemove)
@@ -555,6 +608,7 @@ namespace SmartZapretHost
                 {
                     return IsRobloxDomain(domain) || IsSteamDownloadDomain(domain) || IsEpicOrEacDomain(domain);
                 });
+                FilterDomainList(excludeUser, IsProtectedBypassDomain);
                 string[] required = new string[]
                 {
                     "speedtest.net", "cdnst.net", "steamcommunity.com",
@@ -651,10 +705,10 @@ namespace SmartZapretHost
         {
             try
             {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                EnableModernTls();
                 string apiUrl = ResolveReleasesApiUrl();
                 HttpWebRequest request = (HttpWebRequest)WebRequest.Create(apiUrl);
-                request.UserAgent = "SmartZapretHost/" + AppVersion;
+                request.UserAgent = AppUserAgent;
                 request.Accept = "application/vnd.github+json";
                 request.Timeout = 7000;
                 request.ReadWriteTimeout = 7000;
@@ -680,8 +734,32 @@ namespace SmartZapretHost
             return "\"" + value.Replace("\"", "\\\"") + "\"";
         }
 
-        private static string BuildDefaultArguments(string lists, string lua)
+        private static string BuildDefaultArguments(string lists, string lua, string profile)
         {
+            string ytStrategy = "--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2";
+            string extraProfileArgs = "";
+            if (!String.IsNullOrWhiteSpace(profile))
+            {
+                if (profile.Equals("TURBO (Fast Start)", StringComparison.OrdinalIgnoreCase))
+                {
+                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1";
+                }
+                else if (profile.Equals("ALT17 (BadSeq + Split2)", StringComparison.OrdinalIgnoreCase))
+                {
+                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2";
+                }
+                else if (profile.Equals("ALT18 (Disorder + Fake)", StringComparison.OrdinalIgnoreCase))
+                {
+                    ytStrategy = "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld";
+                }
+                else if (profile.Equals("Twitch & Media", StringComparison.OrdinalIgnoreCase))
+                {
+                    extraProfileArgs = " --new --name=Twitch --filter-tcp=443 --hostlist-domains=twitch.tv,ttvnw.net,jtvnw.net,live-video.net,twitchcdn.net " +
+                        "--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=3 " +
+                        "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google";
+                }
+            }
+
             StringBuilder args = new StringBuilder();
             args.Append("--wf-tcp-out=80,443,2053,2083,2087,2096,8443 ");
             args.Append("--wf-udp-out=443,19294-19344,50000-65535 ");
@@ -704,14 +782,14 @@ namespace SmartZapretHost
             args.Append("--import=h --import=i --payload=quic_initial ");
             args.Append("--lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero ");
             args.Append("--new --name=YT --filter-tcp=443 --hostlist=").Append(Quote(Path.Combine(lists, "list-google.txt"))).Append(' ');
-            args.Append("--payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 ");
-            args.Append("--lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2 ");
+            args.Append("--payload=tls_client_hello ").Append(ytStrategy).Append(' ');
             args.Append("--new --name=TLS --filter-tcp=80,443 ");
             args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
             args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
             args.Append("--import=h --import=i --payload=tls_client_hello,http_req ");
             args.Append("--lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 ");
             args.Append("--lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2");
+            args.Append(extraProfileArgs);
             return args.ToString();
         }
 
@@ -762,33 +840,12 @@ namespace SmartZapretHost
             }
             try
             {
-                string args = BuildDefaultArguments(lists, lua);
+                string args = BuildDefaultArguments(lists, lua, profile);
                 string profilePath = Path.Combine(ProfDir, Path.GetFileName(profile) + ".txt");
                 if (File.Exists(profilePath))
                 {
                     string raw = File.ReadAllText(profilePath, Encoding.UTF8).Trim();
                     if (raw.Length > 0) args = ExpandProfilePaths(raw, lists, lua);
-                }
-                else if (profile.Equals("TURBO (Fast Start)", StringComparison.OrdinalIgnoreCase))
-                {
-                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
-                        "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1");
-                }
-                else if (profile.Equals("Twitch & Media", StringComparison.OrdinalIgnoreCase))
-                {
-                    args += " --new --name=Twitch --filter-tcp=443 --hostlist-domains=twitch.tv,ttvnw.net,jtvnw.net,live-video.net,twitchcdn.net " +
-                        "--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=3 " +
-                        "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google";
-                }
-                else if (profile.Equals("ALT17 (BadSeq + Split2)", StringComparison.OrdinalIgnoreCase))
-                {
-                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
-                        "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2");
-                }
-                else if (profile.Equals("ALT18 (Disorder + Fake)", StringComparison.OrdinalIgnoreCase))
-                {
-                    args = args.Replace("--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2",
-                        "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld");
                 }
                 StopZapret(false);
                 ProcessStartInfo start = new ProcessStartInfo();
@@ -850,29 +907,6 @@ namespace SmartZapretHost
             catch (Exception ex) { Logger.Warn("Zapret", "Не удалось удалить PID-файл", ex.Message); }
             if (clearHosts) SuspendHosts();
             Logger.Info("Zapret", "Остановка Smart-Zapret-Host завершена");
-        }
-
-        public static async Task<int> PingTcpAsync(string host, int port, int timeoutMs = 1500)
-        {
-            Stopwatch watch = Stopwatch.StartNew();
-            try
-            {
-                using (TcpClient client = new TcpClient())
-                {
-                    Task connect = client.ConnectAsync(host, port);
-                    Task completed = await Task.WhenAny(connect, Task.Delay(timeoutMs));
-                    if (completed != connect)
-                    {
-                        Task ignoredConnect = connect.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
-                            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
-                        return -1;
-                    }
-                    await connect;
-                    watch.Stop();
-                    return (int)watch.ElapsedMilliseconds;
-                }
-            }
-            catch { return -1; }
         }
 
         public static async Task<int> PingDnsAsync(string server, string queryName, int timeoutMs = 1200)
@@ -1027,7 +1061,7 @@ namespace SmartZapretHost
             HttpWebRequest request = null;
             try
             {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                EnableModernTls();
                 request = (HttpWebRequest)WebRequest.Create(url);
                 request.Method = "GET";
                 request.UserAgent = "SmartZapretHost-Diagnostics/" + AppVersion;
@@ -1221,8 +1255,10 @@ namespace SmartZapretHost
         public static async Task<string> ApplySmartHostsAsync(IProgress<string> progress)
         {
             Report(progress, "Проверка Smart Hosts через TLS/SNI...");
-            string rbxThumbHost = "tr." + "rbxcdn.com"; string[] existingRobloxIps = GetManagedHostAddressesForDomain(ReadHostsText(), rbxThumbHost);
-            string existingHostsText = ReadHostsText();
+            Encoding hostsEncoding;
+            string existingHostsText = ReadHostsText(out hostsEncoding);
+            string rbxThumbHost = "tr." + "rbxcdn.com";
+            string[] existingRobloxIps = GetManagedHostAddressesForDomain(existingHostsText, rbxThumbHost);
             List<string> robloxImageCandidates = new List<string>(existingRobloxIps);
             robloxImageCandidates.AddRange(new string[]
             {
@@ -1268,39 +1304,40 @@ namespace SmartZapretHost
             foreach (HostProbePool pool in pools)
             {
                 Report(progress, "TLS/SNI-проверка узла " + pool.Key + " (" + pool.ServerName + ")...");
-                Task<int>[] probes = pool.Addresses.Select(delegate(string ip)
+                string[] distinctPoolAddresses = pool.Addresses.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                string[] previousIps = GetManagedHostAddressesForDomain(existingHostsText, pool.ManagedHost);
+                string[] allToProbe = distinctPoolAddresses.Concat(previousIps)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                Task<int>[] probes = allToProbe.Select(delegate(string ip)
                 {
                     return PingTlsAsync(ip, pool.ServerName, 1800);
                 }).ToArray();
                 int[] results = await Task.WhenAll(probes);
+                Dictionary<string, int> latencyByIp = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < allToProbe.Length; i++)
+                {
+                    latencyByIp[allToProbe[i]] = results[i];
+                }
                 string bestIp = null;
                 int bestMs = Int32.MaxValue;
-                for (int i = 0; i < results.Length; i++)
+                foreach (string candidateIp in distinctPoolAddresses)
                 {
-                    int ms = results[i];
+                    int ms = latencyByIp[candidateIp];
                     if (ms >= 0 && ms < bestMs)
                     {
                         bestMs = ms;
-                        bestIp = pool.Addresses[i];
+                        bestIp = candidateIp;
                     }
                 }
-                string[] previousIps = GetManagedHostAddressesForDomain(existingHostsText, pool.ManagedHost);
                 string stableIp = null;
                 int stableMs = Int32.MaxValue;
-                if (previousIps.Length > 0)
+                foreach (string prevIp in previousIps)
                 {
-                    Task<int>[] previousProbes = previousIps.Select(delegate(string ip)
+                    int ms;
+                    if (latencyByIp.TryGetValue(prevIp, out ms) && ms >= 0 && ms < stableMs)
                     {
-                        return PingTlsAsync(ip, pool.ServerName, 1800);
-                    }).ToArray();
-                    int[] previousResults = await Task.WhenAll(previousProbes);
-                    for (int p = 0; p < previousResults.Length; p++)
-                    {
-                        if (previousResults[p] >= 0 && previousResults[p] < stableMs)
-                        {
-                            stableMs = previousResults[p];
-                            stableIp = previousIps[p];
-                        }
+                        stableMs = ms;
+                        stableIp = prevIp;
                     }
                 }
                 if (stableIp != null && (bestIp == null ||
@@ -1311,7 +1348,8 @@ namespace SmartZapretHost
                     bestMs = stableMs;
                     Logger.Info("SmartHosts", "Сохранён стабильный TLS-узел " + pool.Key,
                         stableIp + " / " + stableMs + " мс; новый кандидат не дал достаточного улучшения.");
-                }                if (bestIp != null)
+                }
+                if (bestIp != null)
                 {
                     best[pool.Key] = bestIp;
                     Logger.Info("SmartHosts", "Выбран TLS-проверенный узел " + pool.Key,
@@ -1334,14 +1372,13 @@ namespace SmartZapretHost
             }
             if (best.Count == 0 && userEntries.Count == 0)
             {
-                string currentWithoutRoblox = ReadHostsText();
-                string cleanedRoblox = RemoveRobloxMappingsFromManagedBlock(currentWithoutRoblox);
-                bool removedRoblox = !String.Equals(currentWithoutRoblox, cleanedRoblox, StringComparison.Ordinal);
+                string cleanedRoblox = RemoveRobloxMappingsFromManagedBlock(existingHostsText);
+                bool removedRoblox = !String.Equals(existingHostsText, cleanedRoblox, StringComparison.Ordinal);
                 if (removedRoblox)
                 {
                     BackupHosts();
                     UnlockHosts();
-                    WriteTextAtomic(HostsPath, cleanedRoblox);
+                    WriteTextAtomic(HostsPath, cleanedRoblox, hostsEncoding);
                     RunCmd("ipconfig", "/flushdns");
                     Logger.Info("SmartHosts", "Удалены только старые Roblox-записи", "Остальные записи managed-блока сохранены; новые узлы не добавлялись из-за неудачной TLS/SNI-проверки.");
                 }
@@ -1358,7 +1395,6 @@ namespace SmartZapretHost
                 Logger.Warn("SmartHosts", message);
                 return message;
             }
-            // v2.8.1: restore full subdomains in managed hosts block
             List<string> block = new List<string> { "", MarkerStart };
             if (best.ContainsKey("YT"))
                 block.Add(best["YT"] + " ytimg.com i." + "ytimg.com i1." + "ytimg.com i2." + "ytimg.com ggpht.com yt3." + "ggpht.com yt4." + "ggpht.com yt3." + "googleusercontent.com lh3." + "googleusercontent.com");
@@ -1366,26 +1402,21 @@ namespace SmartZapretHost
                 block.Add(best["DC"] + " discordapp.com cdn." + "discordapp.com media.discordapp.net images-ext-1.discordapp.net");
             if (best.ContainsKey("RBX-IMG"))
                 block.Add(best["RBX-IMG"] + " " + rbxThumbHost);
-            else
-            {
-                string[] previousImageIps = GetManagedHostAddressesForDomain(ReadHostsText(), rbxThumbHost);
-                if (previousImageIps.Length > 0)
-                    block.Add(previousImageIps[0] + " " + rbxThumbHost);
-            }
+            else if (existingRobloxIps.Length > 0)
+                block.Add(existingRobloxIps[0] + " " + rbxThumbHost);
             if (best.ContainsKey("GH"))
                 block.Add(best["GH"] + " release-assets." + "githubusercontent.com objects." + "githubusercontent.com");
             block.AddRange(userEntries);
             block.Add(MarkerEnd);
             string newBlock = String.Join(Environment.NewLine, block);
-            string current = ReadHostsText();
-            string cleaned = RemoveManagedHostsBlock(current);
+            string cleaned = RemoveManagedHostsBlock(existingHostsText);
             string desiredText = cleaned.TrimEnd() + Environment.NewLine + newBlock + Environment.NewLine;
-            bool hostsChanged = !String.Equals(current, desiredText, StringComparison.Ordinal);
+            bool hostsChanged = !String.Equals(existingHostsText, desiredText, StringComparison.Ordinal);
             if (hostsChanged)
             {
                 BackupHosts();
                 UnlockHosts();
-                WriteTextAtomic(HostsPath, desiredText);
+                WriteTextAtomic(HostsPath, desiredText, hostsEncoding);
                 RunCmd("ipconfig", "/flushdns");
                 Logger.Info("Hosts", "Managed-блок hosts обновлён", "Создана резервная копия только потому, что содержимое действительно изменилось.");
             }
@@ -1463,7 +1494,7 @@ namespace SmartZapretHost
             bool zapretRunning = IsZapretRunning();
             Logger.Info("AutoTune", "Профиль Zapret сохранён без переключения",
                 selectedProfile + "; процесс " + (zapretRunning ? "активен" : "не запущен"));
-            Report(progress, "4/4 Раздельная HTTPS-проверка YouTube, Discord, FindTheIsle и EOS; профиль не переключается...");
+            Report(progress, "4/4 Раздельная HTTPS-проверка YouTube, Discord, Roblox CDN, FindTheIsle, EOS и Genoma Evrima...");
             string serviceReport = await DiagnoseServicesAsync(progress);
             SettingsManager.Save();
             string summary = "AutoTune завершён без переключения профиля. DNS: " + dnsLabel +
@@ -1618,12 +1649,16 @@ namespace SmartZapretHost
         {
             List<NetworkInterface> adapters = GetSelectedAdapters().ToList();
             if (adapters.Count == 0) throw new InvalidOperationException("Не найден активный сетевой адаптер.");
+            bool changedSavedState = false;
             foreach (NetworkInterface adapter in adapters)
             {
                 if (!SetAdapterDhcp(adapter))
                     throw new InvalidOperationException("Не удалось переключить DNS на DHCP для адаптера \"" + adapter.Name + "\".");
+                if (SettingsManager.Current.SavedDnsByAdapter.Remove(adapter.Id))
+                    changedSavedState = true;
                 Logger.Info("DNS", "DNS переключён на DHCP", adapter.Name);
             }
+            if (changedSavedState) SettingsManager.Save();
             RunCmd("ipconfig.exe", "/flushdns");
         }
 
@@ -1682,25 +1717,6 @@ namespace SmartZapretHost
             Logger.Info("Rollback", "Блок hosts удалён; сохранённые DNS восстановлены");
         }
 
-        // v2.8.1: validate real PE (.exe) by MZ header, not just size
-        private static bool IsValidWindowsExe(string path)
-        {
-            try
-            {
-                if (!File.Exists(path)) return false;
-                FileInfo info = new FileInfo(path);
-                if (info.Length < 1000000) return false;
-                using (FileStream fs = File.OpenRead(path))
-                {
-                    int b0 = fs.ReadByte();
-                    int b1 = fs.ReadByte();
-                    return b0 == 0x4D && b1 == 0x5A; // 'MZ'
-                }
-            }
-            catch { return false; }
-        }
-
-        // v2.8.1: real direct download URL + MZ validation
         private sealed class TgProxyReleaseAsset
         {
             public string DownloadUrl;
@@ -1708,12 +1724,30 @@ namespace SmartZapretHost
             public string Sha256;
         }
 
+        private static bool HasValidCachedTgProxyMeta()
+        {
+            return String.Equals(SettingsManager.Current.TgProxyVerifiedTag, TgProxyReleaseTag, StringComparison.Ordinal) &&
+                SettingsManager.Current.TgProxyVerifiedSize > 0 &&
+                !String.IsNullOrWhiteSpace(SettingsManager.Current.TgProxyVerifiedSha256) &&
+                Regex.IsMatch(SettingsManager.Current.TgProxyVerifiedSha256.Trim(), "^[0-9a-fA-F]{64}$");
+        }
+
+        private static void SaveVerifiedTgProxyMeta(TgProxyReleaseAsset release)
+        {
+            if (release == null) return;
+            SettingsManager.Current.TgProxyVerifiedTag = TgProxyReleaseTag;
+            SettingsManager.Current.TgProxyVerifiedSize = release.Size;
+            SettingsManager.Current.TgProxyVerifiedSha256 = release.Sha256.ToLowerInvariant();
+            SettingsManager.Save();
+        }
+
         private static TgProxyReleaseAsset GetTgProxyReleaseAsset()
         {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/Flowseal/tg-ws-proxy/releases/tags/v1.12.0");
+            EnableModernTls();
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(
+                "https://api.github.com/repos/Flowseal/tg-ws-proxy/releases/tags/" + TgProxyReleaseTag);
             request.Method = "GET";
-            request.UserAgent = "Smart-Zapret-Host/2.8.2";
+            request.UserAgent = AppUserAgent;
             request.Accept = "application/vnd.github+json";
             request.Headers["X-GitHub-Api-Version"] = "2022-11-28";
             request.Timeout = 12000;
@@ -1726,11 +1760,11 @@ namespace SmartZapretHost
                 serializer.MaxJsonLength = 4 * 1024 * 1024;
                 Dictionary<string, object> release = serializer.Deserialize<Dictionary<string, object>>(json);
                 object tagValue;
-                if (release == null || !release.TryGetValue("tag_name", out tagValue) || !String.Equals(Convert.ToString(tagValue), "v1.12.0", StringComparison.Ordinal))
+                if (release == null || !release.TryGetValue("tag_name", out tagValue) || !String.Equals(Convert.ToString(tagValue), TgProxyReleaseTag, StringComparison.Ordinal))
                     throw new InvalidDataException("GitHub вернул неожиданный тег релиза TG WS Proxy.");
                 object assetsValue;
                 if (!release.TryGetValue("assets", out assetsValue)) throw new InvalidDataException("В GitHub Release отсутствует список assets.");
-                IEnumerable<object> assets = assetsValue as IEnumerable<object>;
+                System.Collections.IEnumerable assets = assetsValue as System.Collections.IEnumerable;
                 if (assets == null) throw new InvalidDataException("Не удалось прочитать assets GitHub Release.");
                 foreach (object assetObject in assets)
                 {
@@ -1748,13 +1782,13 @@ namespace SmartZapretHost
                     Match hash = Regex.Match(digest ?? "", "^sha256:([0-9a-fA-F]{64})$", RegexOptions.IgnoreCase);
                     if (!Uri.TryCreate(url, UriKind.Absolute, out parsedUrl) ||
                         !String.Equals(parsedUrl.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
-                        !parsedUrl.AbsolutePath.StartsWith("/Flowseal/tg-ws-proxy/releases/download/v1.12.0/", StringComparison.OrdinalIgnoreCase))
+                        !parsedUrl.AbsolutePath.StartsWith("/Flowseal/tg-ws-proxy/releases/download/" + TgProxyReleaseTag + "/", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("URL TG WS Proxy не принадлежит ожидаемому официальному GitHub Release.");
                     if (!hash.Success) throw new InvalidDataException("GitHub Release не опубликовал корректный SHA-256 для TgWsProxy_windows.exe; загрузка отменена.");
                     if (size < 100000 || size > 100 * 1024 * 1024) throw new InvalidDataException("Неожиданный размер TG WS Proxy в GitHub Release API: " + size);
                     return new TgProxyReleaseAsset { DownloadUrl = url, Size = size, Sha256 = hash.Groups[1].Value.ToLowerInvariant() };
                 }
-                throw new FileNotFoundException("В официальном релизе v1.12.0 не найден TgWsProxy_windows.exe.");
+                throw new FileNotFoundException("В официальном релизе " + TgProxyReleaseTag + " не найден TgWsProxy_windows.exe.");
             }
         }
 
@@ -1789,11 +1823,31 @@ namespace SmartZapretHost
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
+        private static bool VerifyInstalledTgProxyOffline(string path, out string verifiedHash, out string error)
+        {
+            verifiedHash = "";
+            error = "";
+            if (!HasValidCachedTgProxyMeta())
+            {
+                error = "Локальный кэш SHA-256 отсутствует.";
+                return false;
+            }
+            TgProxyReleaseAsset cached = new TgProxyReleaseAsset
+            {
+                Size = SettingsManager.Current.TgProxyVerifiedSize,
+                Sha256 = SettingsManager.Current.TgProxyVerifiedSha256.Trim().ToLowerInvariant()
+            };
+            if (!VerifyTgProxyFile(path, cached, out error)) return false;
+            verifiedHash = cached.Sha256;
+            return true;
+        }
+
         private static void DownloadTgProxyAsset(TgProxyReleaseAsset release, string destination)
         {
+            EnableModernTls();
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(release.DownloadUrl);
             request.Method = "GET";
-            request.UserAgent = "Smart-Zapret-Host/2.8.2";
+            request.UserAgent = AppUserAgent;
             request.AllowAutoRedirect = true;
             request.Timeout = 20000;
             request.ReadWriteTimeout = 120000;
@@ -1816,6 +1870,7 @@ namespace SmartZapretHost
                 if (total != release.Size) throw new InvalidDataException("Загрузка завершилась с неполным размером файла.");
             }
         }
+
         public static Task<bool> DownloadTgProxyAsync(IProgress<string> progress)
         {
             return Task.Run(delegate
@@ -1829,10 +1884,11 @@ namespace SmartZapretHost
                     string verifyError;
                     if (VerifyTgProxyFile(exe, release, out verifyError))
                     {
+                        SaveVerifiedTgProxyMeta(release);
                         Logger.Info("TGProxy", "Установленный TgWsProxy прошёл проверку SHA-256", release.Sha256);
                         return true;
                     }
-                    Report(progress, "Загрузка официального TgWsProxy v1.12.0...");
+                    Report(progress, "Загрузка официального TgWsProxy " + TgProxyReleaseTag + "...");
                     DownloadTgProxyAsset(release, temp);
                     if (!VerifyTgProxyFile(temp, release, out verifyError))
                         throw new InvalidDataException("Загруженный TgWsProxy не прошёл проверку: " + verifyError);
@@ -1843,6 +1899,7 @@ namespace SmartZapretHost
                         Logger.Warn("TGProxy", "Старый непроверенный файл заменён после проверки нового", backup);
                     }
                     else File.Move(temp, exe);
+                    SaveVerifiedTgProxyMeta(release);
                     Logger.Info("TGProxy", "TgWsProxy_windows.exe загружен и подтверждён по SHA-256", release.Sha256);
                     return true;
                 }
@@ -1857,20 +1914,43 @@ namespace SmartZapretHost
                 }
             });
         }
+
         public static bool StartTgProxy(out string error)
         {
             error = "";
             string exe = Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe");
-            try
+            string verifiedHash = "";
+            string offlineError = "";
+            bool verified = VerifyInstalledTgProxyOffline(exe, out verifiedHash, out offlineError);
+            if (!verified)
             {
-                TgProxyReleaseAsset release = GetTgProxyReleaseAsset();
-                string verifyError;
-                if (!VerifyTgProxyFile(exe, release, out verifyError))
+                try
                 {
-                    error = "TG WS Proxy не запущен: проверка официального файла не пройдена. " + verifyError + " Нажмите кнопку загрузки в приложении.";
-                    Logger.Warn("TGProxy", error);
+                    TgProxyReleaseAsset release = GetTgProxyReleaseAsset();
+                    string verifyError;
+                    if (!VerifyTgProxyFile(exe, release, out verifyError))
+                    {
+                        error = "TG WS Proxy не запущен: проверка официального файла не пройдена. " + verifyError + " Нажмите кнопку загрузки в приложении.";
+                        Logger.Warn("TGProxy", error);
+                        return false;
+                    }
+                    SaveVerifiedTgProxyMeta(release);
+                    verifiedHash = release.Sha256;
+                }
+                catch (Exception ex)
+                {
+                    error = "Не удалось проверить TG WS Proxy через GitHub Release API: " + ex.Message;
+                    Logger.Error("TGProxy", error);
                     return false;
                 }
+            }
+            else
+            {
+                Logger.Info("TGProxy", "Использован локально подтверждённый SHA-256 TG WS Proxy", verifiedHash);
+            }
+
+            try
+            {
                 string expected = Path.GetFullPath(exe);
                 foreach (Process process in Process.GetProcessesByName("TgWsProxy_windows"))
                 {
@@ -1888,12 +1968,12 @@ namespace SmartZapretHost
                     }
                 }
                 Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = Program.BaseDir, UseShellExecute = false });
-                Logger.Info("TGProxy", "TG WS Proxy запущен после проверки официального SHA-256", release.Sha256);
+                Logger.Info("TGProxy", "TG WS Proxy запущен после проверки официального SHA-256", verifiedHash);
                 return true;
             }
             catch (Exception ex)
             {
-                error = "Не удалось проверить TG WS Proxy через GitHub Release API: " + ex.Message;
+                error = "Не удалось запустить TG WS Proxy: " + ex.Message;
                 Logger.Error("TGProxy", error);
                 return false;
             }

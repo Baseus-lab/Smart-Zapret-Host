@@ -1,6 +1,5 @@
 pusher.com
 steampowered.com
-steamcommunity.com
 steamusercontent.com
 nvidia.com
 msi.com

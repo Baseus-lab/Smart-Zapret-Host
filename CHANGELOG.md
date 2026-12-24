@@ -2,6 +2,22 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.8.4
+
+### Fixed & Improved
+- **Repository structure cleanup:** promoted the `v2.8.3` files from the accidentally nested `Smart-Zapret-Host-Repo/` directory to the repository root, removed `lists/ipset-all.txt.backup` and duplicate `profiles/The Isle Evrima.txt`, and added `.gitignore`.
+- **Domain list conflict fixes:** removed `steamcommunity.com` from base `lists/list-exclude.txt` (where `--hostlist-exclude` overrode `list-general-user.txt`), removed conflicting `epicgames.*` domains from base `lists/list-general.txt`, synced user lists (`list-general-user.txt` / `list-exclude-user.txt`) with `FixLists()`, and protected `steamcommunity.com` / `findtheisle.com` from remaining in `list-exclude-user.txt`.
+- **TG WS Proxy caching & offline launch:** cached the verified `TgWsProxy_windows.exe` release tag, size, and SHA-256 in `settings.ini` so `StartTgProxy()` no longer makes a redundant GitHub API call right after downloading and can launch an already verified binary offline. Unified the Overview and Telegram Proxy launch buttons.
+- **Smart Hosts & `hosts` encoding safety:** `ApplySmartHostsAsync()` now reads `hosts` once, detects and preserves original UTF-8/ANSI encoding on writes, and reuses TLS/SNI probe results instead of probing existing `previousIps` twice.
+- **Resilient profiles, DNS, and TLS:** replaced fragile `args.Replace(...)` profile generation in `StartZapret()` with explicit `BuildDefaultArguments(..., profile)` parameters; `ResetDnsOnly()` now clears `SavedDnsByAdapter` for switched-to-DHCP adapters; added `EnableModernTls()` to allow TLS 1.3 alongside TLS 1.2 where supported.
+- **Single source of truth for version & UI polish:** used `Engine.AppVersion` across sidebar, About page, tray tooltip, and HTTP `User-Agent`; added `MaxWidth`/`TextTrimming`/tooltip to `lblToast`, updated Diagnostics/AutoTune status text to list all 6 checks, added an adapter refresh button in Settings, clarified `CfWorkerDomain` status, and removed dead methods (`PingTcpAsync`, `IsValidWindowsExe`).
+- **Build & CI:** added the missing `System.Web.Extensions` reference to `Smart-Zapret-Host.csproj`, updated `build.bat` to `v2.8.4` with a dynamic backup suffix, updated `BUILD.md`/`THIRD_PARTY_NOTICES.md` links, and added GitHub Actions CI (`windows-latest`) validating lists, MSBuild, and C# 5 `csc.exe` builds.
+
+## 2.8.3
+
+### Fixed
+- Fixed `JavaScriptSerializer` deserialization of GitHub Release `assets` (`System.Collections.IEnumerable` instead of `IEnumerable<object>`) in `GetTgProxyReleaseAsset()` so official `TgWsProxy_windows.exe` download and SHA-256 verification succeed reliably.
+
 ## 2.8.2
 
 ### Fixed & Improved

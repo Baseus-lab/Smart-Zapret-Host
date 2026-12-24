@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Build Smart-Zapret-Host v2.8.2
+title Build Smart-Zapret-Host v2.8.4
 
 rem Resolve all paths relative to this file.
 set "ROOT=%~dp0"
@@ -59,7 +59,7 @@ if not exist "%ROOT%lists\list-general-user.txt" type nul > "%ROOT%lists\list-ge
 if exist "%TEMP_OUT%" del /f /q "%TEMP_OUT%" >nul 2>&1
 
 echo.
-echo Building Smart-Zapret-Host v2.8.2...
+echo Building Smart-Zapret-Host v2.8.4...
 echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"
@@ -72,9 +72,9 @@ rem Preserve the current executable before replacing it.
 if exist "%FINAL_OUT%" (
     for /f %%T in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
     if not defined STAMP set "STAMP=%RANDOM%"
-    copy /y "%FINAL_OUT%" "%FINAL_OUT%.backup-v2.8.1-%STAMP%" >nul
+    copy /y "%FINAL_OUT%" "%FINAL_OUT%.backup-prev-%STAMP%" >nul
     if errorlevel 1 goto :backup_failed
-    echo Backup: "%FINAL_OUT%.backup-v2.8.1-%STAMP%"
+    echo Backup: "%FINAL_OUT%.backup-prev-%STAMP%"
 )
 
 move /y "%TEMP_OUT%" "%FINAL_OUT%" >nul
