@@ -651,9 +651,9 @@ namespace SmartZapretHost
             heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            StackPanel heroLeft = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            StackPanel heroLeft = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
             _lblHeroStatus = new TextBlock { Text = "Защита отключена", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = UiTheme.PureWhite };
-            _lblHeroSub = new TextBlock { Text = "Выберите профиль и нажмите «Запустить» для активации winws2", FontSize = 13, Foreground = UiTheme.TextSecondary, Margin = new Thickness(0, 4, 0, 0) };
+            _lblHeroSub = new TextBlock { Text = "Выберите профиль и нажмите «Запустить» для активации winws2", FontSize = 13, Foreground = UiTheme.TextSecondary, Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             heroLeft.Children.Add(_lblHeroStatus);
             heroLeft.Children.Add(_lblHeroSub);
             Grid.SetColumn(heroLeft, 0);
@@ -687,7 +687,7 @@ namespace SmartZapretHost
             cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
             cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.95, GridUnitType.Star) });
 
-            // Left Column: System State Specs
+            // Left Column: System State Specs + AutoTune card at bottom-left
             StackPanel leftCol = new StackPanel();
             leftCol.Children.Add(MakeSectionHeader(Icons.Cpu, "Состояние системы"));
             leftCol.Children.Add(UiFactory.SpecRow(Icons.Power, "Статус Zapret", out _specZapret));
@@ -697,6 +697,22 @@ namespace SmartZapretHost
             leftCol.Children.Add(UiFactory.SpecRow(Icons.Compass, "Текущий DNS", out _specDns));
             leftCol.Children.Add(UiFactory.SpecRow(Icons.Send, "Telegram Proxy", out _specTg));
             leftCol.Children.Add(UiFactory.SpecRow(Icons.Sliders, "Сетевой адаптер", out _specAdapter));
+
+            Border autoTuneRow = UiFactory.InteractiveActionRow(
+                Icons.Activity,
+                "Автоподбор настроек (AutoTune)",
+                "Проверка конфликтов, списков, DNS, Hosts и сервисов",
+                async delegate
+                {
+                    await Guard(async delegate
+                    {
+                        string res = await Engine.AutoTuneAsync(new Progress<string>(delegate(string m) { Toast(m); }));
+                        Toast(res);
+                        RefreshStat();
+                    });
+                },
+                out _actAutoBadge);
+            leftCol.Children.Add(UiFactory.Surface(autoTuneRow, new Thickness(0, 24, 0, 0), 6));
             Grid.SetColumn(leftCol, 0);
 
             // Subtle vertical hairline divider
@@ -748,21 +764,6 @@ namespace SmartZapretHost
                 "Запустить или остановить локальный туннель 1080",
                 async delegate { await Guard(ToggleTgProxyFlowAsync); },
                 out _actTgBadge));
-
-            rightCol.Children.Add(UiFactory.InteractiveActionRow(
-                Icons.Activity,
-                "Автоподбор настроек (AutoTune)",
-                "Проверка конфликтов, списков, DNS, Hosts и сервисов",
-                async delegate
-                {
-                    await Guard(async delegate
-                    {
-                        string res = await Engine.AutoTuneAsync(new Progress<string>(delegate(string m) { Toast(m); }));
-                        Toast(res);
-                        RefreshStat();
-                    });
-                },
-                out _actAutoBadge));
 
             rightCol.Children.Add(UiFactory.InteractiveActionRow(
                 Icons.Folder,

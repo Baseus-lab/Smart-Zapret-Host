@@ -713,9 +713,9 @@ namespace SmartZapretHost
             ic.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(ic, 0);
 
-            StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            TextBlock t = new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.TextPrimary };
-            TextBlock s = new TextBlock { Text = subtitle, FontSize = 11.5, Foreground = UiTheme.TextMuted, Margin = new Thickness(0, 2, 0, 0) };
+            StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            TextBlock t = new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis };
+            TextBlock s = new TextBlock { Text = subtitle, FontSize = 11.5, Foreground = UiTheme.TextMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             sp.Children.Add(t);
             sp.Children.Add(s);
             Grid.SetColumn(sp, 1);
