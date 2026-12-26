@@ -457,8 +457,7 @@ namespace SmartZapretHost
             bCopy.Click += delegate
             {
                 if (String.IsNullOrWhiteSpace(_lastDiagReport)) { Toast("Сначала запустите диагностику", true); return; }
-                Clipboard.SetText(_lastDiagReport);
-                Toast("Отчёт диагностики скопирован");
+                CopyText(_lastDiagReport, "Отчёт диагностики скопирован");
             };
             topBtns.Children.Add(bRun);
             topBtns.Children.Add(bCopy);
@@ -596,8 +595,7 @@ namespace SmartZapretHost
             bCopyLog.Margin = new Thickness(8, 0, 0, 0);
             bCopyLog.Click += delegate
             {
-                Clipboard.SetText(GetFilteredLogText());
-                Toast("Журнал скопирован в буфер");
+                CopyText(GetFilteredLogText(), "Журнал скопирован в буфер");
             };
             rightTools.Children.Add(_txtLogSearch);
             rightTools.Children.Add(bCopyLog);
@@ -627,6 +625,22 @@ namespace SmartZapretHost
                 kv.Value.BorderBrush = active ? UiTheme.PureWhite : UiTheme.BorderSubtle;
                 TextBlock tb = kv.Value.Child as TextBlock;
                 if (tb != null) tb.Foreground = active ? UiTheme.PureBlack : UiTheme.TextSecondary;
+            }
+        }
+
+        // Буфер обмена в Windows бывает занят другой программой, тогда WPF бросает исключение
+        private void CopyText(string text, string done)
+        {
+            if (String.IsNullOrEmpty(text)) { Toast("Нечего копировать", true); return; }
+            try
+            {
+                Clipboard.SetDataObject(text, true);
+                Toast(done);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("UI", "Не удалось скопировать", ex.Message);
+                Toast("Не удалось скопировать: буфер обмена занят. Повторите.", true);
             }
         }
 
