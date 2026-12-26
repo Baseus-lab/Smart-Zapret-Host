@@ -88,6 +88,14 @@ namespace SmartZapretHost
 
             Application app = new Application();
             app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            // Ошибка в обработчике кнопки не должна молча закрывать программу
+            app.DispatcherUnhandledException += delegate(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+            {
+                e.Handled = true;
+                Logger.Error("App", "Необработанная ошибка", e.Exception.ToString());
+                MessageBox.Show("Произошла ошибка: " + e.Exception.Message + "\n\nПодробности в журнале событий.",
+                    "Smart-Zapret-Host", MessageBoxButton.OK, MessageBoxImage.Warning);
+            };
             app.Run(new MainWindow(startMinimized, autoStartZapret));
         }
     }
