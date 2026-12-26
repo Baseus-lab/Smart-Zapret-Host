@@ -33,9 +33,13 @@
     <Compile Include="src\Program.cs" />
     <Compile Include="src\Models.cs" />
     <Compile Include="src\Engine.cs" />
+    <Compile Include="src\Engine.Update.cs" />
     <Compile Include="src\Win11Glass.cs" />
     <Compile Include="src\UiKit.cs" />
     <Compile Include="src\MainWindow.cs" />
+    <Compile Include="src\MainWindow.Pages.cs" />
+    <Compile Include="src\MainWindow.Network.cs" />
+    <Compile Include="src\MainWindow.Tray.cs" />
     <Compile Include="src\TrayStyle.cs" />
   </ItemGroup>
   <ItemGroup>

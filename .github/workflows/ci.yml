@@ -14,6 +14,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check version consistency
+        shell: pwsh
+        run: |
+          $v = [regex]::Match((Get-Content src/Engine.cs -Raw -Encoding UTF8), 'AppVersion = "v([\d.]+)"').Groups[1].Value
+          if (-not $v) { throw "AppVersion not found" }
+          foreach ($f in "build.bat", "installer/Smart-Zapret-Host.iss", "README.md") {
+            if (-not (Select-String -Path $f -SimpleMatch $v -Quiet)) { throw "$f does not mention version $v" }
+          }
+
       - name: Validate repository structure and domain lists
         shell: pwsh
         run: |
@@ -74,6 +83,24 @@ jobs:
         shell: cmd
         run: msbuild Smart-Zapret-Host.csproj /p:Configuration=Release /p:Platform=AnyCPU /nologo
 
+      - name: Test profile path expansion
+        shell: powershell
+        run: |
+          $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "bin-build\Smart-Zapret-Host.exe").Path)
+          $expand = $asm.GetType("SmartZapretHost.Engine", $true).GetMethod("ExpandProfilePaths", [Reflection.BindingFlags]"NonPublic, Static")
+          $files = @(Get-ChildItem profiles\*.txt)
+          if ($files.Count -lt 6) { throw "built-in profiles are missing" }
+          $cases = @($files | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 }) + '--lua-init=@"%LUA%\blobs.lua"'
+          foreach ($raw in $cases) {
+            $out = $expand.Invoke($null, [object[]]@([string]$raw, "C:\Test Dir\lists", "C:\Test Dir\lua"))
+            if ($out -match '%(LUA|LISTS)%') { throw "placeholder left: $out" }
+          }
+          Write-Host "profiles OK: $($cases.Count) cases"
+
+      - name: Run tests
+        shell: powershell
+        run: .\tests\Run-Tests.ps1
+
       - name: Build with csc.exe /langversion:5 (same flags as build.bat)
         shell: pwsh
         run: |
@@ -93,7 +120,7 @@ jobs:
             /reference:"$ref\PresentationCore.dll" `
             /reference:"$ref\PresentationFramework.dll" `
             /reference:"$ref\System.Xaml.dll" `
-            src\Program.cs src\Models.cs src\Engine.cs src\Win11Glass.cs src\UiKit.cs src\MainWindow.cs src\TrayStyle.cs
+            src\Program.cs src\Models.cs src\Engine.cs src\Engine.Update.cs src\Win11Glass.cs src\UiKit.cs src\MainWindow.cs src\MainWindow.Pages.cs src\MainWindow.Network.cs src\MainWindow.Tray.cs src\TrayStyle.cs
           if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path $out)) { throw "Compiled executable $out not found" }
           Write-Host "csc.exe C# 5 build succeeded!"

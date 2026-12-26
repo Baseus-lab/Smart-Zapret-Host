@@ -16,7 +16,7 @@ using System.Threading.Tasks;
 
 namespace SmartZapretHost
 {
-    static class Engine
+    static partial class Engine
     {
         private static readonly string HostsPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
@@ -651,15 +651,7 @@ namespace SmartZapretHost
 
         public static string[] GetProfiles()
         {
-            List<string> profiles = new List<string>
-            {
-                "The Isle Evrima (Sferum + MultiSplit)",
-                "TURBO (Fast Start)",
-                "Flowseal General",
-                "ALT17 (BadSeq + Split2)",
-                "ALT18 (Disorder + Fake)",
-                "Twitch & Media"
-            };
+            List<string> profiles = new List<string>(BuiltInProfiles);
             try
             {
                 Directory.CreateDirectory(ProfDir);
@@ -718,11 +710,11 @@ namespace SmartZapretHost
                 if (File.Exists(profilePath))
                 {
                     string raw = File.ReadAllText(profilePath, Encoding.UTF8).Trim();
-                    if (raw.Length > 0) return raw;
+                    return raw;
                 }
             }
-            catch { }
-            return BuildDefaultArguments("%LISTS%", "%LUA%", profile);
+            catch (Exception ex) { Logger.Warn("Profiles", "Не удалось прочитать профиль", ex.Message); }
+            return "";
         }
 
         public static void DeleteCustomProfile(string name)
@@ -788,292 +780,14 @@ namespace SmartZapretHost
             return "https://api.github.com/repos/" + owner + "/" + name + "/releases/latest";
         }
 
-        public static async Task<ReleaseUpdateInfo> GetLatestReleaseAsync()
-        {
-            try
-            {
-                EnableModernTls();
-                string apiUrl = ResolveReleasesApiUrl();
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(apiUrl);
-                request.UserAgent = AppUserAgent;
-                request.Accept = "application/vnd.github+json";
-                request.Headers["X-GitHub-Api-Version"] = "2022-11-28";
-                request.Timeout = 9000;
-                request.ReadWriteTimeout = 9000;
-                using (WebResponse response = await request.GetResponseAsync())
-                using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
-                {
-                    string json = await reader.ReadToEndAsync();
-                    JavaScriptSerializer serializer = new JavaScriptSerializer();
-                    serializer.MaxJsonLength = 4 * 1024 * 1024;
-                    Dictionary<string, object> release = serializer.Deserialize<Dictionary<string, object>>(json);
-                    if (release == null) return null;
-                    object tagObj;
-                    if (!release.TryGetValue("tag_name", out tagObj)) return null;
-                    string tag = Convert.ToString(tagObj);
-                    if (ParseVersion(tag) <= ParseVersion(AppVersion)) return null;
-
-                    ReleaseUpdateInfo info = new ReleaseUpdateInfo { TagName = tag, DownloadUrl = "", AssetName = "", Sha256 = "" };
-                    object assetsObj;
-                    if (release.TryGetValue("assets", out assetsObj))
-                    {
-                        System.Collections.IEnumerable assets = assetsObj as System.Collections.IEnumerable;
-                        if (assets != null)
-                        {
-                            foreach (object item in assets)
-                            {
-                                Dictionary<string, object> asset = item as Dictionary<string, object>;
-                                if (asset == null) continue;
-                                object nameObj, urlObj, sizeObj, digestObj;
-                                if (!asset.TryGetValue("name", out nameObj) || !asset.TryGetValue("browser_download_url", out urlObj))
-                                    continue;
-                                string name = Convert.ToString(nameObj) ?? "";
-                                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-                                    name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) >= 0)
-                                    continue;
-                                info.AssetName = name;
-                                info.DownloadUrl = Convert.ToString(urlObj) ?? "";
-                                if (asset.TryGetValue("size", out sizeObj))
-                                    info.Size = Convert.ToInt64(sizeObj);
-                                if (asset.TryGetValue("digest", out digestObj))
-                                {
-                                    Match hm = Regex.Match(Convert.ToString(digestObj) ?? "", "^sha256:([0-9a-fA-F]{64})$", RegexOptions.IgnoreCase);
-                                    if (hm.Success) info.Sha256 = hm.Groups[1].Value.ToLowerInvariant();
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    return info;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn("Update", "Проверка обновлений недоступна", ex.Message);
-                return null;
-            }
-        }
-
-        public static async Task<string> CheckUpdateAsync()
-        {
-            ReleaseUpdateInfo info = await GetLatestReleaseAsync();
-            return info != null ? info.TagName : null;
-        }
-
-        public static Task<bool> DownloadAndApplyUpdateAsync(ReleaseUpdateInfo release, IProgress<string> progress)
-        {
-            return Task.Run(delegate
-            {
-                if (release == null || String.IsNullOrWhiteSpace(release.DownloadUrl))
-                    throw new InvalidOperationException("В релизе на GitHub не найден ZIP-архив для автообновления.");
-                Uri uri;
-                if (!Uri.TryCreate(release.DownloadUrl, UriKind.Absolute, out uri) ||
-                    uri.Scheme != Uri.UriSchemeHttps ||
-                    (!uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) &&
-                     !uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidOperationException("Недопустимый источник обновления: " + release.DownloadUrl);
-
-                string workDir = Path.Combine(Path.GetTempPath(), "SmartZapretUpdate_" + Guid.NewGuid().ToString("N"));
-                string zipPath = Path.Combine(workDir, "update.zip");
-                string extDir = Path.Combine(workDir, "extracted");
-                Directory.CreateDirectory(workDir);
-
-                try
-                {
-                    EnableModernTls();
-                    Report(progress, "Скачивание " + release.TagName + "...");
-                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(release.DownloadUrl);
-                    req.Method = "GET";
-                    req.UserAgent = AppUserAgent;
-                    req.AllowAutoRedirect = true;
-                    req.Timeout = 20000;
-                    req.ReadWriteTimeout = 120000;
-                    using (WebResponse resp = req.GetResponse())
-                    using (Stream input = resp.GetResponseStream())
-                    using (FileStream output = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                    {
-                        long totalExpected = release.Size > 0 ? release.Size : resp.ContentLength;
-                        byte[] buf = new byte[65536];
-                        long downloaded = 0;
-                        int lastPct = -1;
-                        int read;
-                        while ((read = input.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            downloaded += read;
-                            if (downloaded > 150 * 1024 * 1024)
-                                throw new InvalidDataException("Архив обновления превышает лимит 150 МБ.");
-                            output.Write(buf, 0, read);
-                            if (totalExpected > 0)
-                            {
-                                int pct = (int)((downloaded * 100) / totalExpected);
-                                if (pct != lastPct && pct % 10 == 0)
-                                {
-                                    lastPct = pct;
-                                    Report(progress, "Скачивание " + release.TagName + "... " + pct + "%");
-                                }
-                            }
-                        }
-                        output.Flush();
-                    }
-
-                    using (FileStream fs = File.OpenRead(zipPath))
-                    {
-                        if (fs.ReadByte() != 0x50 || fs.ReadByte() != 0x4B)
-                            throw new InvalidDataException("Скачанный файл не является корректным ZIP-архивом.");
-                    }
-
-                    if (!String.IsNullOrWhiteSpace(release.Sha256))
-                    {
-                        Report(progress, "Проверка SHA-256 архива...");
-                        string actual = ComputeFileSha256(zipPath);
-                        if (!String.Equals(actual, release.Sha256, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("Контрольная сумма SHA-256 обновления не совпала.");
-                    }
-
-                    Report(progress, "Распаковка обновления...");
-                    string psArgs = "-NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
-                        zipPath.Replace("'", "''") + "' -DestinationPath '" + extDir.Replace("'", "''") + "' -Force\"";
-                    if (!RunCmd("powershell.exe", psArgs, 45000))
-                        throw new InvalidOperationException("Не удалось распаковать архив обновления.");
-
-                    string newExe = Path.Combine(extDir, "Smart-Zapret-Host.exe");
-                    if (!File.Exists(newExe))
-                        throw new FileNotFoundException("В архиве обновления не найден Smart-Zapret-Host.exe.");
-                    using (FileStream fs = File.OpenRead(newExe))
-                    {
-                        if (fs.ReadByte() != 0x4D || fs.ReadByte() != 0x5A)
-                            throw new InvalidDataException("Обновлённый Smart-Zapret-Host.exe повреждён (нет PE/MZ).");
-                    }
-
-                    Report(progress, "Установка обновления и перезапуск...");
-                    StopZapret(false);
-                    StopTgProxy();
-
-                    int currentPid = Process.GetCurrentProcess().Id;
-                    string targetDir = Program.BaseDir;
-                    string cmdPath = Path.Combine(workDir, "apply_update.cmd");
-                    StringBuilder sb = new StringBuilder();
-                    sb.AppendLine("@echo off");
-                    sb.AppendLine("chcp 65001 >nul");
-                    sb.AppendLine("set \"SRC=" + extDir + "\"");
-                    sb.AppendLine("set \"DST=" + targetDir + "\"");
-                    sb.AppendLine(":waitloop");
-                    sb.AppendLine("tasklist /FI \"PID eq " + currentPid + "\" 2>nul | find \"" + currentPid + "\" >nul");
-                    sb.AppendLine("if not errorlevel 1 (");
-                    sb.AppendLine("  timeout /t 1 /nobreak >nul");
-                    sb.AppendLine("  goto waitloop");
-                    sb.AppendLine(")");
-                    sb.AppendLine("copy /Y \"%SRC%\\Smart-Zapret-Host.exe\" \"%DST%\\Smart-Zapret-Host.exe\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\README.md\" copy /Y \"%SRC%\\README.md\" \"%DST%\\README.md\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\CHANGELOG.md\" copy /Y \"%SRC%\\CHANGELOG.md\" \"%DST%\\CHANGELOG.md\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\THIRD_PARTY_NOTICES.md\" copy /Y \"%SRC%\\THIRD_PARTY_NOTICES.md\" \"%DST%\\THIRD_PARTY_NOTICES.md\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\lua\" xcopy /E /I /Y \"%SRC%\\lua\\*\" \"%DST%\\lua\\\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\profiles\" xcopy /E /I /Y \"%SRC%\\profiles\\*\" \"%DST%\\profiles\\\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\bin\" xcopy /E /I /Y \"%SRC%\\bin\\*\" \"%DST%\\bin\\\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\lists\\list-general.txt\" copy /Y \"%SRC%\\lists\\list-general.txt\" \"%DST%\\lists\\list-general.txt\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\lists\\list-exclude.txt\" copy /Y \"%SRC%\\lists\\list-exclude.txt\" \"%DST%\\lists\\list-exclude.txt\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\lists\\list-google.txt\" copy /Y \"%SRC%\\lists\\list-google.txt\" \"%DST%\\lists\\list-google.txt\" >nul");
-                    sb.AppendLine("if exist \"%SRC%\\lists\\ipset-exclude.txt\" copy /Y \"%SRC%\\lists\\ipset-exclude.txt\" \"%DST%\\lists\\ipset-exclude.txt\" >nul");
-                    sb.AppendLine("start \"\" \"%DST%\\Smart-Zapret-Host.exe\"");
-                    sb.AppendLine("timeout /t 2 /nobreak >nul");
-                    sb.AppendLine("rmdir /S /Q \"" + workDir + "\" >nul 2>&1");
-                    File.WriteAllText(cmdPath, sb.ToString(), new UTF8Encoding(false));
-
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "cmd.exe",
-                        Arguments = "/c " + Quote(cmdPath),
-                        WindowStyle = ProcessWindowStyle.Hidden,
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
-                    Logger.Info("Update", "Запущена установка обновления " + release.TagName);
-                    return true;
-                }
-                catch
-                {
-                    try { if (Directory.Exists(workDir)) Directory.Delete(workDir, true); } catch { }
-                    throw;
-                }
-            });
-        }
-
         private static string Quote(string value)
         {
             return "\"" + value.Replace("\"", "\\\"") + "\"";
         }
 
-        private static string BuildDefaultArguments(string lists, string lua, string profile)
-        {
-            string ytStrategy = "--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=5 --lua-desync=multisplit:pos=2,sld+2:seqovl=717:seqovl_pattern=tls_google2";
-            string tlsStrategy = "--lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=3 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2";
-            string extraProfileArgs = "";
-            if (!String.IsNullOrWhiteSpace(profile))
-            {
-                if (profile.Equals("TURBO (Fast Start)", StringComparison.OrdinalIgnoreCase))
-                {
-                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=2 --lua-desync=multisplit:pos=1";
-                }
-                else if (profile.Equals("Flowseal General", StringComparison.OrdinalIgnoreCase))
-                {
-                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=5 --lua-desync=multisplit:pos=1,midsld";
-                    tlsStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=4 --lua-desync=multisplit:pos=1,midsld";
-                }
-                else if (profile.Equals("ALT17 (BadSeq + Split2)", StringComparison.OrdinalIgnoreCase))
-                {
-                    ytStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=2";
-                    tlsStrategy = "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=4 --lua-desync=multisplit:pos=2";
-                }
-                else if (profile.Equals("ALT18 (Disorder + Fake)", StringComparison.OrdinalIgnoreCase))
-                {
-                    ytStrategy = "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld";
-                    tlsStrategy = "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=3 --lua-desync=multidisorder:pos=1,midsld";
-                }
-                else if (profile.Equals("Twitch & Media", StringComparison.OrdinalIgnoreCase))
-                {
-                    extraProfileArgs = " --new --name=Twitch --filter-tcp=443 --hostlist-domains=twitch.tv,ttvnw.net,jtvnw.net,live-video.net,twitchcdn.net " +
-                        "--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=3 " +
-                        "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google";
-                }
-            }
-
-            StringBuilder args = new StringBuilder();
-            args.Append("--wf-tcp-out=80,443,2053,2083,2087,2096,8443 ");
-            args.Append("--wf-udp-out=443,19294-19344,50000-65535 ");
-            args.Append("--blob=zero4:0x00000000 ");
-            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "blobs.lua"))).Append(' ');
-            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "zapret-lib.lua"))).Append(' ');
-            args.Append("--lua-init=@").Append(Quote(Path.Combine(lua, "zapret-antidpi.lua"))).Append(' ');
-            args.Append("--template=i --ipset-exclude=").Append(Quote(Path.Combine(lists, "ipset-exclude.txt"))).Append(' ');
-            args.Append("--ipset-exclude=").Append(Quote(Path.Combine(lists, "ipset-exclude-user.txt"))).Append(' ');
-            args.Append("--new --template=h --hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude.txt"))).Append(' ');
-            args.Append("--hostlist-exclude=").Append(Quote(Path.Combine(lists, "list-exclude-user.txt"))).Append(' ');
-            args.Append("--new --name=DiscordVoice --filter-udp=19294-19344,50000-65535 --import=i --filter-l7=discord ");
-            args.Append("--payload=discord_ip_discovery --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 ");
-            args.Append("--new --name=DiscordStun --filter-udp=19294-19344 --import=i --filter-l7=stun ");
-            args.Append("--payload=stun --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=4 ");
-            args.Append("--new --name=DiscordMedia --filter-tcp=2053,2083,2087,2096,8443 --hostlist-domains=discord.media --import=i ");
-            args.Append("--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4 ");
-            args.Append("--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google ");
-            args.Append("--new --name=Quic --filter-l7=quic ");
-            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
-            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
-            args.Append("--import=h --import=i --payload=quic_initial ");
-            args.Append("--lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero ");
-            args.Append("--new --name=YT --filter-tcp=443 --hostlist=").Append(Quote(Path.Combine(lists, "list-google.txt"))).Append(" --import=h --import=i ");
-            args.Append("--payload=tls_client_hello ").Append(ytStrategy).Append(' ');
-            args.Append("--new --name=TLS --filter-tcp=80,443 ");
-            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general.txt"))).Append(' ');
-            args.Append("--hostlist=").Append(Quote(Path.Combine(lists, "list-general-user.txt"))).Append(' ');
-            args.Append("--import=h --import=i --payload=tls_client_hello,http_req ");
-            args.Append(tlsStrategy);
-            args.Append(extraProfileArgs);
-            return args.ToString();
-        }
-
         private static string ExpandProfilePaths(string raw, string lists, string lua)
         {
-            Regex pathOption = new Regex(@"(?<prefix>--(?:lua-init|hostlist(?:-exclude)?|ipset(?:-exclude)?)=@?)(?<root>%LISTS%|%LUA%)(?<file>[^\s""]+)", RegexOptions.IgnoreCase);
+            Regex pathOption = new Regex(@"(?<prefix>--(?:lua-init|hostlist(?:-exclude)?|ipset(?:-exclude)?)=@?)""?(?<root>%LISTS%|%LUA%)[\\/]?(?<file>[^\s""]+)""?", RegexOptions.IgnoreCase);
             return pathOption.Replace(raw, delegate(Match match)
             {
                 string root = match.Groups["root"].Value.Equals("%LUA%", StringComparison.OrdinalIgnoreCase) ? lua : lists;
@@ -1109,22 +823,36 @@ namespace SmartZapretHost
                 Path.Combine(lists, "list-general.txt"), Path.Combine(lists, "list-general-user.txt"),
                 Path.Combine(lists, "list-google.txt")
             };
-            string missing = requiredFiles.FirstOrDefault(delegate(string file) { return !File.Exists(file); });
-            if (missing != null)
+            string binDir = Path.Combine(Program.BaseDir, "bin");
+            List<string> needed = new List<string>(requiredFiles);
+            needed.Add(Path.Combine(binDir, "WinDivert.dll"));
+            needed.Add(Path.Combine(binDir, "WinDivert64.sys"));
+            needed.Add(Path.Combine(binDir, "cygwin1.dll"));
+            string blobsLua = Path.Combine(lua, "blobs.lua");
+            if (File.Exists(blobsLua))
             {
-                error = "Не найден обязательный файл: " + missing;
+                // blobs.lua падает, если нет хотя бы одного из перечисленных в нём файлов
+                foreach (Match m in Regex.Matches(File.ReadAllText(blobsLua), "\"([^\"]+\\.bin)\""))
+                    needed.Add(Path.Combine(binDir, m.Groups[1].Value));
+            }
+            List<string> missing = needed.Where(delegate(string file) { return !File.Exists(file); }).ToList();
+            if (missing.Count > 0)
+            {
+                error = "Не найдены файлы: " + String.Join(", ", missing.Select(delegate(string file) { return Path.GetFileName(file); }).ToArray()) +
+                    ". Распакуйте архив заново и проверьте карантин антивируса.";
                 Logger.Error("Zapret", error);
                 return false;
             }
             try
             {
-                string args = BuildDefaultArguments(lists, lua, profile);
-                string profilePath = Path.Combine(ProfDir, Path.GetFileName(profile) + ".txt");
-                if (File.Exists(profilePath))
+                string raw = GetProfileArguments(profile);
+                if (raw.Length == 0)
                 {
-                    string raw = File.ReadAllText(profilePath, Encoding.UTF8).Trim();
-                    if (raw.Length > 0) args = ExpandProfilePaths(raw, lists, lua);
+                    error = "Нет файла профиля или он пуст: profiles\\" + profile + ".txt";
+                    Logger.Error("Zapret", error);
+                    return false;
                 }
+                string args = ExpandProfilePaths(raw, lists, lua);
                 StopZapret(false);
                 ProcessStartInfo start = new ProcessStartInfo();
                 start.FileName = bin;
@@ -1163,6 +891,32 @@ namespace SmartZapretHost
             }
         }
 
+        // Выгружаем драйвер, только если он загружен из нашей папки bin и других обходов не запущено
+        private static void UnloadWinDivertIfOwned()
+        {
+            try
+            {
+                foreach (string name in new string[] { "winws", "winws2", "goodbyedpi" })
+                {
+                    Process[] others = Process.GetProcessesByName(name);
+                    foreach (Process other in others) other.Dispose();
+                    if (others.Length > 0) return;
+                }
+                string binDir = Path.Combine(Program.BaseDir, "bin") + "\\";
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\WinDivert"))
+                {
+                    if (key == null) return;
+                    string image = Convert.ToString(key.GetValue("ImagePath")) ?? "";
+                    if (image.IndexOf(binDir, StringComparison.OrdinalIgnoreCase) < 0) return;
+                }
+                if (RunCmd("sc.exe", "stop WinDivert", 5000))
+                    Logger.Info("Zapret", "Отправлена команда выгрузки WinDivert");
+                else
+                    Logger.Warn("Zapret", "Не удалось выгрузить WinDivert", "Возможно, он занят другой программой");
+            }
+            catch (Exception ex) { Logger.Warn("Zapret", "Ошибка выгрузки WinDivert", ex.Message); }
+        }
+
         public static void StopZapret(bool clearHosts = true)
         {
             try
@@ -1186,7 +940,11 @@ namespace SmartZapretHost
             _zapretStartedAt = null;
             try { if (File.Exists(PidPath)) File.Delete(PidPath); }
             catch (Exception ex) { Logger.Warn("Zapret", "Не удалось удалить PID-файл", ex.Message); }
-            if (clearHosts) SuspendHosts();
+            if (clearHosts)
+            {
+                SuspendHosts();
+                UnloadWinDivertIfOwned();
+            }
             Logger.Info("Zapret", "Остановка Smart-Zapret-Host завершена");
         }
 
