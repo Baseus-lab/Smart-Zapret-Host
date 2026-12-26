@@ -6,15 +6,15 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.9.2'
+        default: 'v2.9.3'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.9.1'
+        default: 'v2.9.2'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.2 — Clear winws2.exe Conflict Diagnostics'
+        default: 'Smart-Zapret-Host v2.9.3 — Safe Clipboard & Global UI Error Handler'
 
 permissions:
   contents: write
@@ -159,8 +159,8 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Понятная диагностика конфликта ``winws2.exe``:** добавлен метод ``DescribeRunningWinws2()`` в ``src/Engine.cs`` — если ``winws2.exe`` сразу завершается при запуске и при этом уже работает другой экземпляр ``winws2.exe``, программа вместо общего «код 1» показывает **полный путь к нему и PID** и предлагает завершить его в диспетчере задач.
-          - **Скрипт диагностики:** добавлен ``diag-winws2.cmd`` в корень репозитория для просмотра прямого вывода ``winws2.exe`` в консоли.
+          - **Безопасное копирование в буфер обмена:** добавлен метод ``CopyText()`` в ``src/MainWindow.Pages.cs`` через ``Clipboard.SetDataObject(text, true)`` с проверкой пустой строки и ``try/catch`` — если буфер обмена занят другой программой в Windows, копирование отчёта диагностики или журнала больше не приводит к вылету приложения.
+          - **Глобальный обработчик ошибок интерфейса:** добавлен обработчик ``DispatcherUnhandledException`` в ``src/Program.cs``, который записывает необработанную ошибку в журнал и показывает понятное окно вместо молчаливого закрытия программы.
 
           ### Установка
           - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.

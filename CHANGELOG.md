@@ -2,6 +2,12 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.3
+
+### Fixed
+- **Safe clipboard copying:** added `CopyText()` helper in `src/MainWindow.Pages.cs` using `Clipboard.SetDataObject(text, true)` with an empty-string guard and `try/catch`, preventing crashes when another Windows app holds the clipboard while copying diagnostics or logs.
+- **Global UI exception handler:** added `DispatcherUnhandledException` handling in `src/Program.cs` to log unhandled UI errors and display a warning dialog instead of silently closing the application.
+
 ## 2.9.2
 
 ### Fixed & Improved
