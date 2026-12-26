@@ -1,4 +1,4 @@
-# Smart-Zapret-Host (v2.9.1)
+# Smart-Zapret-Host (v2.9.2)
 
 Настольный центр управления сетевыми маршрутами, DNS и обходом DPI для **Windows 10 / 11 (x64)** на базе движка `winws2` с графическим интерфейсом WPF, менеджером **Smart Hosts** (TLS/SNI), контролем **DNS**, локальным **Telegram WebSocket Proxy** и диагностикой узлов.
 

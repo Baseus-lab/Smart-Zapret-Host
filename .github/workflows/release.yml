@@ -6,15 +6,15 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.9.1'
+        default: 'v2.9.2'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.9.0'
+        default: 'v2.9.1'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.1 — Modular Refactor, Built-in Profiles & Safer Updater'
+        default: 'Smart-Zapret-Host v2.9.2 — Clear winws2.exe Conflict Diagnostics'
 
 permissions:
   contents: write
@@ -159,10 +159,8 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Модульная архитектура:** ``Engine`` и ``MainWindow`` разделены на ``partial class``-файлы (``Engine.Update.cs``, ``MainWindow.Pages.cs``, ``MainWindow.Network.cs``, ``MainWindow.Tray.cs``); обновлены ``Smart-Zapret-Host.csproj``, ``build.bat`` и CI.
-          - **5 новых встроенных профилей в ``profiles/``:** ``ALT17 (BadSeq + Split2).txt``, ``ALT18 (Disorder + Fake).txt``, ``Flowseal General.txt``, ``TURBO (Fast Start).txt`` и ``Twitch & Media.txt``.
-          - **Безопасное автообновление и откат:** добавлена выгрузка ``WinDivert`` (``UnloadWinDivertIfOwned()``) перед заменой бинарников и автоматический откат файлов с записью ``update_error.log`` при сбое копирования.
-          - **Проверка целостности и автотесты:** добавлен файл контрольных сумм ``bin.sha256`` с проверкой в релизном workflow, фильтр архива ``*Installer*``, автотесты ``tests/Run-Tests.ps1``, проверка согласованности версий и тест раскрытия путей профилей в CI.
+          - **Понятная диагностика конфликта ``winws2.exe``:** добавлен метод ``DescribeRunningWinws2()`` в ``src/Engine.cs`` — если ``winws2.exe`` сразу завершается при запуске и при этом уже работает другой экземпляр ``winws2.exe``, программа вместо общего «код 1» показывает **полный путь к нему и PID** и предлагает завершить его в диспетчере задач.
+          - **Скрипт диагностики:** добавлен ``diag-winws2.cmd`` в корень репозитория для просмотра прямого вывода ``winws2.exe`` в консоли.
 
           ### Установка
           - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.

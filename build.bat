@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Build Smart-Zapret-Host v2.9.1
+title Build Smart-Zapret-Host v2.9.2
 
 rem Resolve all paths relative to this file.
 set "ROOT=%~dp0"
@@ -66,7 +66,7 @@ if not exist "%ROOT%lists\list-general-user.txt" type nul > "%ROOT%lists\list-ge
 if exist "%TEMP_OUT%" del /f /q "%TEMP_OUT%" >nul 2>&1
 
 echo.
-echo Building Smart-Zapret-Host v2.9.1...
+echo Building Smart-Zapret-Host v2.9.2...
 echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"

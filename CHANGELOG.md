@@ -2,6 +2,12 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.2
+
+### Fixed & Improved
+- **Clearer `winws2.exe` conflict detection:** added `DescribeRunningWinws2()` in `src/Engine.cs`; when `winws2.exe` exits immediately on startup and another `winws2.exe` process is already running, the error now displays its full executable path and PID and instructs the user to close it in Task Manager instead of showing a generic exit code 1 message.
+- **Diagnostics helper:** added `diag-winws2.cmd` to the repository root to help inspect raw `winws2.exe` console output.
+
 ## 2.9.1
 
 ### Changed & Added

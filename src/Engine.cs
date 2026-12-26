@@ -88,7 +88,7 @@ namespace SmartZapretHost
             return null;
         }
 
-        public const string AppVersion = "v2.9.1";
+        public const string AppVersion = "v2.9.2";
         public const string TgProxyReleaseTag = "v1.12.0";
 
         private static string AppUserAgent
@@ -229,6 +229,24 @@ namespace SmartZapretHost
                 return String.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
+        }
+
+        private static string DescribeRunningWinws2()
+        {
+            List<string> found = new List<string>();
+            try
+            {
+                foreach (Process other in Process.GetProcessesByName("winws2"))
+                {
+                    string path = "путь недоступен";
+                    try { path = other.MainModule.FileName; }
+                    catch { }
+                    found.Add(path + " (PID " + other.Id + ")");
+                    other.Dispose();
+                }
+            }
+            catch (Exception ex) { Logger.Warn("Zapret", "Не удалось проверить запущенные winws2", ex.Message); }
+            return String.Join(", ", found.ToArray());
         }
 
         private static Process FindOwnedZapretProcess()
@@ -869,7 +887,11 @@ namespace SmartZapretHost
                     int exitCode = process.ExitCode;
                     process.Dispose();
                     _trackedZapretPid = -1;
-                    error = "winws2.exe завершился сразу (код " + exitCode + "). Проверьте профиль и файлы bin/lua/lists.";
+                    // Свой процесс уже остановлен, так что всё найденное здесь запущено кем-то другим
+                    string running = DescribeRunningWinws2();
+                    error = running.Length > 0
+                        ? "Уже работает другой winws2.exe: " + running + ". Завершите его в диспетчере задач и повторите запуск."
+                        : "winws2.exe завершился сразу (код " + exitCode + "). Проверьте профиль и файлы bin/lua/lists.";
                     Logger.Error("Zapret", "Не удалось запустить профиль: " + profile, error);
                     return false;
                 }
