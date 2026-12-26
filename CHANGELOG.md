@@ -2,6 +2,14 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.1
+
+### Changed & Added
+- **Codebase modularization:** split `Engine` and `MainWindow` into focused partial classes (`Engine.Update.cs`, `MainWindow.Pages.cs`, `MainWindow.Network.cs`, `MainWindow.Tray.cs`) and updated `Smart-Zapret-Host.csproj`, `build.bat`, and CI accordingly.
+- **Built-in profiles:** added 5 profile files under `profiles/` (`ALT17 (BadSeq + Split2).txt`, `ALT18 (Disorder + Fake).txt`, `Flowseal General.txt`, `TURBO (Fast Start).txt`, `Twitch & Media.txt`).
+- **Safer updater & rollback:** added `UnloadWinDivertIfOwned()` before replacing binaries and automated updater rollback with `update_error.log` when a file copy fails.
+- **Integrity & CI checks:** added `bin.sha256` verification in `release.yml` (filtering out `*Installer*` archives), automated tests in `tests/Run-Tests.ps1`, version consistency check across `Engine.cs`/`build.bat`/`installer/Smart-Zapret-Host.iss`/`README.md`, and profile path expansion tests in `ci.yml`.
+
 ## 2.8.4
 
 ### Fixed & Improved

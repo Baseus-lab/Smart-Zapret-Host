@@ -6,7 +6,7 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.9.0'
+        default: 'v2.9.1'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
@@ -14,7 +14,7 @@ on:
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.0 — Obsidian Desktop Client, Snowfall & Windows Installer'
+        default: 'Smart-Zapret-Host v2.9.1 — Modular Refactor, Built-in Profiles & Safer Updater'
 
 permissions:
   contents: write
@@ -159,11 +159,10 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Новый десктопный интерфейс (Monochrome Black & White):** широкий ресайзабельный клиент (``1160 × 720``) в строгой чёрно-белой OLED-палитре, боковая навигация с векторными SVG-иконками и скользящим индикатором, двухколоночный «Обзор» с параметрами системы и быстрыми действиями, нативные скругления/тень Windows 11 (``dwmapi.dll`` + ``WindowChrome``), плавные ``ToggleSwitch``, кастомный ``Popup``-селектор и тонкие тёмные скроллбары.
-          - **Плавные анимации и снегопад:** лёгкая фоновая анимация белых снежинок (включается/выключается в настройках, автоматически ставится на паузу при сворачивании в трей) и плавные анимации наведения/переключения страниц.
-          - **Визуальные карточки вместо терминала:** диагностика сервисов в виде сетки из 6 карточек с живым HTTP-статусом и пингом, стилизованный журнал событий с цветными тегами и поиском, а также замер UDP-пинга всех DNS-серверов в 1 клик + ввод своего IPv4 DNS.
-          - **Исправления багов и новые функции:** добавлена остановка Telegram Proxy, динамическое меню системного трея с переключением профилей, редактирование и удаление пользовательских профилей, встроенный редактор пользовательских списков доменов, перенос бэкапов ``hosts`` в ``data\backups\hosts\`` с автоочисткой (лимит 20 копий) и встроенный ``app.manifest`` (``requireAdministrator`` + ``PerMonitorV2`` DPI).
-          - **Установщик Windows:** добавлен полноценный десктопный инсталлер (Inno Setup) с ярлыками в меню Пуск / на Рабочем столе и деинсталлятором.
+          - **Модульная архитектура:** ``Engine`` и ``MainWindow`` разделены на ``partial class``-файлы (``Engine.Update.cs``, ``MainWindow.Pages.cs``, ``MainWindow.Network.cs``, ``MainWindow.Tray.cs``); обновлены ``Smart-Zapret-Host.csproj``, ``build.bat`` и CI.
+          - **5 новых встроенных профилей в ``profiles/``:** ``ALT17 (BadSeq + Split2).txt``, ``ALT18 (Disorder + Fake).txt``, ``Flowseal General.txt``, ``TURBO (Fast Start).txt`` и ``Twitch & Media.txt``.
+          - **Безопасное автообновление и откат:** добавлена выгрузка ``WinDivert`` (``UnloadWinDivertIfOwned()``) перед заменой бинарников и автоматический откат файлов с записью ``update_error.log`` при сбое копирования.
+          - **Проверка целостности и автотесты:** добавлен файл контрольных сумм ``bin.sha256`` с проверкой в релизном workflow, фильтр архива ``*Installer*``, автотесты ``tests/Run-Tests.ps1``, проверка согласованности версий и тест раскрытия путей профилей в CI.
 
           ### Установка
           - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.
