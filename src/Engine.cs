@@ -88,7 +88,7 @@ namespace SmartZapretHost
             return null;
         }
 
-        public const string AppVersion = "v2.9.4";
+        public const string AppVersion = "v2.9.5";
         public const string TgProxyReleaseTag = "v1.12.0";
 
         private static string AppUserAgent

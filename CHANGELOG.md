@@ -2,6 +2,13 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.5
+
+### Changed & Added
+- **Monochrome `PowerOrbButton` & White Ripple (`src/UiKit.cs`):** added a circular centerpiece power button (`86 px` core on a `152 × 152` scene) with radial glow, concentric rings, rotating progress arc during transitions, and a 3-ring staggered White Ripple animation, plus reusable `StatusPill`, translucent monochrome borders, opaque DWM border colors (`DwmBorderSubtleColor` / `DwmBorderActiveColor`), `UiFactory.SetButtonLabel()` (preserving button icons), tactile press animations, hover borders, and clickable `Toast` notifications with icons.
+- **Unified Zapret state machine (`src/MainWindow.cs`):** centralized `StartZapretFlowCoreAsync()` / `StopZapretFlowCoreAsync()` / `ApplyZapretVisualState()` synced with `Engine.IsZapretRunning()` and `Engine.GetZapretUptime()`, with 1-second live uptime updates, transition guards preventing 3-second polling from overriding active animations, and inline startup error reporting.
+- **Full UI/UX polish (`src/MainWindow.Pages.cs`, `src/MainWindow.Network.cs`):** redesigned Overview hero card ("Локальный движок winws2 · не VPN"), added `StatusPill` across Zapret, Smart Hosts, Telegram Proxy, and Diagnostics, active DNS preset highlighting (`АКТИВЕН`), search placeholder and entry counter in Activity Log, refreshed Settings/About layouts, and descriptive tooltips across pages.
+
 ## 2.9.4
 
 ### Added & Fixed

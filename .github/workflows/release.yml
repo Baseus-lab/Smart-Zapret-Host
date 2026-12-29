@@ -6,15 +6,15 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.9.4'
+        default: 'v2.9.5'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.9.3'
+        default: 'v2.9.4'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.4 — Diagnostics Helper & Reliable Clipboard'
+        default: 'Smart-Zapret-Host v2.9.5 — Monochrome PowerOrbButton & UI/UX Redesign'
 
 permissions:
   contents: write
@@ -160,9 +160,10 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Кнопки помощи в разделе «Диагностика»:** добавлены **«Что не так?»** (проверяет конфликты запущенных процессов обхода, наличие файлов в ``bin/``, DNS и доступность сайтов, с корректным освобождением ``Process``) и **«Подобрать профиль»** (перебирает профили с оценкой YouTube/Discord и включает лучший рабочий).
-          - **Надёжное копирование в буфер обмена:** ``CopyText()`` теперь делает до 10 повторных попыток через ``System.Windows.Forms.Clipboard.SetDataObject``, пишет в журнал процесс-держатель буфера и при постоянной блокировке открывает текст в Блокноте (``SmartZapretHost-copy.txt``).
-          - **Инструкция и исправление сборки:** добавлен ``GUIDE.md``, исправлена неоднозначность ``CS0104`` (``System.IO.Path``) и переведён блок кнопок диагностики на ``WrapPanel``.
+          - **Новая круглая кнопка ``PowerOrbButton`` и анимация White Ripple (``src/UiKit.cs``):** центральная кнопка питания (``86 px`` на сцене ``152 × 152``) с радиальным гало, тремя концентрическими кольцами, вращающейся дугой прогресса во время запуска/остановки и трёхслойной волной **White Ripple**.
+          - **Обновлённый монохромный ``UiKit``:** добавлен ``StatusPill``, полупрозрачные белые границы и отдельные непрозрачные DWM-цвета для рамки Windows 11, метод ``UiFactory.SetButtonLabel()`` (сохраняет иконки на кнопках), анимации нажатия, hover-подсветка и кликабельные уведомления ``Toast`` с иконками.
+          - **Единая машина состояний Zapret (``src/MainWindow.cs``):** общие потоки запуска/остановки с блокировкой повторных нажатий, защита от перезатирания анимаций 3-секундным опросом, живой 1-секундный счётчик аптайма и встроенный блок реальной ошибки запуска.
+          - **Редизайн главной карточки и всех страниц (``src/MainWindow.Pages.cs``, ``src/MainWindow.Network.cs``):** обновлённый «Обзор» («Локальный движок winws2 · не VPN»), ``StatusPill`` на ключевых разделах, подсветка активного DNS (``АКТИВЕН``), placeholder и счётчик записей в журнале событий, обновлённые «Настройки» и «О приложении» и подробные ``ToolTip``.
 
           ### Установка
           - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.
