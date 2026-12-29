@@ -549,7 +549,7 @@ namespace SmartZapretHost
                     problems.Add("Работает ещё один обход (zapret или GoodbyeDPI). Закройте его в диспетчере задач.");
 
                 foreach (string file in new string[] { "winws2.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll" })
-                    if (!File.Exists(Path.Combine(Program.BaseDir, "bin", file)))
+                    if (!File.Exists(System.IO.Path.Combine(Program.BaseDir, "bin", file)))
                         problems.Add("Нет файла bin\\" + file + ". Возможно, его убрал антивирус: добавьте папку в исключения и распакуйте программу заново.");
 
                 bool dns = await Task.Run(delegate
@@ -766,7 +766,7 @@ namespace SmartZapretHost
             }
             try
             {
-                string file = Path.Combine(Path.GetTempPath(), "SmartZapretHost-copy.txt");
+                string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SmartZapretHost-copy.txt");
                 File.WriteAllText(file, text, System.Text.Encoding.UTF8);
                 Process.Start("notepad.exe", "\"" + file + "\"");
                 Toast("Буфер обмена занят. Текст открыт в Блокноте.", true);
