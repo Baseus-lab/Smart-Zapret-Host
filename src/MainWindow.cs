@@ -55,6 +55,8 @@ namespace SmartZapretHost
             public string Primary;
             public string Secondary;
             public TextBlock PingText;
+            public Border RowBorder;
+            public Border ActiveBadge;
         }
 
         private sealed class StatusSnapshot
@@ -68,6 +70,7 @@ namespace SmartZapretHost
 
         // Shell & Navigation
         private TextBlock _lblPageTitle, _lblPageSub, _lblToast;
+        private System.Windows.Shapes.Path _toastIcon;
         private Border _toastBanner;
         private TranslateTransform _toastSlide;
         private Border _navIndicator;
@@ -76,21 +79,29 @@ namespace SmartZapretHost
         private Ellipse _sideStatusDot;
         private TextBlock _sideStatusText;
 
-        // Overview (Wide Monochrome 2-Column Spec Layout)
-        private Button _btnHeroToggle;
-        private TextBlock _lblHeroStatus, _lblHeroSub;
+        // Overview (Premium Monochrome Control Center)
+        private Border _heroCard;
+        private SolidColorBrush _heroBorderBrush;
+        private StatusPill _heroStatusPill;
+        private PowerOrbButton _powerOrb;
+        private TextBlock _lblHeroStatus, _lblHeroSub, _heroUptimeText, _heroErrorText;
+        private Border _heroUptimeBadge, _heroErrorBanner;
         private DarkCombo _cmbHomeProf;
         private TextBlock _specZapret, _specProfile, _specUptime, _specHosts, _specDns, _specTg, _specAdapter;
+        private Ellipse _specZapretDot, _specHostsDot, _specTgDot;
         private TextBlock _actHostsBadge, _actDnsBadge, _actTgBadge, _actAutoBadge, _actBackupBadge;
 
         // Zapret & Lists page
         private DarkCombo _cmbProf, _cmbUserList;
         private TextBox _txtAltName, _txtAltArgs, _txtUserListContent;
-        private Button _btnDelProf;
+        private Button _btnDelProf, _btnZapretStart, _btnZapretStop;
+        private StatusPill _zapretStatusPill;
 
         // Hosts / DNS / TG / Diagnostics / Log / Settings
         private TextBox _txtUserHosts, _txtDns1, _txtDns2, _txtWorker, _txtRepo, _txtLogSearch;
         private Button _btnTgStop, _btnSideUpdate, _btnInstallUpdate;
+        private StatusPill _hostsStatusPill, _dnsCurrentPill, _tgStatusPill, _diagSummaryPill;
+        private TextBlock _tgFileStatusText, _logCountText, _logSearchPlaceholder;
         private ReleaseUpdateInfo _pendingUpdate;
         private DarkCombo _cmbAdap;
         private ToggleSwitch _swAuto, _swMin, _swSnow;
@@ -104,11 +115,15 @@ namespace SmartZapretHost
         private string _activePage = "Overview";
         private string _activeLogFilter = "ALL";
         private string _lastDiagReport = "";
+        private string _lastZapretError = "";
+        private DateTime? _activeUptimeStartUtc;
+        private bool _isStartingZapret, _isStoppingZapret;
+        private PowerOrbState? _lastVisualOrbState;
 
         // Tray & Timers
         private System.Windows.Forms.NotifyIcon _tray;
         private System.Windows.Forms.ContextMenuStrip _trayMenu;
-        private DispatcherTimer _tmrToast, _tmrStat;
+        private DispatcherTimer _tmrToast, _tmrStat, _tmrUptime;
         private bool _busy, _allowClose, _statusRefreshBusy, _suppressAdapterSave, _suppressProfileSync;
         private Task _statusRefreshTask, _showEventTask, _startupUpdateTask;
         private int _logRefreshQueued;
@@ -141,7 +156,12 @@ namespace SmartZapretHost
                         bool started = await Task.Run(delegate { return Engine.StartZapret(profile, out error); });
                         if (!_allowClose)
                         {
-                            if (!started) Toast(error, true);
+                            if (!started)
+                            {
+                                _lastZapretError = String.IsNullOrEmpty(error) ? "Не удалось автоматически запустить winws2." : error;
+                                Toast(_lastZapretError, true);
+                            }
+                            else _lastZapretError = "";
                             RefreshStat();
                         }
                     }
@@ -177,7 +197,7 @@ namespace SmartZapretHost
             Win11Glass.AttachChrome(this);
             SourceInitialized += delegate
             {
-                Win11Glass.ApplyDwm(this, UiTheme.BorderSubtleColor);
+                Win11Glass.ApplyDwm(this, UiTheme.DwmBorderSubtleColor);
             };
 
             Resources.Add(typeof(ScrollBar), UiFactory.CreateDarkScrollBarStyle());
@@ -203,6 +223,7 @@ namespace SmartZapretHost
                 if (_snow != null) _snow.Pause();
                 if (_tmrToast != null) _tmrToast.Stop();
                 if (_tmrStat != null) _tmrStat.Stop();
+                if (_tmrUptime != null) _tmrUptime.Stop();
                 if (_showEv != null)
                 {
                     try { _showEv.Set(); } catch { }
@@ -221,12 +242,16 @@ namespace SmartZapretHost
             InitTray();
             Logger.OnNewEntry += OnLoggerNewEntry;
 
-            _tmrToast = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _tmrToast = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.2) };
             _tmrToast.Tick += delegate { HideToast(); _tmrToast.Stop(); };
 
             _tmrStat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             _tmrStat.Tick += delegate { RefreshStat(); };
             _tmrStat.Start();
+
+            _tmrUptime = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _tmrUptime.Tick += delegate { UpdateLiveUptimeLabels(); };
+            _tmrUptime.Start();
 
             SwitchPage("Overview", false);
             RefreshStat();
@@ -351,7 +376,8 @@ namespace SmartZapretHost
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(12, 10, 12, 10),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                ToolTip = "Текущее состояние winws2. Нажмите, чтобы перейти на страницу «Обзор»."
             };
             StackPanel sfSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _sideStatusDot = new Ellipse { Width = 7, Height = 7, Fill = UiTheme.TextMuted, Margin = new Thickness(0, 0, 9, 0) };
@@ -359,6 +385,8 @@ namespace SmartZapretHost
             sfSp.Children.Add(_sideStatusDot);
             sfSp.Children.Add(_sideStatusText);
             sideFooter.Child = sfSp;
+            sideFooter.MouseEnter += delegate { sideFooter.BorderBrush = UiTheme.BorderBright; };
+            sideFooter.MouseLeave += delegate { sideFooter.BorderBrush = UiTheme.BorderSubtle; };
             sideFooter.MouseLeftButtonUp += delegate { SwitchPage("Overview", true); };
             sideBottom.Children.Add(sideFooter);
             Grid.SetRow(sideBottom, 2);
@@ -444,30 +472,40 @@ namespace SmartZapretHost
 
             // === FLOATING MONOCHROME TOAST ===
             _toastSlide = new TranslateTransform(0, 18);
+            StackPanel toastContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _toastIcon = Icons.Make(Icons.Info, 15, UiTheme.PureWhite, 1.9);
+            _toastIcon.Margin = new Thickness(0, 1, 10, 0);
+            _toastIcon.VerticalAlignment = VerticalAlignment.Top;
             _lblToast = new TextBlock
             {
                 Foreground = UiTheme.PureWhite,
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
                 TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 440
+                MaxWidth = 420,
+                VerticalAlignment = VerticalAlignment.Center
             };
+            toastContent.Children.Add(_toastIcon);
+            toastContent.Children.Add(_lblToast);
             _toastBanner = new Border
             {
-                Background = UiTheme.Brush(248, 15, 15, 19),
+                Background = UiTheme.Brush(248, 14, 14, 18),
                 BorderBrush = UiTheme.BorderActive,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 10, 16, 10),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(14, 11, 16, 11),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 26, 22),
                 Visibility = Visibility.Collapsed,
                 Opacity = 0,
+                Cursor = Cursors.Hand,
+                ToolTip = "Нажмите, чтобы закрыть уведомление",
                 RenderTransform = _toastSlide,
-                Child = _lblToast
+                Child = toastContent
             };
-            _toastBanner.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 6, Opacity = 0.75 };
+            _toastBanner.MouseLeftButtonUp += delegate { _tmrToast.Stop(); HideToast(); };
+            _toastBanner.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 26, ShadowDepth = 7, Opacity = 0.78 };
             windowLayers.Children.Add(_toastBanner);
 
             Content = windowLayers;
@@ -694,23 +732,218 @@ namespace SmartZapretHost
 
         private async Task ToggleZapretFlowAsync()
         {
+            if (_isStartingZapret || _isStoppingZapret) return;
             await Guard(async delegate
             {
                 string profile = SettingsManager.Current.SelectedProfile;
-                if (String.IsNullOrWhiteSpace(profile)) { Toast("Сначала выберите профиль", true); return; }
-                bool stopped = false;
-                string error = null;
-                bool ok = await Task.Run(delegate
-                {
-                    if (Engine.IsZapretRunning()) { Engine.StopZapret(); stopped = true; return true; }
-                    return Engine.StartZapret(profile, out error);
-                });
-                if (stopped) Toast("Zapret и Smart Hosts остановлены");
-                else if (ok) Toast("Запущен: " + profile);
-                else Toast(String.IsNullOrEmpty(error) ? "Не удалось запустить Zapret" : error, true);
-                await Task.Delay(120);
-                RefreshStat();
+                bool running = await Task.Run(delegate { return Engine.IsZapretRunning(); });
+                if (running) await StopZapretFlowCoreAsync(profile);
+                else await StartZapretFlowCoreAsync(profile);
             });
+        }
+
+        private async Task StartZapretFlowAsync(string profile)
+        {
+            if (_isStartingZapret || _isStoppingZapret) return;
+            await Guard(async delegate
+            {
+                await StartZapretFlowCoreAsync(profile);
+            });
+        }
+
+        private async Task StopZapretFlowAsync()
+        {
+            if (_isStartingZapret || _isStoppingZapret) return;
+            await Guard(async delegate
+            {
+                await StopZapretFlowCoreAsync(SettingsManager.Current.SelectedProfile);
+            });
+        }
+
+        private async Task StartZapretFlowCoreAsync(string profile)
+        {
+            if (String.IsNullOrWhiteSpace(profile))
+            {
+                _lastZapretError = "Сначала выберите профиль обхода.";
+                ApplyZapretVisualState(PowerOrbState.Error, profile, _lastZapretError);
+                Toast(_lastZapretError, true);
+                return;
+            }
+
+            _isStartingZapret = true;
+            _isStoppingZapret = false;
+            _lastZapretError = "";
+            ApplyZapretVisualState(PowerOrbState.Starting, profile, null);
+
+            string error = null;
+            bool ok = false;
+            try
+            {
+                ok = await Task.Run(delegate { return Engine.StartZapret(profile, out error); });
+            }
+            catch (Exception ex)
+            {
+                ok = false;
+                error = ex.Message;
+            }
+            finally
+            {
+                _isStartingZapret = false;
+            }
+
+            if (_allowClose) return;
+
+            if (ok)
+            {
+                Toast("Защита активна · " + profile);
+            }
+            else
+            {
+                _lastZapretError = String.IsNullOrEmpty(error)
+                    ? "Не удалось запустить winws2. Проверьте профиль и журнал событий."
+                    : error;
+                ApplyZapretVisualState(PowerOrbState.Error, profile, _lastZapretError);
+                Toast(_lastZapretError, true);
+            }
+
+            await Task.Delay(120);
+            RefreshStat();
+        }
+
+        private async Task StopZapretFlowCoreAsync(string profile)
+        {
+            _isStoppingZapret = true;
+            _isStartingZapret = false;
+            _lastZapretError = "";
+            ApplyZapretVisualState(PowerOrbState.Stopping, profile, null);
+
+            try
+            {
+                await Task.Run(delegate { Engine.StopZapret(); });
+            }
+            finally
+            {
+                _isStoppingZapret = false;
+            }
+
+            if (_allowClose) return;
+
+            _activeUptimeStartUtc = null;
+            Toast("Защита и Smart Hosts остановлены");
+            await Task.Delay(120);
+            RefreshStat();
+        }
+
+        private void ApplyZapretVisualState(PowerOrbState state, string profile, string errorText)
+        {
+            bool stateChanged = (!_lastVisualOrbState.HasValue || _lastVisualOrbState.Value != state);
+            _lastVisualOrbState = state;
+            bool busyTransition = (state == PowerOrbState.Starting || state == PowerOrbState.Stopping);
+            string safeProf = String.IsNullOrWhiteSpace(profile) ? "—" : profile;
+
+            if (_powerOrb != null) _powerOrb.SetState(state, true);
+            if (_cmbHomeProf != null) _cmbHomeProf.IsEnabled = !busyTransition;
+            if (_cmbProf != null) _cmbProf.IsEnabled = !busyTransition;
+            if (_btnZapretStart != null) _btnZapretStart.IsEnabled = !busyTransition;
+            if (_btnZapretStop != null) _btnZapretStop.IsEnabled = !busyTransition && state == PowerOrbState.Active;
+
+            if (state == PowerOrbState.Starting)
+            {
+                if (_lblHeroStatus != null) _lblHeroStatus.Text = "Запуск защиты...";
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Инициализация winws2 и применение профиля «" + safeProf + "»";
+                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ЗАПУСК", false, true, false);
+                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderActiveColor, 200);
+                if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
+                if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
+                if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Запуск...", false, true, false);
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusText != null) { _sideStatusText.Text = "Запуск..."; _sideStatusText.Foreground = UiTheme.PureWhite; }
+                if (_specZapret != null) { _specZapret.Text = "Запуск..."; _specZapret.Foreground = UiTheme.PureWhite; }
+                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
+            }
+            else if (state == PowerOrbState.Stopping)
+            {
+                if (_lblHeroStatus != null) _lblHeroStatus.Text = "Остановка защиты...";
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Завершение работы winws2 и выгрузка управляемых маршрутов";
+                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОСТАНОВКА", false, true, false);
+                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderBrightColor, 260);
+                if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
+                if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
+                if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Остановка...", false, true, false);
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.TextSecondary;
+                if (_sideStatusText != null) { _sideStatusText.Text = "Остановка..."; _sideStatusText.Foreground = UiTheme.TextSecondary; }
+                if (_specZapret != null) { _specZapret.Text = "Остановка..."; _specZapret.Foreground = UiTheme.TextSecondary; }
+                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.TextSecondary; _specZapretDot.Visibility = Visibility.Visible; }
+            }
+            else if (state == PowerOrbState.Active)
+            {
+                if (_lblHeroStatus != null) _lblHeroStatus.Text = "Защита активна";
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Движок winws2 работает локально · " + safeProf;
+                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("АКТИВНО", true, false, false);
+                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderActiveColor, 260);
+                if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Visible;
+                if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
+                if (_zapretStatusPill != null) _zapretStatusPill.SetState("Активен · " + safeProf, true, false, false);
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusText != null) { _sideStatusText.Text = "Защита активна"; _sideStatusText.Foreground = UiTheme.PureWhite; }
+                if (_specZapret != null) { _specZapret.Text = "Активен"; _specZapret.Foreground = UiTheme.PureWhite; }
+                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
+                if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderActiveColor);
+            }
+            else if (state == PowerOrbState.Error)
+            {
+                if (_lblHeroStatus != null) _lblHeroStatus.Text = "Ошибка запуска";
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Защита остановлена. Проверьте причину ниже и повторите запуск.";
+                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОШИБКА", false, false, true);
+                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.PureWhiteColor, 220);
+                if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
+                if (_heroErrorBanner != null && _heroErrorText != null)
+                {
+                    _heroErrorText.Text = String.IsNullOrEmpty(errorText) ? "Не удалось запустить winws2." : errorText;
+                    _heroErrorBanner.Visibility = Visibility.Visible;
+                }
+                if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Ошибка запуска", false, false, true);
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusText != null) { _sideStatusText.Text = "Ошибка"; _sideStatusText.Foreground = UiTheme.PureWhite; }
+                if (_specZapret != null) { _specZapret.Text = "Ошибка запуска"; _specZapret.Foreground = UiTheme.PureWhite; }
+                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
+                if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderSubtleColor);
+            }
+            else // Off
+            {
+                if (_lblHeroStatus != null) _lblHeroStatus.Text = "Защита отключена";
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Выберите профиль справа и нажмите кнопку питания для запуска winws2";
+                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОТКЛЮЧЕНО", false, false, false);
+                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderBrightColor, 260);
+                if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
+                if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
+                if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Остановлен", false, false, false);
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.TextMuted;
+                if (_sideStatusText != null) { _sideStatusText.Text = "Остановлен"; _sideStatusText.Foreground = UiTheme.TextSecondary; }
+                if (_specZapret != null) { _specZapret.Text = "Остановлен"; _specZapret.Foreground = UiTheme.TextSecondary; }
+                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.TextMuted; _specZapretDot.Visibility = Visibility.Visible; }
+                if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderSubtleColor);
+            }
+            UpdateLiveUptimeLabels();
+        }
+
+        private void UpdateLiveUptimeLabels()
+        {
+            if (!IsVisible || _allowClose) return;
+            if (_activeUptimeStartUtc.HasValue && !_isStoppingZapret)
+            {
+                TimeSpan elapsed = DateTime.UtcNow - _activeUptimeStartUtc.Value;
+                if (elapsed.TotalSeconds < 0) elapsed = TimeSpan.Zero;
+                string formatted = elapsed.TotalHours >= 24.0
+                    ? String.Format("{0}д {1:00}:{2:00}:{3:00}", (int)elapsed.TotalDays, elapsed.Hours, elapsed.Minutes, elapsed.Seconds)
+                    : String.Format("{0:00}:{1:00}:{2:00}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds);
+                if (_specUptime != null) _specUptime.Text = formatted;
+                if (_heroUptimeText != null) _heroUptimeText.Text = "Время работы: " + formatted;
+            }
+            else
+            {
+                if (_specUptime != null) _specUptime.Text = "—";
+            }
         }
 
         private async Task ToggleTgProxyFlowAsync()
@@ -762,6 +995,11 @@ namespace SmartZapretHost
             if (String.IsNullOrWhiteSpace(message)) return;
             _lblToast.Text = message;
             _toastBanner.BorderBrush = isError ? UiTheme.PureWhite : UiTheme.BorderActive;
+            if (_toastIcon != null)
+            {
+                _toastIcon.Data = Geometry.Parse(isError ? Icons.Alert : Icons.Info);
+                _toastIcon.Stroke = UiTheme.PureWhite;
+            }
             _toastBanner.Visibility = Visibility.Visible;
 
             DoubleAnimation fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(200));
@@ -777,11 +1015,14 @@ namespace SmartZapretHost
         private void HideToast()
         {
             DoubleAnimation fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(200));
+            DoubleAnimation slide = new DoubleAnimation(14, TimeSpan.FromMilliseconds(200));
+            slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             fade.Completed += delegate
             {
                 if (_toastBanner.Opacity < 0.05) _toastBanner.Visibility = Visibility.Collapsed;
             };
             _toastBanner.BeginAnimation(UIElement.OpacityProperty, fade);
+            _toastSlide.BeginAnimation(TranslateTransform.YProperty, slide);
         }
 
         private void RefreshAdapterList(bool logStale)
@@ -840,46 +1081,78 @@ namespace SmartZapretHost
                     ? "Все активные"
                     : SettingsManager.Current.SelectedAdapter;
 
-                if (st.ZapretRunning)
+                // Do not clobber active Starting/Stopping transition UI while Engine operation runs.
+                if (!_isStartingZapret && !_isStoppingZapret)
                 {
-                    _lblHeroStatus.Text = "Защита активна";
-                    _lblHeroSub.Text = "Движок winws2 работает в фоне · " + prof;
-                    _btnHeroToggle.Background = UiTheme.BgSurfaceHover;
-                    _btnHeroToggle.BorderBrush = UiTheme.BorderActive;
-                    _btnHeroToggle.Foreground = UiTheme.PureWhite;
-                    _btnHeroToggle.Content = "Остановить";
-                    _sideStatusDot.Fill = UiTheme.PureWhite;
-                    _sideStatusText.Text = "Защита активна";
-                    _sideStatusText.Foreground = UiTheme.PureWhite;
-                    Win11Glass.UpdateBorderColor(this, UiTheme.BorderActiveColor);
-                }
-                else
-                {
-                    _lblHeroStatus.Text = "Защита отключена";
-                    _lblHeroSub.Text = "Выберите профиль и нажмите «Запустить» для активации winws2";
-                    _btnHeroToggle.Background = UiTheme.PureWhite;
-                    _btnHeroToggle.BorderBrush = UiTheme.PureWhite;
-                    _btnHeroToggle.Foreground = UiTheme.PureBlack;
-                    _btnHeroToggle.Content = "Запустить";
-                    _sideStatusDot.Fill = UiTheme.TextMuted;
-                    _sideStatusText.Text = "Остановлен";
-                    _sideStatusText.Foreground = UiTheme.TextSecondary;
-                    Win11Glass.UpdateBorderColor(this, UiTheme.BorderSubtleColor);
+                    if (st.ZapretRunning)
+                    {
+                        _lastZapretError = "";
+                        _activeUptimeStartUtc = st.Uptime.HasValue ? (DateTime?)(DateTime.UtcNow - st.Uptime.Value) : _activeUptimeStartUtc;
+                        ApplyZapretVisualState(PowerOrbState.Active, prof, null);
+                    }
+                    else
+                    {
+                        _activeUptimeStartUtc = null;
+                        if (!String.IsNullOrEmpty(_lastZapretError))
+                            ApplyZapretVisualState(PowerOrbState.Error, prof, _lastZapretError);
+                        else
+                            ApplyZapretVisualState(PowerOrbState.Off, prof, null);
+                    }
                 }
 
-                _specZapret.Text = st.ZapretRunning ? "Активен" : "Остановлен";
-                _specZapret.Foreground = st.ZapretRunning ? UiTheme.PureWhite : UiTheme.TextSecondary;
-                _specProfile.Text = prof;
-                _specUptime.Text = st.Uptime.HasValue ? String.Format("{0:hh\\:mm\\:ss}", st.Uptime.Value) : "—";
-                _specHosts.Text = st.HostsActive ? "Применены" : "Отключены";
-                _specHosts.Foreground = st.HostsActive ? UiTheme.PureWhite : UiTheme.TextSecondary;
-                _specDns.Text = st.DnsSummary;
-                _specTg.Text = st.TgRunning ? "Работает (1080)" : "Выключен";
-                _specTg.Foreground = st.TgRunning ? UiTheme.PureWhite : UiTheme.TextSecondary;
-                _specAdapter.Text = adapter;
+                if (_specProfile != null) _specProfile.Text = String.IsNullOrWhiteSpace(prof) ? "—" : prof;
+                if (_specHosts != null)
+                {
+                    _specHosts.Text = st.HostsActive ? "Применены" : "Отключены";
+                    _specHosts.Foreground = st.HostsActive ? UiTheme.PureWhite : UiTheme.TextSecondary;
+                }
+                if (_specHostsDot != null)
+                {
+                    _specHostsDot.Fill = st.HostsActive ? UiTheme.PureWhite : UiTheme.TextMuted;
+                    _specHostsDot.Visibility = Visibility.Visible;
+                }
+                if (_specDns != null) _specDns.Text = st.DnsSummary;
+                if (_specTg != null)
+                {
+                    _specTg.Text = st.TgRunning ? "Работает (1080)" : "Выключен";
+                    _specTg.Foreground = st.TgRunning ? UiTheme.PureWhite : UiTheme.TextSecondary;
+                }
+                if (_specTgDot != null)
+                {
+                    _specTgDot.Fill = st.TgRunning ? UiTheme.PureWhite : UiTheme.TextMuted;
+                    _specTgDot.Visibility = Visibility.Visible;
+                }
+                if (_specAdapter != null) _specAdapter.Text = adapter;
 
-                _actTgBadge.Text = st.TgRunning ? "Остановить" : "Запустить";
+                if (_actHostsBadge != null) _actHostsBadge.Text = st.HostsActive ? "Активны" : "TLS/SNI";
+                if (_actTgBadge != null) _actTgBadge.Text = st.TgRunning ? "Остановить" : "Запустить";
                 if (_btnTgStop != null) _btnTgStop.IsEnabled = st.TgRunning;
+
+                // Sync cross-page status pills
+                if (_hostsStatusPill != null) _hostsStatusPill.SetState(st.HostsActive ? "Применены" : "Отключены", st.HostsActive, false, false);
+                if (_dnsCurrentPill != null) _dnsCurrentPill.SetState("Текущий: " + st.DnsSummary, !String.IsNullOrEmpty(st.DnsSummary) && st.DnsSummary.IndexOf("DHCP", StringComparison.OrdinalIgnoreCase) < 0 && st.DnsSummary.IndexOf("Нет ", StringComparison.OrdinalIgnoreCase) < 0 && st.DnsSummary != "Неизвестно", false, false);
+                if (_tgStatusPill != null) _tgStatusPill.SetState(st.TgRunning ? "Работает · 127.0.0.1:1080" : "Выключен", st.TgRunning, false, false);
+                if (_tgFileStatusText != null)
+                {
+                    string exePath = System.IO.Path.Combine(Program.BaseDir, "TgWsProxy_windows.exe");
+                    _tgFileStatusText.Text = File.Exists(exePath)
+                        ? ("Локальный файл TgWsProxy_windows.exe найден · целевой релиз " + Engine.TgProxyReleaseTag)
+                        : ("Файл TgWsProxy_windows.exe ещё не загружен — скачается автоматически при запуске");
+                }
+
+                // Highlight matching active DNS preset row
+                string primaryDns = "";
+                if (!String.IsNullOrEmpty(st.DnsSummary))
+                {
+                    string[] parts = st.DnsSummary.Split(',');
+                    if (parts.Length > 0) primaryDns = parts[0].Trim();
+                }
+                foreach (DnsRowUi dr in _dnsRows)
+                {
+                    bool isMatch = !String.IsNullOrEmpty(primaryDns) && String.Equals(dr.Primary, primaryDns, StringComparison.OrdinalIgnoreCase);
+                    if (dr.ActiveBadge != null) dr.ActiveBadge.Visibility = isMatch ? Visibility.Visible : Visibility.Collapsed;
+                    if (dr.RowBorder != null) dr.RowBorder.Background = isMatch ? UiTheme.Brush(12, 255, 255, 255) : Brushes.Transparent;
+                }
             }
             catch (Exception ex)
             {
@@ -908,16 +1181,27 @@ namespace SmartZapretHost
             if (_logItemsPanel == null) return;
             string query = _txtLogSearch != null ? (_txtLogSearch.Text ?? "").Trim() : "";
             LogEntry[] items;
+            int totalMatched;
+            int totalAll;
             lock (Logger.Entries)
             {
+                totalAll = Logger.Entries.Count;
                 List<LogEntry> filtered = Logger.Entries.Where(delegate(LogEntry x)
                 {
                     if (_activeLogFilter != "ALL" && x.Level != _activeLogFilter) return false;
                     if (query.Length > 0 && x.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) return false;
                     return true;
                 }).ToList();
+                totalMatched = filtered.Count;
                 int skip = Math.Max(0, filtered.Count - 100);
                 items = filtered.Skip(skip).Reverse().ToArray();
+            }
+
+            if (_logCountText != null)
+            {
+                _logCountText.Text = totalMatched == items.Length
+                    ? ("Записей: " + totalMatched + " / " + totalAll)
+                    : ("Показано последних: " + items.Length + " из " + totalMatched);
             }
 
             _logItemsPanel.Children.Clear();
@@ -928,7 +1212,7 @@ namespace SmartZapretHost
                     Text = "Записей по текущему фильтру нет",
                     Foreground = UiTheme.TextMuted,
                     FontSize = 12.5,
-                    Margin = new Thickness(8, 12, 8, 12)
+                    Margin = new Thickness(12, 18, 12, 18)
                 });
                 return;
             }
@@ -936,9 +1220,10 @@ namespace SmartZapretHost
             foreach (LogEntry e in items)
             {
                 bool isErr = e.Level == "ERROR";
+                bool isWarn = e.Level == "WARN";
                 Grid row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(66) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
                 TextBlock ts = new TextBlock
@@ -952,8 +1237,8 @@ namespace SmartZapretHost
                 };
                 Border lvlTag = new Border
                 {
-                    Background = isErr ? UiTheme.PureWhite : UiTheme.BgBase,
-                    BorderBrush = isErr ? UiTheme.PureWhite : UiTheme.BorderBright,
+                    Background = isErr ? UiTheme.PureWhite : (isWarn ? UiTheme.Brush(22, 255, 255, 255) : UiTheme.BgBase),
+                    BorderBrush = isErr ? UiTheme.PureWhite : (isWarn ? UiTheme.BorderActive : UiTheme.BorderBright),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(5),
                     Padding = new Thickness(6, 1, 6, 1),
@@ -964,7 +1249,7 @@ namespace SmartZapretHost
                         Text = e.Level,
                         FontSize = 10,
                         FontWeight = FontWeights.Bold,
-                        Foreground = isErr ? UiTheme.PureBlack : UiTheme.TextSecondary
+                        Foreground = isErr ? UiTheme.PureBlack : (isWarn ? UiTheme.PureWhite : UiTheme.TextSecondary)
                     }
                 };
 
@@ -995,13 +1280,19 @@ namespace SmartZapretHost
                 row.Children.Add(lvlTag);
                 row.Children.Add(msgSp);
 
-                _logItemsPanel.Children.Add(new Border
+                SolidColorBrush rowBg = new SolidColorBrush(Colors.Transparent);
+                Border rowBorder = new Border
                 {
-                    BorderBrush = UiTheme.BorderSubtle,
+                    Background = rowBg,
+                    BorderBrush = UiTheme.Brush(14, 255, 255, 255),
                     BorderThickness = new Thickness(0, 0, 0, 1),
-                    Padding = new Thickness(8, 9, 8, 9),
+                    Padding = new Thickness(10, 9, 10, 9),
+                    CornerRadius = new CornerRadius(4),
                     Child = row
-                });
+                };
+                rowBorder.MouseEnter += delegate { UiFactory.AnimateColor(rowBg, UiTheme.BgSurfaceHoverColor, 110); };
+                rowBorder.MouseLeave += delegate { UiFactory.AnimateColor(rowBg, Colors.Transparent, 120); };
+                _logItemsPanel.Children.Add(rowBorder);
             }
         }
 
