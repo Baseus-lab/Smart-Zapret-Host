@@ -543,8 +543,16 @@ namespace SmartZapretHost
                 bool running = Engine.IsZapretRunning();
                 List<string> problems = new List<string>();
 
-                int engines = Process.GetProcessesByName("winws").Length + Process.GetProcessesByName("winws2").Length
-                    + Process.GetProcessesByName("goodbyedpi").Length;
+                int engines = 0;
+                foreach (string processName in new string[] { "winws", "winws2", "goodbyedpi" })
+                {
+                    Process[] found = Process.GetProcessesByName(processName);
+                    engines += found.Length;
+                    foreach (Process proc in found)
+                    {
+                        if (proc != null) proc.Dispose();
+                    }
+                }
                 if (engines > (running ? 1 : 0))
                     problems.Add("Работает ещё один обход (zapret или GoodbyeDPI). Закройте его в диспетчере задач.");
 
