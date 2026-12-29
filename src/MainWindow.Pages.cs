@@ -449,7 +449,7 @@ namespace SmartZapretHost
         {
             StackPanel page = new StackPanel();
 
-            StackPanel topBtns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
+            WrapPanel topBtns = new WrapPanel { Margin = new Thickness(0, 0, 0, 16) };
             Button bRun = UiFactory.PrimaryButton("Запустить диагностику сервисов", 0, 36, Icons.Activity);
             bRun.Click += async delegate { await RunVisualDiagnosticsAsync(); };
             Button bCopy = UiFactory.SecondaryButton("Копировать отчёт", 0, 36, Icons.Copy);
@@ -461,6 +461,14 @@ namespace SmartZapretHost
             };
             topBtns.Children.Add(bRun);
             topBtns.Children.Add(bCopy);
+            Button bWhy = UiFactory.SecondaryButton("Что не так?", 0, 36, Icons.Activity);
+            bWhy.Margin = new Thickness(10, 0, 0, 0);
+            bWhy.Click += async delegate { await ExplainProblemsAsync(); };
+            Button bPick = UiFactory.SecondaryButton("Подобрать профиль", 0, 36, Icons.Activity);
+            bPick.Margin = new Thickness(10, 0, 0, 0);
+            bPick.Click += async delegate { await PickProfileAsync(); };
+            topBtns.Children.Add(bWhy);
+            topBtns.Children.Add(bPick);
             page.Children.Add(topBtns);
 
             string[][] services = new string[][]
@@ -520,6 +528,109 @@ namespace SmartZapretHost
             });
 
             AddPage(host, "Diagnostics", page);
+        }
+
+        private static Task<ServiceCheckResult[]> CheckSitesAsync()
+        {
+            return Engine.DiagnoseServicesStructuredAsync(new Progress<ServiceCheckResult>(delegate(ServiceCheckResult item) { }));
+        }
+
+        private async Task ExplainProblemsAsync()
+        {
+            await Guard(async delegate
+            {
+                Toast("Проверяю программу и сайты, подождите...");
+                bool running = Engine.IsZapretRunning();
+                List<string> problems = new List<string>();
+
+                int engines = 0;
+                foreach (string processName in new string[] { "winws", "winws2", "goodbyedpi" })
+                {
+                    Process[] found = Process.GetProcessesByName(processName);
+                    engines += found.Length;
+                    foreach (Process proc in found)
+                    {
+                        if (proc != null) proc.Dispose();
+                    }
+                }
+                if (engines > (running ? 1 : 0))
+                    problems.Add("Работает ещё один обход (zapret или GoodbyeDPI). Закройте его в диспетчере задач.");
+
+                foreach (string file in new string[] { "winws2.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll" })
+                    if (!File.Exists(System.IO.Path.Combine(Program.BaseDir, "bin", file)))
+                        problems.Add("Нет файла bin\\" + file + ". Возможно, его убрал антивирус: добавьте папку в исключения и распакуйте программу заново.");
+
+                bool dns = await Task.Run(delegate
+                {
+                    try { return System.Net.Dns.GetHostAddresses("www.youtube.com").Length > 0; }
+                    catch { return false; }
+                });
+                if (!dns) problems.Add("DNS не находит youtube.com. Проверьте интернет или смените DNS в программе.");
+
+                ServiceCheckResult[] results = await CheckSitesAsync();
+                string[] failed = results.Where(item => !item.Ok).Select(item => item.Label).ToArray();
+                if (!running) problems.Add("Обход сейчас выключен. Включите его.");
+                if (failed.Length > 0)
+                    problems.Add("Не отвечают: " + String.Join(", ", failed) + (running ? ". Нажмите «Подобрать профиль»." : "."));
+
+                string report = problems.Count == 0
+                    ? "Проблем не найдено: обход включён, проверенные сайты отвечают."
+                    : String.Join("\n\n", problems.ToArray());
+                Logger.Info("Health", "Проверка «Что не так?»", report);
+                MessageBox.Show(this, report, "Что не так?");
+            });
+        }
+
+        private async Task PickProfileAsync()
+        {
+            await Guard(async delegate
+            {
+                if (MessageBox.Show(this, "Программа по очереди включит все профили и проверит сайты. Это займёт несколько минут, соединения могут прерываться. Начать?",
+                        "Подбор профиля", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+
+                bool wasRunning = Engine.IsZapretRunning();
+                string previous = SettingsManager.Current.SelectedProfile;
+                string best = null;
+                int bestScore = 0;
+                foreach (string profile in Engine.GetProfiles())
+                {
+                    if (_allowClose) return;
+                    string name = profile;
+                    Toast("Проверяю профиль: " + name);
+                    bool started = await Task.Run(delegate { string error; return Engine.StartZapret(name, out error); });
+                    if (!started) continue;
+                    await Task.Delay(2000);
+                    ServiceCheckResult[] results = await CheckSitesAsync();
+                    // YouTube и Discord важнее остальных сайтов
+                    int score = results.Where(item => item.Ok).Sum(item => item.Label == "YouTube" || item.Label == "Discord" ? 10 : 1);
+                    Logger.Info("Health", "Профиль проверен: " + name, "баллы: " + score);
+                    if (score > bestScore) { bestScore = score; best = name; }
+                    if (results.All(item => item.Ok)) break;
+                }
+
+                string verdict;
+                if (bestScore >= 10)
+                {
+                    string chosen = best;
+                    SelectProfileGlobal(chosen);
+                    bool ok = await Task.Run(delegate { string error; return Engine.StartZapret(chosen, out error); });
+                    verdict = !ok ? "Лучший профиль «" + chosen + "» не удалось включить повторно. Нажмите «Что не так?»."
+                        : bestScore >= 20 ? "Этот работает: «" + chosen + "». Включаю."
+                        : "Работает частично: «" + chosen + "» открывает только YouTube или только Discord. Он включён.";
+                }
+                else
+                {
+                    await Task.Run(delegate
+                    {
+                        string error;
+                        if (wasRunning) Engine.StartZapret(previous, out error);
+                        else Engine.StopZapret();
+                    });
+                    verdict = "Ни один профиль не открыл YouTube и Discord. Нажмите «Что не так?».";
+                }
+                RefreshStat();
+                MessageBox.Show(this, verdict, "Подбор профиля");
+            });
         }
 
         private async Task RunVisualDiagnosticsAsync()
@@ -628,19 +739,50 @@ namespace SmartZapretHost
             }
         }
 
-        // Буфер обмена в Windows бывает занят другой программой, тогда WPF бросает исключение
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetOpenClipboardWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+        private static string ClipboardHolder()
+        {
+            try
+            {
+                IntPtr window = GetOpenClipboardWindow();
+                if (window == IntPtr.Zero) return "неизвестно";
+                uint id;
+                GetWindowThreadProcessId(window, out id);
+                using (Process holder = Process.GetProcessById((int)id)) return holder.ProcessName;
+            }
+            catch { return "неизвестно"; }
+        }
+
+        // Буфер обмена бывает занят другой программой: пробуем несколько раз, иначе открываем текст в Блокноте
         private void CopyText(string text, string done)
         {
             if (String.IsNullOrEmpty(text)) { Toast("Нечего копировать", true); return; }
             try
             {
-                Clipboard.SetDataObject(text, true);
+                System.Windows.Forms.Clipboard.SetDataObject(text, true, 10, 100);
                 Toast(done);
+                return;
             }
             catch (Exception ex)
             {
-                Logger.Warn("UI", "Не удалось скопировать", ex.Message);
-                Toast("Не удалось скопировать: буфер обмена занят. Повторите.", true);
+                Logger.Warn("UI", "Не удалось скопировать", ex.Message + " | буфер держит: " + ClipboardHolder());
+            }
+            try
+            {
+                string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SmartZapretHost-copy.txt");
+                File.WriteAllText(file, text, System.Text.Encoding.UTF8);
+                Process.Start("notepad.exe", "\"" + file + "\"");
+                Toast("Буфер обмена занят. Текст открыт в Блокноте.", true);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("UI", "Не удалось открыть текст в Блокноте", ex.Message);
+                Toast("Буфер обмена занят. Повторите позже.", true);
             }
         }
 
