@@ -2,6 +2,13 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.4
+
+### Added & Fixed
+- **Diagnostics assistant buttons (`src/MainWindow.Pages.cs`):** added **«Что не так?»** (`ExplainProblemsAsync()`, checking running bypass conflicts with proper `Process.Dispose()`, missing `bin/` files, DNS resolution, and service availability) and **«Подобрать профиль»** (`PickProfileAsync()`, scoring profiles by YouTube/Discord and switching to the best working one).
+- **Reliable clipboard copying:** updated `CopyText()` to retry via `System.Windows.Forms.Clipboard.SetDataObject(text, true, 10, 100)`, log the holding process via `GetOpenClipboardWindow` / `GetWindowThreadProcessId`, and fall back to opening the text in Notepad (`SmartZapretHost-copy.txt`) if the clipboard remains locked.
+- **Documentation & build fix:** added `GUIDE.md` with quick troubleshooting steps, resolved `CS0104` `Path` ambiguity using `System.IO.Path`, and switched Diagnostics action buttons to a `WrapPanel`.
+
 ## 2.9.3
 
 ### Fixed

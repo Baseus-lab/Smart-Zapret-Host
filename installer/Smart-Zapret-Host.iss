@@ -1,6 +1,6 @@
 ; Smart-Zapret-Host Windows Desktop Installer (Inno Setup 6)
 #ifndef AppVersion
-  #define AppVersion "2.9.3"
+  #define AppVersion "2.9.4"
 #endif
 #ifndef SourceDir
   #define SourceDir ".."

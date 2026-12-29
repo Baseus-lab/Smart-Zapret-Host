@@ -6,15 +6,15 @@ on:
       tag:
         description: 'Release tag to publish (must already exist or be created)'
         required: true
-        default: 'v2.9.3'
+        default: 'v2.9.4'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.9.2'
+        default: 'v2.9.3'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.3 — Safe Clipboard & Global UI Error Handler'
+        default: 'Smart-Zapret-Host v2.9.4 — Diagnostics Helper & Reliable Clipboard'
 
 permissions:
   contents: write
@@ -87,6 +87,7 @@ jobs:
           Copy-Item "lua" "$pkg\lua" -Recurse -Force
           Copy-Item "profiles" "$pkg\profiles" -Recurse -Force
           Copy-Item "README.md" "$pkg\README.md" -Force
+          Copy-Item "GUIDE.md" "$pkg\GUIDE.md" -Force
           Copy-Item "CHANGELOG.md" "$pkg\CHANGELOG.md" -Force
           Copy-Item "THIRD_PARTY_NOTICES.md" "$pkg\THIRD_PARTY_NOTICES.md" -Force
           New-Item -ItemType Directory -Force -Path "$pkg\src" | Out-Null
@@ -159,8 +160,9 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Безопасное копирование в буфер обмена:** добавлен метод ``CopyText()`` в ``src/MainWindow.Pages.cs`` через ``Clipboard.SetDataObject(text, true)`` с проверкой пустой строки и ``try/catch`` — если буфер обмена занят другой программой в Windows, копирование отчёта диагностики или журнала больше не приводит к вылету приложения.
-          - **Глобальный обработчик ошибок интерфейса:** добавлен обработчик ``DispatcherUnhandledException`` в ``src/Program.cs``, который записывает необработанную ошибку в журнал и показывает понятное окно вместо молчаливого закрытия программы.
+          - **Кнопки помощи в разделе «Диагностика»:** добавлены **«Что не так?»** (проверяет конфликты запущенных процессов обхода, наличие файлов в ``bin/``, DNS и доступность сайтов, с корректным освобождением ``Process``) и **«Подобрать профиль»** (перебирает профили с оценкой YouTube/Discord и включает лучший рабочий).
+          - **Надёжное копирование в буфер обмена:** ``CopyText()`` теперь делает до 10 повторных попыток через ``System.Windows.Forms.Clipboard.SetDataObject``, пишет в журнал процесс-держатель буфера и при постоянной блокировке открывает текст в Блокноте (``SmartZapretHost-copy.txt``).
+          - **Инструкция и исправление сборки:** добавлен ``GUIDE.md``, исправлена неоднозначность ``CS0104`` (``System.IO.Path``) и переведён блок кнопок диагностики на ``WrapPanel``.
 
           ### Установка
           - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.
