@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 env:
-  PACKAGE: Smart-Zapret-Host-v2.9.6-linux-r2
-  EXPECTED: 265771311f8cbb1b8ec29fc7310d64033cf2c23cad8798756af5182dbff338d4
+  PACKAGE: Smart-Zapret-Host-v2.9.7-linux
+  EXPECTED: 5e8bf4a04e9ae6e7ebd27fd212ffd51ca9f135d23472f364e3aeaff6a9f484ae
 
 jobs:
   verify:

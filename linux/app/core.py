@@ -14,7 +14,7 @@ import time
 import urllib.request
 from datetime import datetime
 
-VERSION = "2.9.6"
+VERSION = "2.9.7"
 NAMES = ("zapret2", "zapret")
 ACTIONS = ("start", "stop", "restart")
 POLKIT_RULE_PATH = Path("/etc/polkit-1/rules.d/50-smart-zapret-host.rules")
