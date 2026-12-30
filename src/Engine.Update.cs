@@ -59,7 +59,10 @@ namespace SmartZapretHost
                                     continue;
                                 string name = Convert.ToString(nameObj) ?? "";
                                 if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-                                    name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    name.IndexOf("android", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    name.IndexOf("linux", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    name.IndexOf("source", StringComparison.OrdinalIgnoreCase) >= 0)
                                     continue;
                                 info.AssetName = name;
                                 info.DownloadUrl = Convert.ToString(urlObj) ?? "";
@@ -213,7 +216,7 @@ namespace SmartZapretHost
             sb.AppendLine(":waitloop");
             sb.AppendLine("tasklist /FI \"PID eq " + currentPid + "\" 2>nul | find \"" + currentPid + "\" >nul");
             sb.AppendLine("if not errorlevel 1 (");
-            sb.AppendLine("  timeout /t 1 /nobreak >nul");
+            sb.AppendLine("  ping -n 2 127.0.0.1 >nul");
             sb.AppendLine("  goto waitloop");
             sb.AppendLine(")");
             string backupDir = Path.Combine(workDir, "backup");
@@ -237,7 +240,7 @@ namespace SmartZapretHost
                 sb.AppendLine("if errorlevel 1 goto rollback");
             }
             sb.AppendLine("start \"\" \"%DST%\\Smart-Zapret-Host.exe\"");
-            sb.AppendLine("timeout /t 2 /nobreak >nul");
+            sb.AppendLine("ping -n 3 127.0.0.1 >nul");
             sb.AppendLine("rmdir /S /Q \"" + workDir + "\" >nul 2>&1");
             sb.AppendLine("exit /b 0");
 

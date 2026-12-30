@@ -1003,7 +1003,12 @@ namespace SmartZapretHost
                     if (await Task.WhenAny(sent, Task.Delay(timeoutMs)) != sent) return -1;
                     await sent;
                     Task<UdpReceiveResult> receive = udp.ReceiveAsync();
-                    if (await Task.WhenAny(receive, Task.Delay(timeoutMs)) != receive) return -1;
+                    if (await Task.WhenAny(receive, Task.Delay(timeoutMs)) != receive)
+                    {
+                        Task ignoredReceive = receive.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
+                            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                        return -1;
+                    }
                     UdpReceiveResult result = await receive;
                     byte[] response = result.Buffer;
                     if (response == null || response.Length < 12) return -1;
@@ -1071,6 +1076,8 @@ namespace SmartZapretHost
                     Task<UdpReceiveResult> receiveTask = udp.ReceiveAsync();
                     if (await Task.WhenAny(receiveTask, Task.Delay(timeoutMs)) != receiveTask)
                     {
+                        Task ignoredReceive = receiveTask.ContinueWith(delegate(Task task) { var ignored = task.Exception; },
+                            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
                         udp.Close();
                         return new string[0];
                     }

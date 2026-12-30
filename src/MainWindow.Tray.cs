@@ -104,24 +104,14 @@ namespace SmartZapretHost
             {
                 _trayMenu.Items.Add("Остановить Zapret", null, async delegate
                 {
-                    await Task.Run(delegate { Engine.StopZapret(); });
-                    Dispatcher.BeginInvoke((Action)delegate { if (!_allowClose) { Toast("Zapret остановлен"); RefreshStat(); } });
+                    await StopZapretFlowAsync();
                 });
             }
             else
             {
                 _trayMenu.Items.Add("Запустить (" + currentProf + ")", null, async delegate
                 {
-                    string err = null;
-                    bool ok = await Task.Run(delegate { return Engine.StartZapret(currentProf, out err); });
-                    Dispatcher.BeginInvoke((Action)delegate
-                    {
-                        if (!_allowClose)
-                        {
-                            Toast(ok ? ("Запущен: " + currentProf) : (String.IsNullOrEmpty(err) ? "Ошибка запуска" : err), !ok);
-                            RefreshStat();
-                        }
-                    });
+                    await StartZapretFlowAsync(currentProf);
                 });
             }
 
@@ -132,16 +122,20 @@ namespace SmartZapretHost
                 string label = String.Equals(p, currentProf, StringComparison.OrdinalIgnoreCase) ? ("✓ " + p) : ("   " + p);
                 profSub.DropDownItems.Add(label, null, async delegate
                 {
-                    Dispatcher.BeginInvoke((Action)delegate { SelectProfileGlobal(cap); });
-                    if (Engine.IsZapretRunning())
+                    await Guard(async delegate
                     {
-                        string err = null;
-                        bool ok = await Task.Run(delegate { return Engine.StartZapret(cap, out err); });
-                        Dispatcher.BeginInvoke((Action)delegate
+                        SelectProfileGlobal(cap);
+                        if (Engine.IsZapretRunning())
                         {
-                            if (!_allowClose) { Toast(ok ? ("Переключено на " + cap) : err, !ok); RefreshStat(); }
-                        });
-                    }
+                            string err = null;
+                            bool ok = await Task.Run(delegate { return Engine.StartZapret(cap, out err); });
+                            if (!_allowClose)
+                            {
+                                Toast(ok ? ("Переключено на " + cap) : (String.IsNullOrEmpty(err) ? "Ошибка переключения" : err), !ok);
+                                RefreshStat();
+                            }
+                        }
+                    });
                 });
             }
             _trayMenu.Items.Add(profSub);
@@ -163,7 +157,15 @@ namespace SmartZapretHost
             _trayMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             _trayMenu.Items.Add("Выход", null, async delegate
             {
-                try { await Task.Run(delegate { Engine.StopZapret(); }); } catch { }
+                try
+                {
+                    await Task.Run(delegate
+                    {
+                        Engine.StopZapret();
+                        Engine.StopTgProxy();
+                    });
+                }
+                catch { }
                 Dispatcher.BeginInvoke((Action)delegate
                 {
                     _allowClose = true;

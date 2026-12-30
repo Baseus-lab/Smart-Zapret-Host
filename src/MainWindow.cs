@@ -168,17 +168,22 @@ namespace SmartZapretHost
             }
 
             bool evCreated;
-            _showEv = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SmartZapretHost_ShowEvent", out evCreated);
+            EventWaitHandle showEv = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SmartZapretHost_ShowEvent", out evCreated);
+            _showEv = showEv;
             _showEventTask = Task.Run(delegate
             {
-                while (!_allowClose && _showEv != null && _showEv.WaitOne())
+                try
                 {
-                    if (_allowClose) break;
-                    Dispatcher.BeginInvoke((Action)delegate
+                    while (!_allowClose && showEv.WaitOne())
                     {
-                        if (!_allowClose) RestoreFromTray();
-                    });
+                        if (_allowClose) break;
+                        Dispatcher.BeginInvoke((Action)delegate
+                        {
+                            if (!_allowClose) RestoreFromTray();
+                        });
+                    }
                 }
+                catch (ObjectDisposedException) { }
             });
 
             UiTheme.Load(SettingsManager.Current.InterfaceTheme, SettingsManager.Current.AccentTheme);
