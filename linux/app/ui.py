@@ -6,6 +6,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 import core
+import session
 
 WHITE = "#f2f4fa"
 DIM = "#adb6c6"
@@ -24,13 +25,18 @@ def blend(a, b, amount):
     return "#%02x%02x%02x" % tuple(values)
 
 
+def ui_scale(value, width, height):
+    return max(.7, min(width / 960, height / 570, int(value[:-1]) / 100))
+
+
 class Panel:
     def __init__(self, root, settings, override=None):
         self.root, self.settings, self.override = root, settings, override
         root.title("Smart Zapret Host  •  Linux")
-        root.minsize(800, 480)
-        root.geometry("%dx%d" % (min(1060, root.winfo_screenwidth()-40),
-                                 min(640, root.winfo_screenheight()-90)))
+        root.minsize(672, 399)
+        self.size_window()
+        self.access = session.Session()
+        root.protocol("WM_DELETE_WINDOW", self.close)
         self.canvas = tk.Canvas(root, highlightthickness=0, bg=self.colors()[0], takefocus=True)
         self.canvas.pack(fill="both", expand=True)
         self.family = tkfont.nametofont("TkDefaultFont").actual("family")
@@ -56,6 +62,31 @@ class Panel:
         self.refresh()
         self.poll()
         self.auto_refresh()
+        self.tick()
+
+    def size_window(self):
+        scale = int(self.settings["scale"][:-1])/100
+        width = min(round(960*scale), max(672, self.root.winfo_screenwidth()-40))
+        height = min(round(580*scale), max(399, self.root.winfo_screenheight()-80))
+        self.root.geometry("%dx%d" % (width, height))
+
+    def close(self):
+        self.access.close()
+        self.root.destroy()
+
+    def lock(self):
+        self.access.close()
+        self.notice = "Временный доступ закрыт"
+        self.focus = -1
+        self.draw()
+
+    def tick(self):
+        if not self.busy and self.access.process:
+            if not self.access.remaining(self.service[0]):
+                self.lock()
+            elif self.page == 0:
+                self.draw()
+        self.root.after(1000, self.tick)
 
     def colors(self):
         return core.THEMES[self.settings["theme"]] + (core.ACCENTS[self.settings["accent"]],)
@@ -67,6 +98,7 @@ class Panel:
         if key == "service":
             if self.busy:
                 return
+            self.access.close()
             self.override = None
         self.settings[key] = value
         self.notice = ""
@@ -76,6 +108,10 @@ class Panel:
             self.notice = "Не удалось сохранить: " + str(exc)
         if key == "service":
             self.refresh()
+            return
+        if key == "scale":
+            self.size_window()
+            self.draw()
             return
         if self.timer:
             self.root.after_cancel(self.timer)
@@ -110,6 +146,11 @@ class Panel:
                 msg = None
                 if action == "dns":
                     msg = core.check_dns()[1]
+                elif action == "unlock":
+                    ok, msg = self.access.unlock(name)
+                elif action and self.access.process:
+                    ok, info = core.change(name, action, gui=True, session=self.access)
+                    msg = name + " · " + info
                 elif action:
                     ok, info = core.change(name, action, gui=True)
                     msg = name + " · " + info
@@ -130,6 +171,11 @@ class Panel:
             self.busy = ""
             if service:
                 self.service, self.net, self.updated = service, net, core.stamp()
+                if self.access.process and (service[1] != "systemd" or
+                                            service[2] == "missing" or
+                                            not self.access.remaining(service[0])):
+                    self.access.close()
+                    msg = "Временный доступ закрыт"
             if msg:
                 self.notice = msg
             if self.page == 2:
@@ -221,7 +267,7 @@ class Panel:
 
     def draw(self, event=None):
         c = self.canvas
-        self.s = max(.8, min(c.winfo_width()/960, c.winfo_height()/570, 1.65))
+        self.s = ui_scale(self.settings["scale"], c.winfo_width(), c.winfo_height())
         w, h = max(960, c.winfo_width()/self.s), max(570, c.winfo_height()/self.s)
         self.bg, self.card, self.raised, self.accent = self.palette
         self.targets = []
@@ -232,7 +278,7 @@ class Panel:
         self.rect(18, 22, 36, 36, self.raised)
         self.line([(28,33),(36,30),(44,33),(43,43),(36,49),(29,43),(28,33)], self.accent, 2)
         self.label(66, 31, "Smart Zapret", 16, WHITE, True)
-        self.label(66, 51, "v" + core.VERSION + "  ·  Linux", 12, DIM)
+        self.label(66, 51, "v" + core.VERSION + "  ·  Linux r2", 12, DIM)
         for i, title in enumerate(PAGES):
             y = 93 + 50*i
             color = self.accent if i == self.page else DIM
@@ -253,6 +299,11 @@ class Panel:
         self.circle(27, h-33, 4, dot)
         self.label(41, h-33, core.STATE[state], 12, DIM, limit=157)
         self.label(239, 42, PAGES[self.page], 25, WHITE, True)
+        if self.page == 0 and manager == "systemd" and state not in ("missing", "unknown") and session.available():
+            left = self.access.remaining(name)
+            title = "Закрыть доступ  %02d:%02d" % divmod(left, 60) if left else "Доступ на 15 мин"
+            self.button(w-397, 24, 215, title, self.lock if left else lambda: self.refresh("unlock"),
+                        not self.busy, bool(left))
         if self.page != 3:
             self.button(w-168, 24, 140, self.busy or "Обновить", lambda: self.refresh(log=self.page == 2), not self.busy)
         self.label(239, h-24, self.notice or "Обновлено в " + self.updated, 13,
@@ -312,6 +363,10 @@ class Panel:
             self.rect(239, y+22, w-267, 1, self.raised, 0)
 
     def preferences(self, w):
+        self.label(w-449, 43, "Масштаб", 14, DIM)
+        for i, value in enumerate(core.SCALES):
+            self.button(w-345+81*i, 24, 74, value, lambda v=value: self.choose("scale", v),
+                        selected=value == self.settings["scale"])
         self.label(239, 102, "Тема окна", 16, WHITE, True)
         width = (w-300)/4
         for i, (key, (base, card, raised)) in enumerate(core.THEMES.items()):

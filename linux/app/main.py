@@ -10,7 +10,7 @@ import core
 
 def main():
     parser = argparse.ArgumentParser(description="Smart Zapret Host для Linux")
-    parser.add_argument("--version", action="version", version="Smart Zapret Host " + core.VERSION)
+    parser.add_argument("--version", action="version", version="Smart Zapret Host " + core.VERSION + " Linux r2")
     parser.add_argument("--service", choices=("auto",) + core.NAMES, help="служба для этого запуска")
     parser.add_argument("command", nargs="?", choices=("gui", "status", "doctor", "dns", "logs") + core.ACTIONS)
     args = parser.parse_args()

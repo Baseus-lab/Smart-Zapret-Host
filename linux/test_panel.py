@@ -6,10 +6,11 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.environ.get("APP_DIR", str(Path(__file__).parent / "app")))
 import core
+import session
 
 
 class Settings(unittest.TestCase):
@@ -26,7 +27,10 @@ class Settings(unittest.TestCase):
             for color in core.ACCENTS:
                 prefs = dict(theme=theme, accent=color, service="zapret")
                 core.save(prefs)
-                self.assertEqual(core.load(), prefs)
+                self.assertEqual(core.load(), dict(prefs, scale="90%"))
+        for scale in core.SCALES:
+            core.save(dict(prefs, scale=scale))
+            self.assertEqual(core.load()["scale"], scale)
         core.save({"theme": [], "accent": "bad", "service": "../other"})
         self.assertEqual(core.load(), core.DEFAULTS)
         core.config_path().write_text("{")
@@ -56,6 +60,19 @@ class Settings(unittest.TestCase):
                 self.assertFalse(errors, errors)
 
             wait()
+            self.assertEqual(ui.ui_scale("90%", 1280, 743), .9)
+            self.assertEqual(ui.ui_scale("80%", 3840, 2160), .8)
+            self.assertEqual(ui.ui_scale("110%", 672, 399), .7)
+            with patch.object(session, "available", return_value=True):
+                for scale in core.SCALES:
+                    panel.choose("scale", scale)
+                    for page in [3, 0]:
+                        panel.navigate(page)
+                        root.update()
+                        for x, y, x2, y2, _ in panel.targets:
+                            self.assertTrue(0 <= x < x2 <= max(960, panel.canvas.winfo_width()/panel.s)+1)
+                            self.assertTrue(0 <= y < y2 <= max(570, panel.canvas.winfo_height()/panel.s)+1)
+                self.assertEqual(panel.settings["scale"], "110%")
             self.assertEqual(panel.service[2], "active")
             panel.targets[-1][-1]()
             wait()
@@ -77,6 +94,49 @@ class Settings(unittest.TestCase):
             for state in core.STATE:
                 panel.service = ("zapret", "systemd", state, "sample")
                 panel.draw()
+
+
+class Access(unittest.TestCase):
+    def test_scoped_session(self):
+        access = session.Session()
+        proc = Mock()
+        proc.poll.return_value = None
+        with patch.object(session, "available", return_value=True), \
+             patch.object(session, "clock", return_value=100) as now, \
+             patch.object(session, "read_byte", side_effect=[b"R", b"S", b"S", b"S"]), \
+             patch.object(session.subprocess, "Popen", return_value=proc) as prompt:
+            self.assertTrue(access.unlock("zapret2")[0])
+            self.assertEqual(access.remaining("zapret2"), 900)
+            self.assertEqual(access.remaining("zapret"), 0)
+            for operation in ("start", "restart", "stop"):
+                self.assertEqual(access.command("zapret2", operation)[0], 0)
+            with self.assertRaises(ValueError):
+                access.command("zapret2", "enable")
+            now.return_value = 1001
+            self.assertNotEqual(access.command("zapret2", "start")[0], 0)
+            prompt.assert_called_once()
+            self.assertEqual(proc.stdin.write.call_count, 3)
+            proc.stdin.close.assert_called_once()
+            self.assertIsNone(access.process)
+
+    def test_cancel(self):
+        access = session.Session()
+        with patch.object(session, "available", return_value=True), \
+             patch.object(session, "read_byte", return_value=b""), \
+             patch.object(session.subprocess, "Popen") as prompt:
+            self.assertFalse(access.unlock("zapret")[0])
+            prompt.assert_called_once()
+            self.assertIsNone(access.process)
+            with self.assertRaises(ValueError):
+                access.unlock("unrelated")
+
+    def test_no_retry_after_failure(self):
+        access = Mock()
+        access.command.return_value = (1, "", "expired")
+        with patch.object(core, "probe", return_value=("systemd", "active", "")), \
+             patch.object(core, "binary", return_value="/usr/bin/systemctl"), patch.object(core, "run") as run:
+            self.assertEqual(core.change("zapret2", "stop", gui=True, session=access), (False, "expired"))
+            run.assert_not_called()
 
 
 class Services(unittest.TestCase):

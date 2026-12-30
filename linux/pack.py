@@ -7,8 +7,8 @@ import sys
 import tarfile
 
 SOURCE = Path(__file__).resolve().parent / "app"
-FILES = ("smart-zapret-host", "main.py", "core.py", "ui.py", "README.md")
-NAME = "Smart-Zapret-Host-v2.9.6-linux"
+FILES = ("smart-zapret-host", "main.py", "core.py", "ui.py", "session.py", "README.md")
+NAME = "Smart-Zapret-Host-v2.9.6-linux-r2"
 
 
 def build(dest):

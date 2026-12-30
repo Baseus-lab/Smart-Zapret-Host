@@ -22,7 +22,8 @@ THEMES = {
 }
 ACCENTS = dict(zip(("Лёд", "Небо", "Лаванда", "Роза", "Персик", "Мёд", "Мята", "Белый"),
                    ("#89deef", "#9dbeff", "#c2adff", "#ffa9c9", "#ffb896", "#f5d284", "#86e2bc", "#ffffff")))
-DEFAULTS = {"theme": "Графит", "accent": "Лёд", "service": "auto"}
+SCALES = ("80%", "90%", "100%", "110%")
+DEFAULTS = {"theme": "Графит", "accent": "Лёд", "service": "auto", "scale": "90%"}
 STATE = {"active": "Работает", "inactive": "Остановлена", "failed": "Ошибка службы",
          "activating": "Запуск…", "deactivating": "Остановка…", "reloading": "Перезапуск…",
          "missing": "Служба не найдена", "unknown": "Статус недоступен"}
@@ -40,7 +41,8 @@ def load():
     try:
         data = json.loads(config_path().read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            for key, allowed in (("theme", THEMES), ("accent", ACCENTS), ("service", ("auto",) + NAMES)):
+            for key, allowed in (("theme", THEMES), ("accent", ACCENTS), ("scale", SCALES),
+                                 ("service", ("auto",) + NAMES)):
                 if isinstance(data.get(key), str) and data[key] in allowed:
                     settings[key] = data[key]
     except (ValueError, OSError):
@@ -178,7 +180,7 @@ def detect(preference="auto"):
     return min(entries, key=lambda x: order.index(x[2]))
 
 
-def change(name, action, gui=False):
+def change(name, action, gui=False, session=None):
     if action not in ACTIONS:
         raise ValueError("Неизвестное действие")
     manager, state, detail = probe(name)
@@ -190,7 +192,12 @@ def change(name, action, gui=False):
         if not sudo or (not gui and not sys.stdin.isatty()):
             return False, "Для управления этой службой нужны права администратора"
         cmd.insert(0, sudo)
-    code, out, err = run(cmd, timeout=75)
+    if session is not None:
+        if manager != "systemd":
+            return False, "Менеджер службы изменился. Откройте доступ снова."
+        code, out, err = session.command(name, action)
+    else:
+        code, out, err = run(cmd, timeout=75)
     if code:
         return False, err or out or "Код ошибки " + str(code)
     _, state, detail = probe(name)
