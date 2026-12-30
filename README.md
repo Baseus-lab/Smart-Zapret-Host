@@ -1,4 +1,4 @@
-# Smart-Zapret-Host (v2.9.5)
+# Smart-Zapret-Host (v2.9.6)
 
 Настольный центр управления сетевыми маршрутами, DNS и обходом DPI для **Windows 10 / 11 (x64)** на базе движка `winws2` с графическим интерфейсом WPF, менеджером **Smart Hosts** (TLS/SNI), контролем **DNS**, локальным **Telegram WebSocket Proxy** и диагностикой узлов.
 
@@ -23,7 +23,7 @@
 
 ## Установка и запуск
 
-1. Скачайте актуальный архив релиза (или соберите `Smart-Zapret-Host.exe` через `build.bat` / MSBuild) из раздела **[Releases](../../releases/latest)**.
+1. Скачайте актуальный архив релиза (или соберите `Smart-Zapret-Host.exe` через `build.bat` / MSBuild) из раздела **[Releases](https://github.com/Baseus-lab/Smart-Zapret-Host/releases/latest)**.
 2. Распакуйте архив в отдельную папку без кириллицы в пути (например, `C:\Tools\Smart-Zapret-Host`).
 3. Убедитесь, что рядом с `Smart-Zapret-Host.exe` находятся папки `bin`, `lua`, `lists` и `profiles`.
 4. Запустите **`Smart-Zapret-Host.exe`** **от имени администратора**.
