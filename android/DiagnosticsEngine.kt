@@ -219,6 +219,9 @@ object DiagnosticsEngine {
         val network = cm.activeNetwork
         val presets = StrategyStore.builtInPresets
         val core = targets.take(4)
+        // A single auxiliary endpoint can reject a data-centre IP or change its response.
+        // Require actual image data and at least two other YouTube endpoints.
+        fun passes(row: List<ServiceResult>) = row[2].ok && row.count { it.ok } >= 3
         var bestPasses = 0
         var bestExtras = -1
         var bestPreset: AltPreset? = null
@@ -286,26 +289,31 @@ object DiagnosticsEngine {
                 val samples = mutableListOf(results.take(core.size))
                 for (round in 2..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
-                    if (samples.count { row -> row.any { !it.ok } } >= 2) break
+                    if (samples.count { !passes(it) } >= 2) break
                     onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "YouTube · попытка $round/3"))
                     delay(300)
                     samples.add(withContext(Dispatchers.IO) {
                         diagnoseAll(port, 3500, 0, checks = core)
                     })
                 }
-                val passed = samples.filter { row -> row.all { it.ok } }
+                val passed = samples.filter { passes(it) }
+                val coverage = passed.sumOf { row -> row.count { it.ok } }
                 val extras = results.drop(core.size).zip(targets.drop(core.size)).sumOf { (r,t) -> if (r.ok) t.weight else 0 }
                 val worst = passed.maxOfOrNull { row -> row.maxOf { it.elapsedMs } } ?: Long.MAX_VALUE
                 val tg = results.first { it.label == "Telegram Web" }.ok
-                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web ${if (tg) "✓" else "—"}")
+                val failures = samples.flatten().filterNot { it.ok }.map { it.label }.distinct()
+                val suffix = if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
+                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web ${if (tg) "✓" else "—"}$suffix")
+                Log.i("SmartDiag", preset.id + " " + samples.first().joinToString { it.label + "=" + it.statusCode + "/" + it.ok })
+                val quality = coverage * 16 + extras
                 // Rank reliability before extra services, then worst successful request time.
                 if (passed.size >= 2 && (passed.size > bestPasses ||
-                        (passed.size == bestPasses && (extras > bestExtras ||
-                            (extras == bestExtras && worst < bestLatency))))) {
+                        (passed.size == bestPasses && (quality > bestExtras ||
+                            (quality == bestExtras && worst < bestLatency))))) {
                     bestPasses = passed.size
-                    bestExtras = extras
-                    bestScore = core.sumOf { it.weight } + extras
-                    bestOkCount = core.size + results.drop(core.size).count { it.ok }
+                    bestExtras = quality
+                    bestScore = passed.first().zip(core).sumOf { (r,t) -> if (r.ok) t.weight else 0 } + extras
+                    bestOkCount = passed.first().count { it.ok } + results.drop(core.size).count { it.ok }
                     bestLatency = worst
                     bestPreset = preset
                 }
@@ -325,7 +333,7 @@ object DiagnosticsEngine {
             isCancelled() -> "Автоподбор остановлен пользователем."
             bestPreset != null && bestPasses == 3 ->
                 "YouTube 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} сервисов доступны)."
-            bestPreset != null && bestScore >= 10 ->
+            bestPreset != null && bestPasses == 2 ->
                 "YouTube 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
             else ->
                 "Нет двух успешных проверок YouTube у одного профиля. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
