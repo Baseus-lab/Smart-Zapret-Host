@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview3"
+package = "io.github.baseuslab.smartzapret.preview4"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -99,6 +99,7 @@ try:
     report = " ".join(n.get("text","") for n in ui())
     print("Autopick result",report[:1650],flush=True)
     assert "Автоподбор прерван" not in report and "ALT8" in report, report
+    assert "TG Web" in report and "t.me" in report, report
     snap("autopick")
     tap("ОК","OK","android:id/button1")
     shell("input","swipe","540","500","540","2000","250")
@@ -133,4 +134,4 @@ except Exception:
     print(shell("dumpsys","connectivity")[:2600])
     raise
 finally:
-    print(adb("logcat","-d","-s","SmartVPN:I","SmartDiag:W","AndroidRuntime:E","libc:F","Vpn:E")[-5500:])
+    print(adb("logcat","-d","-s","SmartVPN:I","SmartDiag:I","AndroidRuntime:E","libc:F","Vpn:E")[-5500:])

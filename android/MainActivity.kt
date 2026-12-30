@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A3", 13, dim))
+        header.add(text("v2.9.7 · A4", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -376,7 +376,7 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("11 адресов · до 3 проверок YouTube на профиль. Telegram Web проверяется отдельно от чатов.", 12, dim)
+        val summaryLbl = text("11 адресов · до 3 проверок YouTube и Telegram на профиль. HTTP 404/405 подтверждает связь. Видео и чаты не проверяются.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
         ctrl.add(Switch(this).apply {
@@ -649,6 +649,7 @@ class MainActivity : Activity() {
         if (diagRunning || autoPickRunning) return
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
+        val checkedProfile = if (port != null) SmartVpn.activePresetName else "не используется"
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
         diagSummaryLabel?.text = "Проверка 11 адресов ($modeNote)…"
         DiagnosticsEngine.targets.forEach { t ->
@@ -675,19 +676,21 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.3")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.4")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
-                appendLine("Профиль: ${StrategyStore.getSelectedPreset(this@MainActivity).name}")
+                appendLine("Профиль: $checkedProfile")
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
-                appendLine("Доступно: $okCount из ${results.size}")
+                appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
+                appendLine("Проверку прошли: $okCount из ${results.size}")
+                appendLine("Ответы 404/405 подтверждают только связь. Видеопоток и чаты не проверялись.")
                 results.forEach { appendLine("${it.label}: ${it.summary}") }
             }
             runOnUiThread {
                 diagRunning = false
                 lastReport = report
                 if (!isDestroyed && tab == 1) {
-                    diagSummaryLabel?.text = "Доступно $okCount из ${results.size} ($modeNote)"
+                    diagSummaryLabel?.text = "Проверку прошли $okCount из ${results.size} ($modeNote)"
                 }
             }
         }.start()
@@ -907,7 +910,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A3", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A4", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

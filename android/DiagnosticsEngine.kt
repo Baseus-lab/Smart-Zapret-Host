@@ -83,7 +83,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.3")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.4")
             conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
             val thumbnail = target.label == "YouTube · обложки"
@@ -106,12 +106,14 @@ object DiagnosticsEngine {
                     (conn.contentLength <= 0 || bytes >= minOf(65536, conn.contentLength)) &&
                     conn.contentType.orEmpty().startsWith("image/")
                 "Telegram Web", "Telegram · ссылки" -> code in 200..399
-                "Googlevideo · HTTPS" -> code in 200..399 || code == 404
-                "YouTube API" -> code in 200..399 || code == 404
+                "Googlevideo · HTTPS" -> code in 200..299
+                "YouTube API" -> code in 200..399 || code == 404 || code == 405
                 else -> code in 200..399 || code in listOf(400, 401, 403, 404, 405)
             }
             val note = when {
                 thumbnail && reachable -> " · ${bytes / 1024} КБ"
+                target.label == "YouTube API" && code == 405 -> " (HTTPS отвечает, GET не поддерживается)"
+                code == 404 -> " (HTTPS отвечает, путь не найден)"
                 !reachable -> " (неожиданный ответ)"
                 code in 400..499 -> " (TLS/HTTP доступен)"
                 code >= 500 -> " (ошибка сервера; TLS доступен)"
@@ -148,6 +150,25 @@ object DiagnosticsEngine {
             left--
             try { Thread.sleep(200) } catch (_: InterruptedException) { break }
             result = probeOnce(target, proxyPort, timeoutMs)
+        }
+        if (!result.ok && retries > 0 && result.statusCode == 0 &&
+            (result.summary.contains("Host unreachable", ignoreCase = true) ||
+             result.summary.contains("UnknownHostException"))) {
+            val addresses = try {
+                InetAddress.getAllByName(URL(target.url).host).toList()
+            } catch (_: java.net.UnknownHostException) {
+                emptyList<InetAddress>()
+            } catch (_: Exception) {
+                return result.copy(summary = result.summary + " · DNS не проверен")
+            }
+            val ipv4 = addresses.count { it is java.net.Inet4Address }
+            val ipv6 = addresses.count { it is java.net.Inet6Address }
+            val detail = when {
+                addresses.isEmpty() -> "Системный DNS не вернул адрес"
+                addresses.all { it.isLoopbackAddress || it.isAnyLocalAddress } -> "DNS вернул только локальный или нулевой адрес"
+                else -> "DNS IPv4=$ipv4, IPv6=$ipv6 · соединение не установлено"
+            }
+            return result.copy(summary = "$detail · ${result.elapsedMs} мс · ${result.summary}")
         }
         return result
     }
@@ -197,7 +218,9 @@ object DiagnosticsEngine {
         val results = diagnoseAll(port, timeoutMs = 4500, retries = 1)
         val failed = results.filter { !it.ok }.map { it.label }
         if (failed.isNotEmpty()) {
-            val hint = if (vpnOn) "Нажмите «Подобрать стратегию» или выберите другой Alt." else "Включите VPN и повторите проверку."
+            val hint = if (results.any { !it.ok && it.summary.contains("DNS") })
+                results.filter { !it.ok && it.summary.contains("DNS") }.joinToString("\n") { it.label + " · " + it.summary }
+            else if (vpnOn) "Нажмите «Подобрать стратегию» или выберите другой Alt." else "Включите VPN и повторите проверку."
             problems.add("Не отвечают: ${failed.joinToString(", ")}. $hint")
         }
 
@@ -219,9 +242,9 @@ object DiagnosticsEngine {
         val network = cm.activeNetwork
         val presets = StrategyStore.builtInPresets
         val core = targets.take(4)
-        // A single auxiliary endpoint can reject a data-centre IP or change its response.
-        // Require actual image data and at least two other YouTube endpoints.
-        fun passes(row: List<ServiceResult>) = row[2].ok && row.count { it.ok } >= 3
+        // Never substitute an API status for the media host or a complete thumbnail.
+        fun passes(row: List<ServiceResult>) = row[2].ok && row[3].ok && (row[0].ok || row[1].ok)
+        val telegram = targets.filter { it.label.startsWith("Telegram") }
         var bestPasses = 0
         var bestExtras = -1
         var bestPreset: AltPreset? = null
@@ -287,25 +310,29 @@ object DiagnosticsEngine {
                     diagnoseAll(proxyPort = port, timeoutMs = 3500, retries = 0)
                 }
                 val samples = mutableListOf(results.take(core.size))
+                val tgSamples = mutableListOf(results.filter { it.label.startsWith("Telegram") })
                 for (round in 2..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
                     if (samples.count { !passes(it) } >= 2) break
                     onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "YouTube · попытка $round/3"))
                     delay(300)
-                    samples.add(withContext(Dispatchers.IO) {
-                        diagnoseAll(port, 3500, 0, checks = core)
-                    })
+                    val next = withContext(Dispatchers.IO) {
+                        diagnoseAll(port, 3500, 0, checks = core + telegram)
+                    }
+                    samples.add(next.take(core.size))
+                    tgSamples.add(next.drop(core.size))
                 }
                 val passed = samples.filter { passes(it) }
                 val coverage = passed.sumOf { row -> row.count { it.ok } }
                 val extras = results.drop(core.size).zip(targets.drop(core.size)).sumOf { (r,t) -> if (r.ok) t.weight else 0 }
                 val worst = passed.maxOfOrNull { row -> row.maxOf { it.elapsedMs } } ?: Long.MAX_VALUE
-                val tg = results.first { it.label == "Telegram Web" }.ok
+                val tg = tgSamples.count { row -> row.first().ok }
+                val links = tgSamples.count { row -> row.last().ok }
                 val failures = samples.flatten().filterNot { it.ok }.map { it.label }.distinct()
                 val suffix = if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
-                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web ${if (tg) "✓" else "—"}$suffix")
+                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web $tg/${tgSamples.size} · t.me $links/${tgSamples.size}$suffix")
                 Log.i("SmartDiag", preset.id + " " + samples.first().joinToString { it.label + "=" + it.statusCode + "/" + it.ok })
-                val quality = coverage * 16 + extras
+                val quality = coverage * 256 + tg * 48 + links * 12 + extras
                 // Rank reliability before extra services, then worst successful request time.
                 if (passed.size >= 2 && (passed.size > bestPasses ||
                         (passed.size == bestPasses && (quality > bestExtras ||
@@ -332,7 +359,7 @@ object DiagnosticsEngine {
             changed -> "Сеть изменилась или недоступна. Повторите подбор. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен пользователем."
             bestPreset != null && bestPasses == 3 ->
-                "YouTube 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} сервисов доступны)."
+                "YouTube 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} адресов прошли проверку)."
             bestPreset != null && bestPasses == 2 ->
                 "YouTube 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
             else ->
