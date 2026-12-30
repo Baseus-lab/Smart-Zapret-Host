@@ -204,7 +204,7 @@ object DiagnosticsEngine {
 
             val port = runCatching {
                 ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-            }.getOrElse { continue }
+            }.getOrNull() ?: continue
 
             val cmd = StrategyStore.buildCommandLine(
                 context = context,
