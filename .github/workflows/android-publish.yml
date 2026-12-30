@@ -1,0 +1,82 @@
+name: Check signed Android release
+on:
+  push:
+    branches: [android/v2.9.6]
+    paths: ['android-check/**', '.github/workflows/android-publish.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  APK: Smart-Zapret-Host-v2.9.6-android.apk
+  SOURCE: Smart-Zapret-Host-v2.9.6-android-source.tar.gz
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52807266130
+          name: android-build
+          github-token: ${{ github.token }}
+      - name: Apply offline signature and verify identity
+        run: |
+          python3 android-check/assemble.py
+          sha256sum "$SOURCE" > android-source.sha256
+          echo 'a5596268602f17a6b77e69f469f119b66cec9992f862ce2f8ddbd1db59e6aa45  Smart-Zapret-Host-v2.9.6-android.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+      - name: Enable hardware acceleration on hosted runner
+        run: |
+          sudo chown "$(id -un)" /dev/kvm
+      - name: Android 15 application checks
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: python3 android-check/emulator.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: screens
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-verified
+          path: |
+            Smart-Zapret-Host-v2.9.6-android.apk
+            Smart-Zapret-Host-v2.9.6-android-source.tar.gz
+            android-source.sha256
+          retention-days: 7
+
+  attach:
+    needs: emulator
+    runs-on: ubuntu-24.04
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.ref == 'refs/heads/android/v2.9.6' && github.event.head_commit.message == 'Test and publish the signed Android edition of v2.9.6'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-verified
+      - name: Attach matching source and APK without replacing any assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "a5596268602f17a6b77e69f469f119b66cec9992f862ce2f8ddbd1db59e6aa45  $APK" | sha256sum -c -
+          sha256sum -c android-source.sha256
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/v2.9.6" --jq .object.sha)" = "8a09c9b7cad1b61e4cd992c6457e97354a0fff63"
+          test "$(gh api "$repo/releases/tags/v2.9.6" --jq .id)" = 503973282
+          for file in "$SOURCE" "$APK"; do
+            gh release upload v2.9.6 "$file" -R "$GITHUB_REPOSITORY"
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            gh api "$repo/releases/503973282" | jq -e --arg file "$file" --arg digest "$digest" '.assets[] | select(.name==$file and .digest==$digest and .state=="uploaded")'
+          done
