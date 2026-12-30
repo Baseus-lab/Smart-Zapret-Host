@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -14,26 +15,156 @@ namespace SmartZapretHost
 {
     static class UiTheme
     {
-        // Pure Monochrome Black & White Luxury Palette (OLED)
-        public static readonly Color BgBaseColor = Color.FromRgb(5, 5, 6);
-        public static readonly Color BgSidebarColor = Color.FromRgb(8, 8, 10);
-        public static readonly Color BgSurfaceColor = Color.FromRgb(12, 12, 15);
-        public static readonly Color BgSurfaceElevatedColor = Color.FromRgb(17, 17, 21);
-        public static readonly Color BgSurfaceHoverColor = Color.FromRgb(22, 22, 28);
-        public static readonly Color BgInputColor = Color.FromRgb(9, 9, 11);
-        public static readonly Color BorderSubtleColor = Color.FromArgb(30, 255, 255, 255);
-        public static readonly Color BorderBrightColor = Color.FromArgb(58, 255, 255, 255);
-        public static readonly Color BorderActiveColor = Color.FromArgb(145, 255, 255, 255);
-        // Opaque equivalents for Win32 DWM border color (COLORREF ignores alpha).
-        public static readonly Color DwmBorderSubtleColor = Color.FromRgb(30, 30, 36);
-        public static readonly Color DwmBorderActiveColor = Color.FromRgb(118, 118, 130);
+        internal sealed class Palette
+        {
+            public readonly string Id, Name;
+            public readonly Color Base, Surface, Elevated;
 
-        public static readonly Color PureWhiteColor = Color.FromRgb(255, 255, 255);
-        public static readonly Color PureBlackColor = Color.FromRgb(6, 6, 8);
-        public static readonly Color TextPrimaryColor = Color.FromRgb(245, 245, 248);
-        public static readonly Color TextSecondaryColor = Color.FromRgb(150, 150, 162);
-        public static readonly Color TextMutedColor = Color.FromRgb(94, 94, 106);
-        public static readonly Color SoftHighlightBgColor = Color.FromRgb(23, 23, 29);
+            public Palette(string id, string name, int background, int surface, int elevated)
+            {
+                Id = id;
+                Name = name;
+                Base = Rgb(background);
+                Surface = Rgb(surface);
+                Elevated = Rgb(elevated);
+            }
+        }
+
+        internal sealed class Swatch
+        {
+            public readonly string Id, Name;
+            public readonly Color Color;
+
+            public Swatch(string id, string name, int rgb)
+            {
+                Id = id;
+                Name = name;
+                Color = Rgb(rgb);
+            }
+        }
+
+        public static readonly Palette[] Themes = {
+            new Palette("Graphite", "Графит",  0x101113, 0x191B1E, 0x25282D),
+            new Palette("Midnight", "Полночь", 0x0D111A, 0x171E2D, 0x252F43),
+            new Palette("Pine",     "Хвоя",    0x0C1615, 0x162522, 0x243B35),
+            new Palette("Plum",     "Слива",   0x161019, 0x241B2A, 0x36283F)
+        };
+
+        public static readonly Swatch[] Accents = {
+            new Swatch("Cyan",     "Лёд",      0x89DEEF),
+            new Swatch("Blue",     "Небо",     0x9DBEFF),
+            new Swatch("Lavender", "Лаванда",  0xC2ADFF),
+            new Swatch("Rose",     "Роза",     0xFFA9C9),
+            new Swatch("Peach",    "Персик",   0xFFB896),
+            new Swatch("Honey",    "Мёд",      0xF5D284),
+            new Swatch("Mint",     "Мята",     0x86E2BC),
+            new Swatch("White",    "Белый",    0xFFFFFF)
+        };
+
+        public static Palette CurrentTheme { get; private set; }
+        public static Swatch CurrentAccent { get; private set; }
+
+        // One set of live brushes for every page, including controls off screen.
+        public static readonly SolidColorBrush BgBase = new SolidColorBrush();
+        public static readonly SolidColorBrush BgSidebar = new SolidColorBrush();
+        public static readonly SolidColorBrush BgSurface = new SolidColorBrush();
+        public static readonly SolidColorBrush BgSurfaceElevated = new SolidColorBrush();
+        public static readonly SolidColorBrush BgSurfaceHover = new SolidColorBrush();
+        public static readonly SolidColorBrush BgInput = new SolidColorBrush();
+        public static readonly SolidColorBrush SoftHighlightBg = new SolidColorBrush();
+        public static readonly SolidColorBrush BorderActive = new SolidColorBrush();
+        public static readonly SolidColorBrush Accent = new SolidColorBrush();
+        public static readonly SolidColorBrush BorderSubtle = Brush(23, 255, 255, 255);
+        public static readonly SolidColorBrush BorderBright = Brush(42, 255, 255, 255);
+        public static readonly SolidColorBrush PureBlack = Brush(Rgb(0x080B12));
+        public static readonly SolidColorBrush TextPrimary = Brush(Rgb(0xEEF0F4));
+        public static readonly SolidColorBrush PureWhite = TextPrimary;
+        public static readonly SolidColorBrush Error = Brush(Rgb(0xFFA39C));
+        public static readonly SolidColorBrush TextSecondary = Brush(Rgb(0xB9BFCA));
+        public static readonly SolidColorBrush TextMuted = Brush(Rgb(0x9EA7B7));
+
+        public static Color DwmBorderSubtleColor { get { return CurrentTheme.Elevated; } }
+        public static Color DwmBorderActiveColor { get { return Mix(CurrentTheme.Base, CurrentAccent.Color, 0.56); } }
+
+        public static void Load(string themeId, string accentId)
+        {
+            Palette theme = Array.Find(Themes, p => String.Equals(p.Id, themeId, StringComparison.OrdinalIgnoreCase));
+            Swatch accent = Array.Find(Accents, a => String.Equals(a.Id, accentId, StringComparison.OrdinalIgnoreCase));
+            Apply(theme ?? Themes[0], accent ?? Accents[0], false);
+        }
+
+        public static void Apply(Palette theme, Swatch accent, bool animate)
+        {
+            CurrentTheme = theme;
+            CurrentAccent = accent;
+            int ms = animate && SystemParameters.ClientAreaAnimation ? 320 : 0;
+            Color c = accent.Color;
+            Set(BgBase, theme.Base, ms);
+            Set(BgSidebar, Mix(theme.Base, Colors.Black, 0.16), ms);
+            Set(BgSurface, theme.Surface, ms);
+            Set(BgSurfaceElevated, theme.Elevated, ms);
+            Set(BgSurfaceHover, Mix(theme.Surface, c, 0.10), ms);
+            Set(BgInput, Mix(theme.Base, theme.Surface, 0.25), ms);
+            Set(SoftHighlightBg, Mix(theme.Surface, c, 0.09), ms);
+            Set(Accent, c, ms);
+            Set(BorderActive, Color.FromArgb(148, c.R, c.G, c.B), ms);
+        }
+
+        private static Color Rgb(int rgb)
+        {
+            return Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        }
+
+        public static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromRgb((byte)(a.R + (b.R - a.R) * t),
+                (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+        }
+
+        private static void Set(SolidColorBrush brush, Color target, int ms)
+        {
+            Color from = brush.Color;
+            if (ms > 0 && (Color)brush.GetAnimationBaseValue(SolidColorBrush.ColorProperty) == target) return;
+            brush.Color = target;
+            Transition(brush, from, ms);
+        }
+
+        // Start from the currently displayed colour, including interrupted transitions.
+        // A From-only animation returns to the live base value instead of pinning a stale colour.
+        public static void Transition(SolidColorBrush brush, Color from, int ms)
+        {
+            ColorAnimation anim = null;
+            if (ms > 0 && SystemParameters.ClientAreaAnimation)
+            {
+                anim = new ColorAnimation {
+                    From = from, Duration = TimeSpan.FromMilliseconds(ms), FillBehavior = FillBehavior.Stop,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+            }
+            brush.BeginAnimation(SolidColorBrush.ColorProperty, anim);
+        }
+
+        public static SolidColorBrush LiveCopy(SolidColorBrush source)
+        {
+            SolidColorBrush brush = new SolidColorBrush();
+            UiFactory.AnimateColor(brush, source, 0);
+            return brush;
+        }
+
+        public static GradientStop Stop(SolidColorBrush source, double offset)
+        {
+            GradientStop stop = new GradientStop { Offset = offset };
+            BindingOperations.SetBinding(stop, GradientStop.ColorProperty, new Binding("Color") { Source = source });
+            return stop;
+        }
+
+        public static LinearGradientBrush Gradient(SolidColorBrush start, SolidColorBrush end)
+        {
+            LinearGradientBrush brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            brush.GradientStops.Add(Stop(start, 0));
+            brush.GradientStops.Add(Stop(end, 1));
+            return brush;
+        }
 
         public static SolidColorBrush Brush(Color c)
         {
@@ -44,26 +175,8 @@ namespace SmartZapretHost
 
         public static SolidColorBrush Brush(byte a, byte r, byte g, byte b)
         {
-            SolidColorBrush br = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-            br.Freeze();
-            return br;
+            return Brush(Color.FromArgb(a, r, g, b));
         }
-
-        public static SolidColorBrush BgBase { get { return Brush(BgBaseColor); } }
-        public static SolidColorBrush BgSidebar { get { return Brush(BgSidebarColor); } }
-        public static SolidColorBrush BgSurface { get { return Brush(BgSurfaceColor); } }
-        public static SolidColorBrush BgSurfaceElevated { get { return Brush(BgSurfaceElevatedColor); } }
-        public static SolidColorBrush BgSurfaceHover { get { return Brush(BgSurfaceHoverColor); } }
-        public static SolidColorBrush BgInput { get { return Brush(BgInputColor); } }
-        public static SolidColorBrush BorderSubtle { get { return Brush(BorderSubtleColor); } }
-        public static SolidColorBrush BorderBright { get { return Brush(BorderBrightColor); } }
-        public static SolidColorBrush BorderActive { get { return Brush(BorderActiveColor); } }
-        public static SolidColorBrush PureWhite { get { return Brush(PureWhiteColor); } }
-        public static SolidColorBrush PureBlack { get { return Brush(PureBlackColor); } }
-        public static SolidColorBrush TextPrimary { get { return Brush(TextPrimaryColor); } }
-        public static SolidColorBrush TextSecondary { get { return Brush(TextSecondaryColor); } }
-        public static SolidColorBrush TextMuted { get { return Brush(TextMutedColor); } }
-        public static SolidColorBrush SoftHighlightBg { get { return Brush(SoftHighlightBgColor); } }
     }
 
     static class Icons
@@ -110,6 +223,148 @@ namespace SmartZapretHost
         }
     }
 
+    sealed class AppearancePicker : StackPanel
+    {
+        public AppearancePicker(Action save)
+        {
+            Children.Add(UiFactory.FieldLabel("Тема окна", new Thickness(0, 0, 0, 8)));
+            UniformGrid themes = new UniformGrid { Rows = 1, Margin = new Thickness(-6, 0, -6, 16) };
+            foreach (UiTheme.Palette theme in UiTheme.Themes)
+            {
+                Path check = Icons.Make(Icons.Check, 14, UiTheme.Accent, 2.2);
+                check.HorizontalAlignment = HorizontalAlignment.Right;
+                Grid caption = new Grid { Margin = new Thickness(12, 8, 12, 8) };
+                caption.Children.Add(new TextBlock {
+                    Text = theme.Name, FontSize = 13, FontWeight = FontWeights.Medium, Foreground = UiTheme.TextPrimary
+                });
+                caption.Children.Add(check);
+                StackPanel tile = new StackPanel();
+                tile.Children.Add(WindowPreview(theme));
+                tile.Children.Add(caption);
+                Border frame = new Border {
+                    Child = tile, Background = UiTheme.Brush(theme.Base), CornerRadius = new CornerRadius(12),
+                    BorderThickness = new Thickness(2), Margin = new Thickness(6, 0, 6, 0)
+                };
+                RadioButton button = Choice(theme.Name, frame, check, theme == UiTheme.CurrentTheme, UiTheme.BorderBright);
+                button.Checked += delegate {
+                    UiTheme.Apply(theme, UiTheme.CurrentAccent, true);
+                    save();
+                };
+                themes.Children.Add(button);
+            }
+            Children.Add(themes);
+
+            Children.Add(UiFactory.FieldLabel("Акцентный цвет", new Thickness(0, 0, 0, 8)));
+            StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
+            StackPanel colors = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0) };
+            TextBlock label = new TextBlock {
+                Text = UiTheme.CurrentAccent.Name, FontSize = 13, Foreground = UiTheme.Accent,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0)
+            };
+            foreach (UiTheme.Swatch swatch in UiTheme.Accents)
+            {
+                Path check = Icons.Make(Icons.Check, 14, UiTheme.PureBlack, 2.4);
+                Border dot = new Border {
+                    Background = UiTheme.Brush(swatch.Color), Child = check, CornerRadius = new CornerRadius(14)
+                };
+                Border frame = new Border {
+                    Width = 36, Height = 36, Child = dot, CornerRadius = new CornerRadius(18),
+                    BorderThickness = new Thickness(2), Padding = new Thickness(2),
+                    Margin = new Thickness(0, 0, 8, 0), Background = Brushes.Transparent
+                };
+                RadioButton button = Choice(swatch.Name, frame, check, swatch == UiTheme.CurrentAccent, Brushes.Transparent);
+                button.Checked += delegate {
+                    label.Text = swatch.Name;
+                    UiTheme.Apply(UiTheme.CurrentTheme, swatch, true);
+                    save();
+                };
+                colors.Children.Add(button);
+            }
+            row.Children.Add(colors);
+            row.Children.Add(label);
+            Children.Add(row);
+            Children.Add(new Border { Background = UiTheme.BorderSubtle, Height = 1, Margin = new Thickness(0, 16, 0, 16) });
+        }
+
+        // Separate parent panels give each row its own native keyboard radio group.
+        private static RadioButton Choice(string name, Border frame, Path check, bool selected, Brush idleBorder)
+        {
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ContentControl.ContentProperty));
+            RadioButton button = new RadioButton {
+                Content = frame, ToolTip = name, Cursor = Cursors.Hand, IsChecked = selected,
+                Template = new ControlTemplate(typeof(RadioButton)) { VisualTree = presenter }
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            Action refresh = delegate {
+                bool active = button.IsChecked == true;
+                check.Visibility = active ? Visibility.Visible : Visibility.Hidden;
+                frame.BorderBrush = button.IsKeyboardFocused ? UiTheme.PureWhite :
+                    active ? UiTheme.Accent : button.IsMouseOver ? UiTheme.BorderActive :
+                    idleBorder;
+            };
+            button.Checked += delegate { refresh(); };
+            button.Unchecked += delegate { refresh(); };
+            button.MouseEnter += delegate { refresh(); };
+            button.MouseLeave += delegate { refresh(); };
+            button.IsKeyboardFocusedChanged += delegate { refresh(); };
+            refresh();
+            return button;
+        }
+
+        // Use the same brushes as the window for live accents. Only the base palette varies.
+        private static UIElement WindowPreview(UiTheme.Palette theme)
+        {
+            Grid window = new Grid { Height = 84, Margin = new Thickness(6, 6, 6, 0), IsHitTestVisible = false };
+            window.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            window.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            Brush surface = UiTheme.Brush(theme.Surface);
+            Brush raised = UiTheme.Brush(theme.Elevated);
+            StackPanel nav = new StackPanel { Margin = new Thickness(4, 8, 4, 0) };
+            nav.Children.Add(new Border {
+                Width = 8, Height = 8, CornerRadius = new CornerRadius(2), Background = UiTheme.TextSecondary,
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8)
+            });
+            for (int i = 0; i < 5; i++)
+                nav.Children.Add(new Border {
+                    Height = i == 0 ? 6 : 3, Background = i == 0 ? UiTheme.Accent : UiTheme.BorderBright,
+                    CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, i % 2 * 4, 6)
+                });
+            window.Children.Add(new Border {
+                Background = UiTheme.Brush(UiTheme.Mix(theme.Base, Colors.Black, 0.16)),
+                CornerRadius = new CornerRadius(6, 0, 0, 6), Child = nav,
+                BorderBrush = UiTheme.BorderSubtle, BorderThickness = new Thickness(0, 0, 1, 0)
+            });
+            StackPanel overview = new StackPanel { Margin = new Thickness(6, 8, 4, 0) };
+            overview.Children.Add(new Border {
+                Background = UiTheme.TextMuted, Height = 4, Width = 24, CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8)
+            });
+            DockPanel status = new DockPanel { Margin = new Thickness(6) };
+            Border key = new Border {
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = UiTheme.Accent,
+                Child = Icons.Make(Icons.Power, 8, UiTheme.PureBlack, 1)
+            };
+            DockPanel.SetDock(key, Dock.Right);
+            status.Children.Add(key);
+            StackPanel info = new StackPanel { Margin = new Thickness(0, 2, 6, 0) };
+            info.Children.Add(new Border { Background = UiTheme.TextSecondary, Height = 3, CornerRadius = new CornerRadius(2) });
+            info.Children.Add(new Border { Background = raised, Height = 6, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 0) });
+            status.Children.Add(info);
+            overview.Children.Add(new Border { Background = surface, CornerRadius = new CornerRadius(4), Child = status });
+            UniformGrid lists = new UniformGrid { Columns = 2, Rows = 3, Margin = new Thickness(0, 6, 0, 0) };
+            for (int i = 0; i < 6; i++)
+                lists.Children.Add(new Border {
+                    Height = 4, Background = raised, CornerRadius = new CornerRadius(2),
+                    Margin = new Thickness(0, 2, i % 2 == 0 ? 8 : 0, 2)
+                });
+            overview.Children.Add(lists);
+            Grid.SetColumn(overview, 1);
+            window.Children.Add(overview);
+            return window;
+        }
+    }
+
     class ToggleSwitch : Border
     {
         private bool _isOn;
@@ -130,9 +385,10 @@ namespace SmartZapretHost
             Width = 44;
             Height = 24;
             Cursor = Cursors.Hand;
+            Focusable = true;
             Background = Brushes.Transparent;
 
-            _trackBg = new SolidColorBrush(initial ? UiTheme.PureWhiteColor : Color.FromRgb(24, 24, 30));
+            _trackBg = new SolidColorBrush();
             _track = new Border();
             _track.Width = 44;
             _track.Height = 24;
@@ -156,21 +412,33 @@ namespace SmartZapretHost
             _isOn = initial;
             UpdateVisuals(false);
 
-            MouseEnter += delegate
-            {
-                if (!_isOn) _track.BorderBrush = UiTheme.BorderActive;
-            };
-            MouseLeave += delegate
-            {
-                _track.BorderBrush = _isOn ? UiTheme.PureWhite : UiTheme.BorderBright;
-            };
+            IsKeyboardFocusedChanged += delegate { UpdateEdge(); };
+            MouseEnter += delegate { UpdateEdge(); };
+            MouseLeave += delegate { UpdateEdge(); };
             MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs ev)
             {
                 ev.Handled = true;
-                if (!IsEnabled) return;
-                SetState(!_isOn, true);
-                if (Toggled != null) Toggled(_isOn);
+                Toggle();
             };
+            KeyDown += delegate(object s, KeyEventArgs ev)
+            {
+                if (ev.Key != Key.Space) return;
+                ev.Handled = true;
+                if (!ev.IsRepeat) Toggle();
+            };
+        }
+
+        private void Toggle()
+        {
+            if (!IsEnabled) return;
+            SetState(!_isOn, true);
+            if (Toggled != null) Toggled(_isOn);
+        }
+
+        private void UpdateEdge()
+        {
+            _track.BorderBrush = IsKeyboardFocused ? UiTheme.TextPrimary :
+                _isOn ? UiTheme.Accent : IsMouseOver ? UiTheme.BorderActive : UiTheme.BorderBright;
         }
 
         public void SetState(bool value, bool animate)
@@ -181,27 +449,21 @@ namespace SmartZapretHost
 
         private void UpdateVisuals(bool animate)
         {
-            Color targetBg = _isOn ? UiTheme.PureWhiteColor : Color.FromRgb(22, 22, 28);
-            _track.BorderBrush = _isOn ? UiTheme.PureWhite : UiTheme.BorderBright;
+            UiFactory.AnimateColor(_trackBg, _isOn ? UiTheme.Accent : UiTheme.BgSurfaceHover, animate ? 180 : 0);
+            UpdateEdge();
             _thumb.Background = _isOn ? UiTheme.PureBlack : UiTheme.TextSecondary;
             double targetX = _isOn ? 20 : 0;
 
-            if (animate)
+            if (animate && SystemParameters.ClientAreaAnimation)
             {
                 DoubleAnimation slide = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(180));
                 slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
                 _thumbTransform.BeginAnimation(TranslateTransform.XProperty, slide);
-
-                ColorAnimation bgAnim = new ColorAnimation(targetBg, TimeSpan.FromMilliseconds(180));
-                bgAnim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-                _trackBg.BeginAnimation(SolidColorBrush.ColorProperty, bgAnim);
             }
             else
             {
                 _thumbTransform.BeginAnimation(TranslateTransform.XProperty, null);
                 _thumbTransform.X = targetX;
-                _trackBg.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _trackBg.Color = targetBg;
             }
         }
     }
@@ -264,15 +526,15 @@ namespace SmartZapretHost
         {
             if (width > 0) Width = width;
             Height = height;
-            _borderBrushAnim = new SolidColorBrush(UiTheme.BorderSubtleColor);
-            _bgBrushAnim = new SolidColorBrush(UiTheme.BgInputColor);
+            _borderBrushAnim = UiTheme.LiveCopy(UiTheme.BorderSubtle);
+            _bgBrushAnim = UiTheme.LiveCopy(UiTheme.BgInput);
             Background = _bgBrushAnim;
             BorderBrush = _borderBrushAnim;
             BorderThickness = new Thickness(1);
             CornerRadius = new CornerRadius(10);
             Cursor = Cursors.Hand;
 
-            Grid g = new Grid { Margin = new Thickness(13, 0, 11, 0) };
+            Grid g = new Grid { Margin = new Thickness(12, 0, 12, 0) };
             _lbl = new TextBlock
             {
                 Foreground = UiTheme.TextPrimary,
@@ -305,7 +567,7 @@ namespace SmartZapretHost
             };
             Border popBorder = new Border
             {
-                Background = UiTheme.Brush(255, 11, 11, 14),
+                Background = UiTheme.BgSurface,
                 BorderBrush = UiTheme.BorderBright,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(11),
@@ -333,15 +595,15 @@ namespace SmartZapretHost
             _popup.Opened += delegate
             {
                 AnimateArrow(180);
-                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderActiveColor, 150);
+                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderActive, 150);
             };
             _popup.Closed += delegate
             {
                 AnimateArrow(0);
                 if (!IsMouseOver)
                 {
-                    UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderSubtleColor, 150);
-                    UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgInputColor, 150);
+                    UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderSubtle, 150);
+                    UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgInput, 150);
                     _arrow.Foreground = UiTheme.TextSecondary;
                 }
             };
@@ -356,15 +618,15 @@ namespace SmartZapretHost
             MouseEnter += delegate
             {
                 if (!IsEnabled) return;
-                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderActiveColor, 150);
-                UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgSurfaceColor, 150);
+                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderActive, 150);
+                UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgSurface, 150);
                 _arrow.Foreground = UiTheme.PureWhite;
             };
             MouseLeave += delegate
             {
                 if (_popup.IsOpen) return;
-                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderSubtleColor, 150);
-                UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgInputColor, 150);
+                UiFactory.AnimateColor(_borderBrushAnim, UiTheme.BorderSubtle, 150);
+                UiFactory.AnimateColor(_bgBrushAnim, UiTheme.BgInput, 150);
                 _arrow.Foreground = UiTheme.TextSecondary;
             };
             MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs ev)
@@ -392,7 +654,7 @@ namespace SmartZapretHost
             {
                 int cap = i;
                 bool active = (i == _idx);
-                SolidColorBrush rowBg = new SolidColorBrush(active ? UiTheme.SoftHighlightBgColor : Colors.Transparent);
+                SolidColorBrush rowBg = UiTheme.LiveCopy(active ? UiTheme.SoftHighlightBg : Brushes.Transparent);
                 Border row = new Border
                 {
                     CornerRadius = new CornerRadius(7),
@@ -409,7 +671,7 @@ namespace SmartZapretHost
                 {
                     Text = Items[i],
                     FontSize = 13,
-                    Foreground = active ? UiTheme.PureWhite : UiTheme.TextSecondary,
+                    Foreground = active ? UiTheme.Accent : UiTheme.TextSecondary,
                     FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     Margin = new Thickness(0, 0, 12, 0)
@@ -419,7 +681,7 @@ namespace SmartZapretHost
 
                 if (active)
                 {
-                    Path chk = Icons.Make(Icons.Check, 13, UiTheme.PureWhite, 2.0);
+                    Path chk = Icons.Make(Icons.Check, 13, UiTheme.Accent, 2.0);
                     chk.VerticalAlignment = VerticalAlignment.Center;
                     Grid.SetColumn(chk, 1);
                     rowGrid.Children.Add(chk);
@@ -428,13 +690,13 @@ namespace SmartZapretHost
                 row.Child = rowGrid;
                 row.MouseEnter += delegate
                 {
-                    UiFactory.AnimateColor(rowBg, UiTheme.BgSurfaceHoverColor, 120);
+                    UiFactory.AnimateColor(rowBg, UiTheme.BgSurfaceHover, 120);
                     tb.Foreground = UiTheme.PureWhite;
                 };
                 row.MouseLeave += delegate
                 {
-                    UiFactory.AnimateColor(rowBg, cap == _idx ? UiTheme.SoftHighlightBgColor : Colors.Transparent, 120);
-                    tb.Foreground = cap == _idx ? UiTheme.PureWhite : UiTheme.TextSecondary;
+                    UiFactory.AnimateColor(rowBg, cap == _idx ? UiTheme.SoftHighlightBg : Brushes.Transparent, 120);
+                    tb.Foreground = cap == _idx ? UiTheme.Accent : UiTheme.TextSecondary;
                 };
                 row.MouseLeftButtonUp += delegate(object s2, MouseButtonEventArgs ev2)
                 {
@@ -560,12 +822,13 @@ namespace SmartZapretHost
 
     static class UiFactory
     {
-        public static void AnimateColor(SolidColorBrush brush, Color target, int ms)
+        public static void AnimateColor(SolidColorBrush brush, SolidColorBrush target, int ms)
         {
             if (brush == null || brush.IsFrozen) return;
-            ColorAnimation anim = new ColorAnimation(target, TimeSpan.FromMilliseconds(ms));
-            anim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            brush.BeginAnimation(SolidColorBrush.ColorProperty, anim);
+            Color from = brush.Color;
+            // Keep the control linked to its current state even after a theme change.
+            BindingOperations.SetBinding(brush, SolidColorBrush.ColorProperty, new Binding("Color") { Source = target });
+            UiTheme.Transition(brush, from, ms);
         }
 
         public static Style CreateDarkScrollBarStyle()
@@ -618,12 +881,7 @@ namespace SmartZapretHost
 
         public static Border ElevatedSurface(UIElement child, Thickness margin, double padding = 20)
         {
-            LinearGradientBrush bg = new LinearGradientBrush(
-                Color.FromRgb(18, 18, 22),
-                Color.FromRgb(10, 10, 13),
-                new Point(0, 0),
-                new Point(1, 1));
-            bg.Freeze();
+            LinearGradientBrush bg = UiTheme.Gradient(UiTheme.BgSurface, UiTheme.BgSurfaceElevated);
             return new Border
             {
                 Background = bg,
@@ -641,8 +899,8 @@ namespace SmartZapretHost
             return new TextBlock
             {
                 Text = text,
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                FontWeight = FontWeights.Medium,
                 Foreground = UiTheme.TextSecondary,
                 Margin = margin
             };
@@ -652,9 +910,9 @@ namespace SmartZapretHost
         {
             return new TextBlock
             {
-                Text = text.ToUpperInvariant(),
-                FontSize = 10.5,
-                FontWeight = FontWeights.Bold,
+                Text = text,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.TextMuted,
                 Margin = margin
             };
@@ -698,7 +956,7 @@ namespace SmartZapretHost
             bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
             bd.SetValue(Border.BorderThicknessProperty, new Thickness(1));
             bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
-            bd.SetValue(Border.PaddingProperty, new Thickness(15, 0, 15, 0));
+            bd.SetValue(Border.PaddingProperty, new Thickness(16, 0, 16, 0));
 
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
@@ -713,8 +971,8 @@ namespace SmartZapretHost
             }
             else
             {
-                trHover.Setters.Add(new Setter(Border.BackgroundProperty, UiTheme.BgSurfaceHover, "bd"));
-                trHover.Setters.Add(new Setter(Border.BorderBrushProperty, UiTheme.BorderActive, "bd"));
+                trHover.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = UiTheme.BgSurfaceHover }, "bd"));
+                trHover.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = UiTheme.BorderActive }, "bd"));
             }
             tpl.Triggers.Add(trHover);
 
@@ -731,7 +989,7 @@ namespace SmartZapretHost
             if (!String.IsNullOrEmpty(iconPath))
             {
                 StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                Path ic = Icons.Make(iconPath, 14, fg, 1.9);
+                Path ic = Icons.Make(iconPath, 16, fg, 1.5);
                 ic.Margin = new Thickness(0, 0, 8, 0);
                 sp.Children.Add(ic);
                 sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
@@ -743,8 +1001,8 @@ namespace SmartZapretHost
             {
                 Content = contentObj,
                 Height = height,
-                Background = primary ? UiTheme.PureWhite : UiTheme.BgSurfaceElevated,
-                BorderBrush = primary ? UiTheme.PureWhite : UiTheme.BorderBright,
+                Background = primary ? UiTheme.Accent : UiTheme.BgSurfaceElevated,
+                BorderBrush = primary ? UiTheme.Accent : UiTheme.BorderBright,
                 Foreground = fg,
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
@@ -756,7 +1014,7 @@ namespace SmartZapretHost
             btn.PreviewMouseLeftButtonDown += delegate
             {
                 if (!btn.IsEnabled) return;
-                AnimateScale(pressScale, 0.965, 80);
+                AnimateScale(pressScale, 0.97, 120);
             };
             btn.PreviewMouseLeftButtonUp += delegate { AnimateScale(pressScale, 1.0, 130); };
             btn.MouseLeave += delegate { AnimateScale(pressScale, 1.0, 130); };
@@ -781,11 +1039,11 @@ namespace SmartZapretHost
                 Height = height,
                 Background = UiTheme.BgInput,
                 Foreground = UiTheme.TextPrimary,
-                CaretBrush = UiTheme.PureWhite,
+                CaretBrush = UiTheme.Accent,
                 SelectionBrush = UiTheme.BorderActive,
                 BorderBrush = UiTheme.BorderSubtle,
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(11, 7, 11, 7),
+                Padding = new Thickness(12, 8, 12, 8),
                 FontSize = mono ? 12.5 : 13,
                 AcceptsReturn = multiline,
                 TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
@@ -810,11 +1068,11 @@ namespace SmartZapretHost
             tpl.VisualTree = bd;
 
             Trigger trHover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            trHover.Setters.Add(new Setter(Border.BorderBrushProperty, UiTheme.BorderBright, "bd"));
+            trHover.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = UiTheme.BorderBright }, "bd"));
             tpl.Triggers.Add(trHover);
 
             Trigger trFocus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
-            trFocus.Setters.Add(new Setter(Border.BorderBrushProperty, UiTheme.PureWhite, "bd"));
+            trFocus.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = UiTheme.Accent }, "bd"));
             tpl.Triggers.Add(trFocus);
 
             tb.Template = tpl;
@@ -823,57 +1081,34 @@ namespace SmartZapretHost
 
         public static Border SpecRow(string iconData, string label, out TextBlock valueOut, out Ellipse dotOut)
         {
-            Grid g = new Grid { Margin = new Thickness(0, 9, 0, 9) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            Path ic = Icons.Make(iconData, 15, UiTheme.TextSecondary, 1.65);
-            ic.HorizontalAlignment = HorizontalAlignment.Left;
-            ic.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(ic, 0);
-
-            TextBlock lbl = new TextBlock
-            {
-                Text = label,
-                FontSize = 13,
-                Foreground = UiTheme.TextSecondary,
-                VerticalAlignment = VerticalAlignment.Center
+            Grid row = new Grid { MinHeight = 39 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            StackPanel key = new StackPanel {
+                Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(lbl, 1);
-
-            StackPanel valSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            dotOut = new Ellipse
-            {
-                Width = 6,
-                Height = 6,
-                Fill = UiTheme.TextMuted,
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
+            key.Children.Add(Icons.Make(iconData, 16, UiTheme.TextMuted, 1.5));
+            key.Children.Add(new TextBlock {
+                Text = label, FontSize = 13, Foreground = UiTheme.TextSecondary, Margin = new Thickness(8, 0, 0, 0)
+            });
+            DockPanel value = new DockPanel {
+                Margin = new Thickness(0, 8, 0, 8),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
             };
-            valueOut = new TextBlock
-            {
-                Text = "—",
-                FontSize = 13.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = UiTheme.PureWhite,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+            dotOut = new Ellipse {
+                Width = 6, Height = 6, Fill = UiTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed
             };
-            valSp.Children.Add(dotOut);
-            valSp.Children.Add(valueOut);
-            Grid.SetColumn(valSp, 2);
-
-            g.Children.Add(ic);
-            g.Children.Add(lbl);
-            g.Children.Add(valSp);
-            return new Border
-            {
-                BorderBrush = UiTheme.Brush(16, 255, 255, 255),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = g
+            valueOut = new TextBlock {
+                Text = "—", FontSize = 13, Foreground = UiTheme.TextPrimary,
+                TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
             };
+            value.Children.Add(dotOut);
+            value.Children.Add(valueOut);
+            Grid.SetColumn(value, 1);
+            row.Children.Add(key);
+            row.Children.Add(value);
+            return new Border { Child = row, BorderBrush = UiTheme.BorderSubtle, BorderThickness = new Thickness(0, 0, 0, 1) };
         }
 
         public static Border SpecRow(string iconData, string label, out TextBlock valueOut)
@@ -889,52 +1124,30 @@ namespace SmartZapretHost
             ScaleTransform st = new ScaleTransform(1.0, 1.0);
 
             Grid g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            Border iconBox = new Border
-            {
-                Width = 28,
-                Height = 28,
-                CornerRadius = new CornerRadius(8),
-                Background = UiTheme.Brush(14, 255, 255, 255),
-                BorderBrush = UiTheme.Brush(22, 255, 255, 255),
-                BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Path ic = Icons.Make(iconData, 14, UiTheme.TextSecondary, 1.7);
-            iconBox.Child = ic;
-            Grid.SetColumn(iconBox, 0);
-
-            StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0) };
-            TextBlock t = new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis };
-            TextBlock s = new TextBlock { Text = subtitle, FontSize = 11.5, Foreground = UiTheme.TextMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-            sp.Children.Add(t);
-            sp.Children.Add(s);
+            Path ic = Icons.Make(iconData, 16, UiTheme.TextSecondary, 1.5);
+            ic.HorizontalAlignment = HorizontalAlignment.Left;
+            ic.VerticalAlignment = VerticalAlignment.Center;
+            StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            sp.Children.Add(new TextBlock {
+                Text = title, FontSize = 14, FontWeight = FontWeights.Medium,
+                Foreground = UiTheme.TextPrimary, TextWrapping = TextWrapping.Wrap
+            });
+            sp.Children.Add(new TextBlock {
+                Text = subtitle, FontSize = 12, Foreground = UiTheme.TextMuted,
+                Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap
+            });
             Grid.SetColumn(sp, 1);
-
             StackPanel right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            Border badgeHost = new Border
-            {
-                Background = UiTheme.BgInput,
-                BorderBrush = UiTheme.BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            badgeOut = new TextBlock { Text = "", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-            badgeHost.Child = badgeOut;
-            Path chev = Icons.Make(Icons.ChevronRight, 14, UiTheme.TextMuted, 1.8);
-            chev.VerticalAlignment = VerticalAlignment.Center;
-            right.Children.Add(badgeHost);
+            badgeOut = new TextBlock { FontSize = 12, Foreground = UiTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
+            Path chev = Icons.Make(Icons.ChevronRight, 16, UiTheme.TextMuted, 1.5);
+            chev.Margin = new Thickness(4, 0, 0, 0);
+            right.Children.Add(badgeOut);
             right.Children.Add(chev);
             Grid.SetColumn(right, 2);
-
-            g.Children.Add(iconBox);
+            g.Children.Add(ic);
             g.Children.Add(sp);
             g.Children.Add(right);
 
@@ -943,9 +1156,10 @@ namespace SmartZapretHost
                 Background = bg,
                 BorderBrush = brd,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(11),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 3, 0, 3),
+                CornerRadius = new CornerRadius(8),
+                MinHeight = 60,
+                Padding = new Thickness(8, 8, 8, 8),
+                Margin = new Thickness(0, 2, 0, 2),
                 Cursor = Cursors.Hand,
                 RenderTransformOrigin = new Point(0.5, 0.5),
                 RenderTransform = st,
@@ -955,19 +1169,17 @@ namespace SmartZapretHost
 
             row.MouseEnter += delegate
             {
-                AnimateColor(bg, UiTheme.BgSurfaceHoverColor, 140);
-                AnimateColor(brd, UiTheme.BorderBrightColor, 140);
-                ic.Stroke = UiTheme.PureWhite;
-                chev.Stroke = UiTheme.PureWhite;
-                badgeHost.BorderBrush = UiTheme.BorderBright;
+                AnimateColor(bg, UiTheme.BgSurfaceHover, 140);
+                AnimateColor(brd, UiTheme.BorderBright, 140);
+                ic.Stroke = UiTheme.Accent;
+                chev.Stroke = UiTheme.Accent;
             };
             row.MouseLeave += delegate
             {
-                AnimateColor(bg, Colors.Transparent, 140);
-                AnimateColor(brd, Colors.Transparent, 140);
+                AnimateColor(bg, Brushes.Transparent, 140);
+                AnimateColor(brd, Brushes.Transparent, 140);
                 ic.Stroke = UiTheme.TextSecondary;
                 chev.Stroke = UiTheme.TextMuted;
-                badgeHost.BorderBrush = UiTheme.BorderSubtle;
                 AnimateScale(st, 1.0, 120);
             };
             row.MouseLeftButtonDown += delegate { AnimateScale(st, 0.985, 80); };
@@ -981,6 +1193,7 @@ namespace SmartZapretHost
 
         public static void AnimatePageEnter(UIElement element)
         {
+            if (!SystemParameters.ClientAreaAnimation) return;
             TranslateTransform tt = new TranslateTransform(0, 10);
             element.RenderTransform = tt;
             element.Opacity = 0;
@@ -997,6 +1210,7 @@ namespace SmartZapretHost
 
         public static void AnimateCardAppear(UIElement element, int delayMs)
         {
+            if (!SystemParameters.ClientAreaAnimation) return;
             TranslateTransform tt = new TranslateTransform(0, 8);
             element.RenderTransform = tt;
             element.Opacity = 0;
@@ -1023,8 +1237,8 @@ namespace SmartZapretHost
 
         public StatusPill(string initialText)
         {
-            _bgBrush = new SolidColorBrush(UiTheme.BgInputColor);
-            _borderBrush = new SolidColorBrush(UiTheme.BorderSubtleColor);
+            _bgBrush = UiTheme.LiveCopy(UiTheme.BgInput);
+            _borderBrush = UiTheme.LiveCopy(UiTheme.BorderSubtle);
             Background = _bgBrush;
             BorderBrush = _borderBrush;
             BorderThickness = new Thickness(1);
@@ -1063,16 +1277,16 @@ namespace SmartZapretHost
 
             if (isError)
             {
-                UiFactory.AnimateColor(_bgBrush, Color.FromArgb(26, 255, 255, 255), 180);
-                UiFactory.AnimateColor(_borderBrush, UiTheme.PureWhiteColor, 180);
-                _dot.Fill = UiTheme.PureWhite;
+                UiFactory.AnimateColor(_bgBrush, UiTheme.Brush(26, 255, 255, 255), 180);
+                UiFactory.AnimateColor(_borderBrush, UiTheme.Accent, 180);
+                _dot.Fill = UiTheme.Accent;
                 _label.Foreground = UiTheme.PureWhite;
             }
             else if (processing)
             {
-                UiFactory.AnimateColor(_bgBrush, Color.FromArgb(18, 255, 255, 255), 180);
-                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderActiveColor, 180);
-                _dot.Fill = UiTheme.PureWhite;
+                UiFactory.AnimateColor(_bgBrush, UiTheme.Brush(18, 255, 255, 255), 180);
+                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderActive, 180);
+                _dot.Fill = UiTheme.Accent;
                 _label.Foreground = UiTheme.PureWhite;
                 DoubleAnimation pulse = new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(520));
                 pulse.AutoReverse = true;
@@ -1081,15 +1295,15 @@ namespace SmartZapretHost
             }
             else if (active)
             {
-                UiFactory.AnimateColor(_bgBrush, Color.FromArgb(24, 255, 255, 255), 180);
-                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderActiveColor, 180);
-                _dot.Fill = UiTheme.PureWhite;
+                UiFactory.AnimateColor(_bgBrush, UiTheme.Brush(24, 255, 255, 255), 180);
+                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderActive, 180);
+                _dot.Fill = UiTheme.Accent;
                 _label.Foreground = UiTheme.PureWhite;
             }
             else
             {
-                UiFactory.AnimateColor(_bgBrush, UiTheme.BgInputColor, 180);
-                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderSubtleColor, 180);
+                UiFactory.AnimateColor(_bgBrush, UiTheme.BgInput, 180);
+                UiFactory.AnimateColor(_borderBrush, UiTheme.BorderSubtle, 180);
                 _dot.Fill = UiTheme.TextMuted;
                 _label.Foreground = UiTheme.TextSecondary;
             }
@@ -1105,515 +1319,100 @@ namespace SmartZapretHost
         Error
     }
 
-    // Centerpiece circular Power control inspired by Happ / INCY in pure OLED monochrome.
-    // Visual state is strictly driven by MainWindow from real Engine status transitions.
-    class PowerOrbButton : Grid
+    // The accent key and one progress arc share the same centre. Only an actual
+    // pending operation animates the arc. The caption always names the action.
+    sealed class PowerOrbButton : StackPanel
     {
-        private const double CoreSize = 86.0;
-        private const double StageSize = 152.0;
-
-        private readonly Ellipse _halo;
-        private readonly Ellipse _ringInner;
-        private readonly Ellipse _ringMid;
-        private readonly Ellipse _ringOuter;
-        private readonly Ellipse _rippleFill;
-        private readonly Ellipse[] _ripples;
-        private readonly ScaleTransform[] _rippleScales;
-        private readonly ScaleTransform _rippleFillScale;
-        private readonly Path _progressArc;
-        private readonly RotateTransform _arcRotate;
-        private readonly Border _core;
-        private readonly Border _coreBezel;
-        private readonly SolidColorBrush _coreBorderBrush;
-        private readonly ScaleTransform _coreScale;
-        private readonly Path _powerIcon;
+        private readonly Button _key;
+        private readonly Border _face;
+        private readonly Ellipse _edge;
+        private readonly Path _arc;
+        private readonly RotateTransform _rotation = new RotateTransform();
+        private readonly ScaleTransform _scale = new ScaleTransform();
         private readonly TextBlock _caption;
-        private readonly DispatcherTimer _waveLoopTimer;
-
-        private PowerOrbState _state = PowerOrbState.Off;
-        private bool _isHovered;
+        private readonly SolidColorBrush _fill = new SolidColorBrush();
+        private readonly SolidColorBrush _ink = new SolidColorBrush();
 
         public event Action Clicked;
-
-        public PowerOrbState State { get { return _state; } }
+        public PowerOrbState State { get; private set; }
 
         public PowerOrbButton()
         {
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.Center;
-            ClipToBounds = false;
-
-            RowDefinitions.Add(new RowDefinition { Height = new GridLength(StageSize) });
-            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            Grid stage = new Grid
-            {
-                Width = StageSize,
-                Height = StageSize,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                ClipToBounds = false
+            Grid dial = new Grid { Width = 112, Height = 112, Background = Brushes.Transparent };
+            _edge = new Ellipse { StrokeThickness = 1, Margin = new Thickness(4) };
+            dial.Children.Add(_edge);
+            _arc = new Path {
+                Data = Geometry.Parse("M56,4 A52,52 0 0 1 108,56"), StrokeThickness = 2,
+                Stroke = UiTheme.Accent, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _rotation
             };
-
-            // 1. Soft radial white ambient halo (cheap GPU fill, crisp on OLED black)
-            RadialGradientBrush haloBrush = new RadialGradientBrush();
-            haloBrush.GradientOrigin = new Point(0.5, 0.5);
-            haloBrush.Center = new Point(0.5, 0.5);
-            haloBrush.RadiusX = 0.5;
-            haloBrush.RadiusY = 0.5;
-            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(72, 255, 255, 255), 0.0));
-            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(30, 255, 255, 255), 0.52));
-            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1.0));
-            haloBrush.Freeze();
-
-            _halo = new Ellipse
-            {
-                Width = 148,
-                Height = 148,
-                Fill = haloBrush,
-                Opacity = 0.0,
-                IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+            dial.Children.Add(_arc);
+            Path icon = Icons.Make(Icons.Power, 32, _ink, 2.4);
+            _face = new Border {
+                Width = 88, Height = 88, CornerRadius = new CornerRadius(44), Child = icon, Background = _fill,
+                BorderThickness = new Thickness(1), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _scale
             };
-            stage.Children.Add(_halo);
-
-            // 2. Subtle architectural concentric rings
-            _ringOuter = MakeAmbientRing(146, 1.0, Color.FromArgb(14, 255, 255, 255));
-            _ringMid = MakeAmbientRing(126, 1.0, Color.FromArgb(24, 255, 255, 255));
-            _ringInner = MakeAmbientRing(106, 1.0, Color.FromArgb(38, 255, 255, 255));
-            stage.Children.Add(_ringOuter);
-            stage.Children.Add(_ringMid);
-            stage.Children.Add(_ringInner);
-
-            // 3. Soft expanding light wash for White Ripple depth
-            RadialGradientBrush washBrush = new RadialGradientBrush();
-            washBrush.GradientOrigin = new Point(0.5, 0.5);
-            washBrush.Center = new Point(0.5, 0.5);
-            washBrush.RadiusX = 0.5;
-            washBrush.RadiusY = 0.5;
-            washBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.45));
-            washBrush.GradientStops.Add(new GradientStop(Color.FromArgb(55, 255, 255, 255), 0.88));
-            washBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1.0));
-            washBrush.Freeze();
-
-            _rippleFillScale = new ScaleTransform(1.0, 1.0);
-            _rippleFill = new Ellipse
-            {
-                Width = CoreSize,
-                Height = CoreSize,
-                Fill = washBrush,
-                Opacity = 0.0,
-                IsHitTestVisible = false,
-                RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = _rippleFillScale,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+            dial.Children.Add(_face);
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ContentControl.ContentProperty));
+            _key = new Button {
+                Content = dial, Cursor = Cursors.Hand,
+                Template = new ControlTemplate(typeof(Button)) { VisualTree = presenter }
             };
-            stage.Children.Add(_rippleFill);
-
-            // 4. Three staggered White Ripple stroke rings
-            _ripples = new Ellipse[3];
-            _rippleScales = new ScaleTransform[3];
-            double[] thicknesses = new double[] { 2.0, 1.35, 0.95 };
-            for (int i = 0; i < 3; i++)
-            {
-                ScaleTransform rs = new ScaleTransform(1.0, 1.0);
-                Ellipse ring = new Ellipse
-                {
-                    Width = CoreSize,
-                    Height = CoreSize,
-                    Stroke = UiTheme.PureWhite,
-                    StrokeThickness = thicknesses[i],
-                    Opacity = 0.0,
-                    IsHitTestVisible = false,
-                    RenderTransformOrigin = new Point(0.5, 0.5),
-                    RenderTransform = rs,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                _ripples[i] = ring;
-                _rippleScales[i] = rs;
-                stage.Children.Add(ring);
-            }
-
-            // 5. Rotating progress arc (visible only while Starting / Stopping)
-            _arcRotate = new RotateTransform(0);
-            _progressArc = new Path
-            {
-                Width = 98,
-                Height = 98,
-                Stroke = UiTheme.PureWhite,
-                StrokeThickness = 1.8,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                Data = BuildArcGeometry(98.0, 46.0, -90.0, 28.0),
-                Opacity = 0.0,
-                IsHitTestVisible = false,
-                RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = _arcRotate,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+            _key.Click += delegate { if (Clicked != null) Clicked(); };
+            _key.IsKeyboardFocusedChanged += delegate { UpdateEdge(); };
+            _key.LostMouseCapture += delegate { Press(1); };
+            _key.MouseEnter += delegate { UpdateEdge(); };
+            _key.MouseLeave += delegate { UpdateEdge(); Press(1); };
+            _key.PreviewMouseLeftButtonDown += delegate { Press(0.97); };
+            _key.PreviewMouseLeftButtonUp += delegate { Press(1); };
+            Children.Add(_key);
+            _caption = new TextBlock {
+                FontSize = 14, FontWeight = FontWeights.Medium, Foreground = UiTheme.TextPrimary,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0)
             };
-            stage.Children.Add(_progressArc);
-
-            // 6. Core tactile circular Power button
-            _coreBorderBrush = new SolidColorBrush(Color.FromArgb(195, 255, 255, 255));
-            _coreScale = new ScaleTransform(1.0, 1.0);
-
-            _core = new Border
-            {
-                Width = CoreSize,
-                Height = CoreSize,
-                CornerRadius = new CornerRadius(CoreSize / 2.0),
-                Background = new LinearGradientBrush(
-                    Color.FromRgb(24, 24, 30),
-                    Color.FromRgb(9, 9, 12),
-                    new Point(0.25, 0.0),
-                    new Point(0.75, 1.0)),
-                BorderBrush = _coreBorderBrush,
-                BorderThickness = new Thickness(1.6),
-                Cursor = Cursors.Hand,
-                RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = _coreScale,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _core.Effect = new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 24,
-                ShadowDepth = 6,
-                Opacity = 0.72
-            };
-
-            _coreBezel = new Border
-            {
-                CornerRadius = new CornerRadius((CoreSize - 8) / 2.0),
-                Margin = new Thickness(3),
-                BorderBrush = UiTheme.Brush(22, 255, 255, 255),
-                BorderThickness = new Thickness(1),
-                Background = Brushes.Transparent
-            };
-
-            _powerIcon = Icons.Make(Icons.Power, 29, UiTheme.PureWhite, 2.0);
-            _powerIcon.HorizontalAlignment = HorizontalAlignment.Center;
-            _powerIcon.VerticalAlignment = VerticalAlignment.Center;
-            _coreBezel.Child = _powerIcon;
-            _core.Child = _coreBezel;
-            stage.Children.Add(_core);
-
-            Grid.SetRow(stage, 0);
-            Children.Add(stage);
-
-            _caption = new TextBlock
-            {
-                Text = "Включить",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = UiTheme.TextSecondary,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, -6, 0, 0)
-            };
-            Grid.SetRow(_caption, 1);
             Children.Add(_caption);
-
-            _waveLoopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1120) };
-            _waveLoopTimer.Tick += delegate
-            {
-                if (_state == PowerOrbState.Starting)
-                    PlayRippleBurst(true);
-                else
-                    _waveLoopTimer.Stop();
-            };
-
-            _core.MouseEnter += delegate
-            {
-                _isHovered = true;
-                if (IsTransitioning()) return;
-                UiFactory.AnimateScale(_coreScale, 1.045, 170);
-                UiFactory.AnimateColor(_coreBorderBrush, UiTheme.PureWhiteColor, 160);
-                AnimateOpacity(_halo, _state == PowerOrbState.Active ? 0.92 : 0.42, 180);
-                AnimateOpacity(_ringInner, _state == PowerOrbState.Active ? 0.95 : 0.72, 180);
-                AnimateOpacity(_ringMid, _state == PowerOrbState.Active ? 0.75 : 0.45, 180);
-                _caption.Foreground = UiTheme.PureWhite;
-            };
-            _core.MouseLeave += delegate
-            {
-                _isHovered = false;
-                if (IsTransitioning()) return;
-                UiFactory.AnimateScale(_coreScale, 1.0, 180);
-                ApplyIdleVisualsForState(true);
-            };
-            _core.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs ev)
-            {
-                ev.Handled = true;
-                if (IsTransitioning()) return;
-                UiFactory.AnimateScale(_coreScale, 0.935, 85);
-            };
-            _core.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs ev)
-            {
-                ev.Handled = true;
-                if (IsTransitioning()) return;
-                UiFactory.AnimateScale(_coreScale, _isHovered ? 1.045 : 1.0, 160);
-                if (Clicked != null) Clicked();
-            };
-
             SetState(PowerOrbState.Off, false);
         }
 
-        private bool IsTransitioning()
+        private void Press(double scale)
         {
-            return _state == PowerOrbState.Starting || _state == PowerOrbState.Stopping;
+            if (SystemParameters.ClientAreaAnimation) UiFactory.AnimateScale(_scale, scale, 140);
         }
 
-        private static Ellipse MakeAmbientRing(double size, double thickness, Color stroke)
+        private void UpdateEdge()
         {
-            return new Ellipse
+            _edge.Stroke = _key.IsKeyboardFocused ? UiTheme.TextPrimary : UiTheme.BorderBright;
+            _face.BorderBrush = _key.IsMouseOver || State == PowerOrbState.Active ? UiTheme.Accent : UiTheme.BorderSubtle;
+            _face.Opacity = _key.IsMouseOver && _key.IsEnabled ? 0.88 : 1;
+        }
+
+        public void SetState(PowerOrbState state, bool animate)
+        {
+            if (animate && State == state) return;
+            State = state;
+            bool pending = state == PowerOrbState.Starting || state == PowerOrbState.Stopping;
+            bool active = state == PowerOrbState.Active;
+            _key.IsEnabled = !pending;
+            _key.Cursor = pending ? Cursors.Arrow : Cursors.Hand;
+            _caption.Text = state == PowerOrbState.Starting ? "Запуск…" :
+                state == PowerOrbState.Stopping ? "Остановка…" :
+                active ? "Отключить" : state == PowerOrbState.Error ? "Повторить" : "Включить";
+            _key.ToolTip = _caption.Text + " · winws2";
+            System.Windows.Automation.AutomationProperties.SetName(_key, _caption.Text);
+            int ms = animate ? 180 : 0;
+            UiFactory.AnimateColor(_fill, pending || active ? UiTheme.BgSurfaceElevated : UiTheme.Accent, ms);
+            UiFactory.AnimateColor(_ink, pending || active ? UiTheme.Accent : UiTheme.PureBlack, ms);
+            UpdateEdge();
+            _arc.Visibility = pending ? Visibility.Visible : Visibility.Hidden;
+            DoubleAnimation spin = null;
+            if (pending && SystemParameters.ClientAreaAnimation)
             {
-                Width = size,
-                Height = size,
-                Stroke = UiTheme.Brush(stroke),
-                StrokeThickness = thickness,
-                Opacity = 0.6,
-                IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-        }
-
-        private static Geometry BuildArcGeometry(double size, double radius, double startDeg, double endDeg)
-        {
-            double cx = size / 2.0;
-            double cy = size / 2.0;
-            double sRad = startDeg * Math.PI / 180.0;
-            double eRad = endDeg * Math.PI / 180.0;
-            Point start = new Point(cx + radius * Math.Cos(sRad), cy + radius * Math.Sin(sRad));
-            Point end = new Point(cx + radius * Math.Cos(eRad), cy + radius * Math.Sin(eRad));
-            ArcSegment arc = new ArcSegment(end, new Size(radius, radius), 0, false, SweepDirection.Clockwise, true);
-            PathFigure fig = new PathFigure(start, new PathSegment[] { arc }, false);
-            return new PathGeometry(new PathFigure[] { fig });
-        }
-
-        public void SetState(PowerOrbState nextState, bool animate)
-        {
-            PowerOrbState prev = _state;
-            if (animate && prev == nextState) return;
-            _state = nextState;
-
-            if (nextState == PowerOrbState.Starting)
-            {
-                _core.Cursor = Cursors.Arrow;
-                _caption.Text = "Запуск...";
-                _caption.Foreground = UiTheme.PureWhite;
-                _core.ToolTip = "Выполняется запуск winws2. Подождите...";
-                UiFactory.AnimateColor(_coreBorderBrush, UiTheme.PureWhiteColor, 140);
-                _powerIcon.Stroke = UiTheme.PureWhite;
-                _coreBezel.BorderBrush = UiTheme.Brush(65, 255, 255, 255);
-                AnimateOpacity(_halo, 0.72, 260);
-                StartProgressArc(true);
-                PlayRippleBurst(false);
-                _waveLoopTimer.Stop();
-                _waveLoopTimer.Start();
+                spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1000)) { RepeatBehavior = RepeatBehavior.Forever };
             }
-            else if (nextState == PowerOrbState.Stopping)
-            {
-                _waveLoopTimer.Stop();
-                StopRipplesImmediate(true);
-                _core.Cursor = Cursors.Arrow;
-                _caption.Text = "Остановка...";
-                _caption.Foreground = UiTheme.TextSecondary;
-                _core.ToolTip = "Выполняется остановка winws2. Подождите...";
-                UiFactory.AnimateColor(_coreBorderBrush, UiTheme.BorderActiveColor, 200);
-                _powerIcon.Stroke = UiTheme.TextSecondary;
-                AnimateOpacity(_halo, 0.14, 340);
-                AnimateOpacity(_ringInner, 0.35, 340);
-                AnimateOpacity(_ringMid, 0.20, 340);
-                AnimateOpacity(_ringOuter, 0.12, 340);
-                StartProgressArc(false);
-            }
-            else if (nextState == PowerOrbState.Active)
-            {
-                _waveLoopTimer.Stop();
-                StopProgressArc();
-                _core.Cursor = Cursors.Hand;
-                _caption.Text = "Отключить";
-                _core.ToolTip = "Защита активна. Нажмите, чтобы остановить winws2.";
-                _core.Background = new LinearGradientBrush(
-                    Color.FromRgb(34, 34, 42),
-                    Color.FromRgb(12, 12, 16),
-                    new Point(0.25, 0.0),
-                    new Point(0.75, 1.0));
-                _powerIcon.Stroke = UiTheme.PureWhite;
-                _coreBezel.BorderBrush = UiTheme.Brush(72, 255, 255, 255);
-                ApplyIdleVisualsForState(animate);
-                if (animate && prev != PowerOrbState.Active && prev != PowerOrbState.Starting)
-                {
-                    PlayRippleBurst(true);
-                }
-            }
-            else if (nextState == PowerOrbState.Error)
-            {
-                _waveLoopTimer.Stop();
-                StopProgressArc();
-                StopRipplesImmediate(false);
-                _core.Cursor = Cursors.Hand;
-                _caption.Text = "Включить";
-                _core.ToolTip = "Последняя попытка запуска завершилась ошибкой. Нажмите, чтобы повторить.";
-                _core.Background = new LinearGradientBrush(
-                    Color.FromRgb(24, 24, 30),
-                    Color.FromRgb(9, 9, 12),
-                    new Point(0.25, 0.0),
-                    new Point(0.75, 1.0));
-                _powerIcon.Stroke = UiTheme.PureWhite;
-                _coreBezel.BorderBrush = UiTheme.Brush(22, 255, 255, 255);
-                // Crisp brief white border flash to acknowledge abort without garish neon
-                _coreBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _coreBorderBrush.Color = UiTheme.PureWhiteColor;
-                UiFactory.AnimateColor(_coreBorderBrush, Color.FromArgb(_isHovered ? (byte)255 : (byte)170, 255, 255, 255), 420);
-                ApplyIdleVisualsForState(true, true);
-            }
-            else // Off
-            {
-                _waveLoopTimer.Stop();
-                StopProgressArc();
-                if (prev == PowerOrbState.Starting) StopRipplesImmediate(false);
-                _core.Cursor = Cursors.Hand;
-                _caption.Text = "Включить";
-                _core.ToolTip = "Защита отключена. Нажмите, чтобы запустить winws2.";
-                _core.Background = new LinearGradientBrush(
-                    Color.FromRgb(22, 22, 27),
-                    Color.FromRgb(9, 9, 12),
-                    new Point(0.25, 0.0),
-                    new Point(0.75, 1.0));
-                _powerIcon.Stroke = UiTheme.Brush(230, 255, 255, 255);
-                _coreBezel.BorderBrush = UiTheme.Brush(20, 255, 255, 255);
-                ApplyIdleVisualsForState(animate, false);
-            }
-        }
-
-        private void ApplyIdleVisualsForState(bool animate, bool skipBorderAnim = false)
-        {
-            bool active = (_state == PowerOrbState.Active);
-            Color borderTarget = active ? UiTheme.PureWhiteColor : Color.FromArgb(_isHovered ? (byte)255 : (byte)170, 255, 255, 255);
-            double haloTarget = active ? (_isHovered ? 0.92 : 0.72) : (_isHovered ? 0.42 : 0.08);
-            double r1Target = active ? 0.92 : (_isHovered ? 0.72 : 0.48);
-            double r2Target = active ? 0.68 : (_isHovered ? 0.45 : 0.28);
-            double r3Target = active ? 0.48 : (_isHovered ? 0.30 : 0.16);
-            _caption.Foreground = active ? UiTheme.PureWhite : (_isHovered ? UiTheme.PureWhite : UiTheme.TextSecondary);
-
-            if (animate)
-            {
-                if (!skipBorderAnim) UiFactory.AnimateColor(_coreBorderBrush, borderTarget, 260);
-                AnimateOpacity(_halo, haloTarget, 320);
-                AnimateOpacity(_ringInner, r1Target, 280);
-                AnimateOpacity(_ringMid, r2Target, 300);
-                AnimateOpacity(_ringOuter, r3Target, 320);
-            }
-            else
-            {
-                _coreBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _coreBorderBrush.Color = borderTarget;
-                SetOpacityImmediate(_halo, haloTarget);
-                SetOpacityImmediate(_ringInner, r1Target);
-                SetOpacityImmediate(_ringMid, r2Target);
-                SetOpacityImmediate(_ringOuter, r3Target);
-            }
-        }
-
-        public void TriggerRipple()
-        {
-            PlayRippleBurst(false);
-        }
-
-        private void PlayRippleBurst(bool subtle)
-        {
-            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            // Luminous expanding wash behind the rings for physical depth
-            double washPeak = subtle ? 0.22 : 0.38;
-            DoubleAnimation washScale = new DoubleAnimation(0.96, subtle ? 1.72 : 1.92, TimeSpan.FromMilliseconds(680));
-            washScale.EasingFunction = easeOut;
-            DoubleAnimation washOpacity = new DoubleAnimation(washPeak, 0.0, TimeSpan.FromMilliseconds(680));
-            washOpacity.EasingFunction = easeOut;
-            _rippleFillScale.BeginAnimation(ScaleTransform.ScaleXProperty, washScale);
-            _rippleFillScale.BeginAnimation(ScaleTransform.ScaleYProperty, washScale);
-            _rippleFill.BeginAnimation(UIElement.OpacityProperty, washOpacity);
-
-            // Three staggered concentric white rings (500–800 ms Ease Out)
-            int[] delays = new int[] { 0, 140, 280 };
-            int[] durations = new int[] { 680, 720, 760 };
-            double[] endScales = subtle ? new double[] { 1.88, 1.66, 1.48 } : new double[] { 2.15, 1.90, 1.68 };
-            double[] startOpacities = subtle ? new double[] { 0.50, 0.36, 0.24 } : new double[] { 0.88, 0.62, 0.42 };
-
-            for (int i = 0; i < 3; i++)
-            {
-                TimeSpan begin = TimeSpan.FromMilliseconds(delays[i]);
-                TimeSpan dur = TimeSpan.FromMilliseconds(durations[i]);
-
-                DoubleAnimation scaleAnim = new DoubleAnimation(0.96, endScales[i], dur);
-                scaleAnim.BeginTime = begin;
-                scaleAnim.EasingFunction = easeOut;
-
-                DoubleAnimation opAnim = new DoubleAnimation(startOpacities[i], 0.0, dur);
-                opAnim.BeginTime = begin;
-                opAnim.EasingFunction = easeOut;
-
-                _rippleScales[i].BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
-                _rippleScales[i].BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
-                _ripples[i].BeginAnimation(UIElement.OpacityProperty, opAnim);
-            }
-        }
-
-        private void StopRipplesImmediate(bool fadeOut)
-        {
-            if (fadeOut)
-            {
-                AnimateOpacity(_rippleFill, 0.0, 240);
-                for (int i = 0; i < _ripples.Length; i++)
-                    AnimateOpacity(_ripples[i], 0.0, 240);
-                return;
-            }
-
-            SetOpacityImmediate(_rippleFill, 0.0);
-            _rippleFillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            _rippleFillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            for (int i = 0; i < _ripples.Length; i++)
-            {
-                SetOpacityImmediate(_ripples[i], 0.0);
-                _rippleScales[i].BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                _rippleScales[i].BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                _rippleScales[i].ScaleX = 1.0;
-                _rippleScales[i].ScaleY = 1.0;
-            }
-        }
-
-        private void StartProgressArc(bool bright)
-        {
-            AnimateOpacity(_progressArc, bright ? 0.92 : 0.55, 180);
-            DoubleAnimation spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1050));
-            spin.RepeatBehavior = RepeatBehavior.Forever;
-            _arcRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
-        }
-
-        private void StopProgressArc()
-        {
-            _arcRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-            _arcRotate.Angle = 0;
-            AnimateOpacity(_progressArc, 0.0, 180);
-        }
-
-        private static void AnimateOpacity(UIElement el, double target, int ms)
-        {
-            DoubleAnimation anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(ms));
-            anim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            el.BeginAnimation(UIElement.OpacityProperty, anim);
-        }
-
-        private static void SetOpacityImmediate(UIElement el, double value)
-        {
-            el.BeginAnimation(UIElement.OpacityProperty, null);
-            el.Opacity = value;
+            _rotation.BeginAnimation(RotateTransform.AngleProperty, spin);
         }
     }
 }

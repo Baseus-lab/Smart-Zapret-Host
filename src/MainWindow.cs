@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -79,16 +80,14 @@ namespace SmartZapretHost
         private Ellipse _sideStatusDot;
         private TextBlock _sideStatusText;
 
-        // Overview (Premium Monochrome Control Center)
-        private Border _heroCard;
-        private SolidColorBrush _heroBorderBrush;
-        private StatusPill _heroStatusPill;
+        // Overview
+        private Ellipse _heroStatusDot;
         private PowerOrbButton _powerOrb;
         private TextBlock _lblHeroStatus, _lblHeroSub, _heroUptimeText, _heroErrorText;
         private Border _heroUptimeBadge, _heroErrorBanner;
         private DarkCombo _cmbHomeProf;
-        private TextBlock _specZapret, _specProfile, _specUptime, _specHosts, _specDns, _specTg, _specAdapter;
-        private Ellipse _specZapretDot, _specHostsDot, _specTgDot;
+        private TextBlock _specProfile, _specUptime, _specHosts, _specDns, _specTg, _specAdapter;
+        private Ellipse _specHostsDot, _specTgDot;
         private TextBlock _actHostsBadge, _actDnsBadge, _actTgBadge, _actAutoBadge, _actBackupBadge;
 
         // Zapret & Lists page
@@ -182,6 +181,7 @@ namespace SmartZapretHost
                 }
             });
 
+            UiTheme.Load(SettingsManager.Current.InterfaceTheme, SettingsManager.Current.AccentTheme);
             Title = "Smart-Zapret-Host";
             Width = 1160;
             Height = 720;
@@ -274,7 +274,7 @@ namespace SmartZapretHost
             };
 
             Grid mainGrid = new Grid();
-            mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(244) });
+            mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
             mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // === LEFT SIDEBAR ===
@@ -283,38 +283,38 @@ namespace SmartZapretHost
                 Background = UiTheme.BgSidebar,
                 BorderBrush = UiTheme.BorderSubtle,
                 BorderThickness = new Thickness(0, 0, 1, 0),
-                Padding = new Thickness(16, 20, 16, 18)
+                Padding = new Thickness(16, 20, 16, 16)
             };
             Grid sideGrid = new Grid();
             sideGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             sideGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             sideGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // Minimal Monochrome Brand Header
-            Grid brandBar = new Grid { Background = Brushes.Transparent, Margin = new Thickness(4, 2, 4, 24) };
+            // Brand header
+            Grid brandBar = new Grid { Background = Brushes.Transparent, Margin = new Thickness(8, 0, 4, 24) };
             brandBar.MouseLeftButtonDown += OnHeaderDrag;
             StackPanel brandRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             Border logoBox = new Border
             {
-                Width = 34,
-                Height = 34,
-                CornerRadius = new CornerRadius(9),
-                Background = UiTheme.PureWhite,
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(8),
+                Background = UiTheme.BgSurfaceElevated,
                 Margin = new Thickness(0, 0, 12, 0),
-                Child = Icons.Make(Icons.Shield, 17, UiTheme.PureBlack, 2.1)
+                Child = Icons.Make(Icons.Shield, 18, UiTheme.TextPrimary, 1.5)
             };
             StackPanel brandText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             brandText.Children.Add(new TextBlock
             {
                 Text = "Smart Zapret",
-                FontSize = 15,
-                FontWeight = FontWeights.Bold,
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.PureWhite
             });
             brandText.Children.Add(new TextBlock
             {
                 Text = Engine.AppVersion + " · Desktop",
-                FontSize = 11,
+                FontSize = 12,
                 Foreground = UiTheme.TextMuted
             });
             brandRow.Children.Add(logoBox);
@@ -323,18 +323,18 @@ namespace SmartZapretHost
             Grid.SetRow(brandBar, 0);
             sideGrid.Children.Add(brandBar);
 
-            // Navigation items + crisp gliding white bar
+            // Navigation items + gliding accent bar
             Grid navHost = new Grid();
             _navIndicatorMove = new TranslateTransform(0, 0);
             _navIndicator = new Border
             {
-                Width = 2.5,
-                Height = 18,
+                Width = 2,
+                Height = 16,
                 CornerRadius = new CornerRadius(2),
-                Background = UiTheme.PureWhite,
+                Background = UiTheme.Accent,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 11, 0, 0),
+                Margin = new Thickness(0, 12, 0, 0),
                 RenderTransform = _navIndicatorMove
             };
             StackPanel navList = new StackPanel();
@@ -343,7 +343,7 @@ namespace SmartZapretHost
                 new string[] { "Overview", "Обзор", Icons.Home },
                 new string[] { "Zapret", "Профили и списки", Icons.Bolt },
                 new string[] { "Smart Hosts", "Smart Hosts", Icons.Globe },
-                new string[] { "DNS Manager", "DNS Серверы", Icons.Compass },
+                new string[] { "DNS Manager", "DNS-серверы", Icons.Compass },
                 new string[] { "Telegram Proxy", "Telegram Proxy", Icons.Send },
                 new string[] { "Diagnostics", "Диагностика", Icons.Activity },
                 new string[] { "Activity Log", "Журнал событий", Icons.List },
@@ -363,7 +363,7 @@ namespace SmartZapretHost
 
             // Sidebar footer: optional 1-click Update button + live status pill
             StackPanel sideBottom = new StackPanel();
-            _btnSideUpdate = UiFactory.PrimaryButton("Обновить", 0, 34, Icons.Refresh);
+            _btnSideUpdate = UiFactory.PrimaryButton("Обновить", 0, 36, Icons.Refresh);
             _btnSideUpdate.Margin = new Thickness(0, 0, 0, 8);
             _btnSideUpdate.Visibility = Visibility.Collapsed;
             _btnSideUpdate.Click += async delegate { await InstallUpdateFlowAsync(); };
@@ -375,12 +375,12 @@ namespace SmartZapretHost
                 BorderBrush = UiTheme.BorderSubtle,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 10, 12, 10),
+                Padding = new Thickness(12, 12, 12, 12),
                 Cursor = Cursors.Hand,
                 ToolTip = "Текущее состояние winws2. Нажмите, чтобы перейти на страницу «Обзор»."
             };
             StackPanel sfSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _sideStatusDot = new Ellipse { Width = 7, Height = 7, Fill = UiTheme.TextMuted, Margin = new Thickness(0, 0, 9, 0) };
+            _sideStatusDot = new Ellipse { Width = 8, Height = 8, Fill = UiTheme.TextMuted, Margin = new Thickness(0, 0, 8, 0) };
             _sideStatusText = new TextBlock { Text = "Остановлен", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.TextSecondary };
             sfSp.Children.Add(_sideStatusDot);
             sfSp.Children.Add(_sideStatusText);
@@ -398,7 +398,7 @@ namespace SmartZapretHost
 
             // === RIGHT CONTENT AREA ===
             Grid rightArea = new Grid();
-            rightArea.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
+            rightArea.RowDefinitions.Add(new RowDefinition { Height = new GridLength(64) });
             rightArea.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // Wide Clean Top Bar
@@ -406,14 +406,14 @@ namespace SmartZapretHost
             {
                 BorderBrush = UiTheme.BorderSubtle,
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(32, 0, 22, 0),
+                Padding = new Thickness(28, 0, 20, 0),
                 Background = Brushes.Transparent
             };
             topBarBorder.MouseLeftButtonDown += OnHeaderDrag;
             Grid topBar = new Grid();
 
             StackPanel titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-            _lblPageTitle = new TextBlock { Text = "Обзор", FontSize = 21, FontWeight = FontWeights.Bold, Foreground = UiTheme.PureWhite };
+            _lblPageTitle = new TextBlock { Text = "Обзор", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiTheme.PureWhite };
             _lblPageSub = new TextBlock { Text = "Состояние обхода, маршрутов и сетевых параметров", FontSize = 12, Foreground = UiTheme.TextMuted, Margin = new Thickness(0, 1, 0, 0) };
             titleStack.Children.Add(_lblPageTitle);
             titleStack.Children.Add(_lblPageSub);
@@ -449,7 +449,7 @@ namespace SmartZapretHost
             rightArea.Children.Add(topBarBorder);
 
             // Page Host inside ScrollViewer
-            Grid pageHost = new Grid { Margin = new Thickness(32, 24, 32, 28) };
+            Grid pageHost = new Grid { Margin = new Thickness(28, 20, 28, 24) };
             BuildPages(pageHost);
             ScrollViewer pageScroll = new ScrollViewer
             {
@@ -470,7 +470,7 @@ namespace SmartZapretHost
             _snow = new SnowCanvas();
             windowLayers.Children.Add(_snow);
 
-            // === FLOATING MONOCHROME TOAST ===
+            // === FLOATING TOAST ===
             _toastSlide = new TranslateTransform(0, 18);
             StackPanel toastContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _toastIcon = Icons.Make(Icons.Info, 15, UiTheme.PureWhite, 1.9);
@@ -489,7 +489,7 @@ namespace SmartZapretHost
             toastContent.Children.Add(_lblToast);
             _toastBanner = new Border
             {
-                Background = UiTheme.Brush(248, 14, 14, 18),
+                Background = UiTheme.BgSurfaceElevated,
                 BorderBrush = UiTheme.BorderActive,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(11),
@@ -536,7 +536,7 @@ namespace SmartZapretHost
             tpl.VisualTree = bd;
 
             Trigger tr = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            tr.Setters.Add(new Setter(Border.BackgroundProperty, UiTheme.BgSurfaceHover, "bd"));
+            tr.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = UiTheme.BgSurfaceHover }, "bd"));
             tpl.Triggers.Add(tr);
 
             return new Button
@@ -553,13 +553,13 @@ namespace SmartZapretHost
 
         private NavEntry CreateNavEntry(string key, string title, string iconData, int index)
         {
-            System.Windows.Shapes.Path ic = Icons.Make(iconData, 15.5, UiTheme.TextSecondary, 1.7);
+            System.Windows.Shapes.Path ic = Icons.Make(iconData, 16, UiTheme.TextSecondary, 1.5);
             ic.Margin = new Thickness(0, 0, 12, 0);
 
             TextBlock lbl = new TextBlock
             {
                 Text = title,
-                FontSize = 13.5,
+                FontSize = 14,
                 Foreground = UiTheme.TextSecondary,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -571,10 +571,10 @@ namespace SmartZapretHost
             SolidColorBrush bg = new SolidColorBrush(Colors.Transparent);
             Border row = new Border
             {
-                Height = 40,
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(14, 0, 10, 0),
-                Margin = new Thickness(5, 2, 0, 2),
+                Height = 36,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 2, 0, 2),
                 Background = bg,
                 Cursor = Cursors.Hand,
                 Child = sp
@@ -585,7 +585,7 @@ namespace SmartZapretHost
             {
                 if (_activePage != key)
                 {
-                    UiFactory.AnimateColor(bg, UiTheme.BgSurfaceColor, 140);
+                    UiFactory.AnimateColor(bg, UiTheme.BgSurface, 140);
                     lbl.Foreground = UiTheme.PureWhite;
                     ic.Stroke = UiTheme.PureWhite;
                 }
@@ -594,7 +594,7 @@ namespace SmartZapretHost
             {
                 if (_activePage != key)
                 {
-                    UiFactory.AnimateColor(bg, Colors.Transparent, 140);
+                    UiFactory.AnimateColor(bg, Brushes.Transparent, 140);
                     lbl.Foreground = UiTheme.TextSecondary;
                     ic.Stroke = UiTheme.TextSecondary;
                 }
@@ -612,7 +612,7 @@ namespace SmartZapretHost
                 _lblPageTitle.Text = target.Label.Text;
                 _lblPageSub.Text = GetPageSubtitle(key);
 
-                double targetY = target.Index * 44.0;
+                double targetY = target.Index * 40.0;
                 if (animate)
                 {
                     DoubleAnimation move = new DoubleAnimation(targetY, TimeSpan.FromMilliseconds(220));
@@ -629,10 +629,10 @@ namespace SmartZapretHost
             foreach (KeyValuePair<string, NavEntry> kv in _navEntries)
             {
                 bool active = (kv.Key == key);
-                UiFactory.AnimateColor(kv.Value.BgBrush, active ? UiTheme.SoftHighlightBgColor : Colors.Transparent, animate ? 160 : 0);
-                kv.Value.Label.Foreground = active ? UiTheme.PureWhite : UiTheme.TextSecondary;
+                UiFactory.AnimateColor(kv.Value.BgBrush, active ? UiTheme.SoftHighlightBg : Brushes.Transparent, animate ? 160 : 0);
+                kv.Value.Label.Foreground = active ? UiTheme.Accent : UiTheme.TextSecondary;
                 kv.Value.Label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-                kv.Value.Icon.Stroke = active ? UiTheme.PureWhite : UiTheme.TextSecondary;
+                kv.Value.Icon.Stroke = active ? UiTheme.Accent : UiTheme.TextSecondary;
             }
 
             foreach (KeyValuePair<string, UIElement> kv in _pages)
@@ -648,14 +648,14 @@ namespace SmartZapretHost
 
         private static string GetPageSubtitle(string key)
         {
-            if (key == "Overview") return "Состояние обхода, маршрутов и быстрые действия";
+            if (key == "Overview") return "Состояние сети и быстрые действия";
             if (key == "Zapret") return "Профили winws2 и пользовательские списки доменов";
             if (key == "Smart Hosts") return "Подбор быстрых IP через TLS/SNI и управление системным hosts";
             if (key == "DNS Manager") return "Замер UDP-задержки и переключение DNS-серверов";
             if (key == "Telegram Proxy") return "Локальный WebSocket-прокси 127.0.0.1:1080 с проверкой SHA-256";
             if (key == "Diagnostics") return "Проверка доступности ключевых сервисов и API";
             if (key == "Activity Log") return "Журнал событий клиента с фильтрацией и поиском";
-            if (key == "Settings") return "Снегопад, сетевые адаптеры и параметры запуска";
+            if (key == "Settings") return "Оформление, сетевые адаптеры и параметры запуска";
             return "Информация о клиенте и проверка обновлений";
         }
 
@@ -850,52 +850,38 @@ namespace SmartZapretHost
             if (state == PowerOrbState.Starting)
             {
                 if (_lblHeroStatus != null) _lblHeroStatus.Text = "Запуск защиты...";
-                if (_lblHeroSub != null) _lblHeroSub.Text = "Инициализация winws2 и применение профиля «" + safeProf + "»";
-                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ЗАПУСК", false, true, false);
-                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderActiveColor, 200);
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Применяется выбранный профиль";
                 if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
                 if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
                 if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Запуск...", false, true, false);
-                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.Accent;
                 if (_sideStatusText != null) { _sideStatusText.Text = "Запуск..."; _sideStatusText.Foreground = UiTheme.PureWhite; }
-                if (_specZapret != null) { _specZapret.Text = "Запуск..."; _specZapret.Foreground = UiTheme.PureWhite; }
-                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
             }
             else if (state == PowerOrbState.Stopping)
             {
                 if (_lblHeroStatus != null) _lblHeroStatus.Text = "Остановка защиты...";
-                if (_lblHeroSub != null) _lblHeroSub.Text = "Завершение работы winws2 и выгрузка управляемых маршрутов";
-                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОСТАНОВКА", false, true, false);
-                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderBrightColor, 260);
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Завершение работы winws2";
                 if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
                 if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
                 if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Остановка...", false, true, false);
                 if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.TextSecondary;
                 if (_sideStatusText != null) { _sideStatusText.Text = "Остановка..."; _sideStatusText.Foreground = UiTheme.TextSecondary; }
-                if (_specZapret != null) { _specZapret.Text = "Остановка..."; _specZapret.Foreground = UiTheme.TextSecondary; }
-                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.TextSecondary; _specZapretDot.Visibility = Visibility.Visible; }
             }
             else if (state == PowerOrbState.Active)
             {
                 if (_lblHeroStatus != null) _lblHeroStatus.Text = "Защита активна";
-                if (_lblHeroSub != null) _lblHeroSub.Text = "Движок winws2 работает локально · " + safeProf;
-                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("АКТИВНО", true, false, false);
-                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderActiveColor, 260);
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Движок winws2 работает локально";
                 if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Visible;
                 if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
                 if (_zapretStatusPill != null) _zapretStatusPill.SetState("Активен · " + safeProf, true, false, false);
-                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.Accent;
                 if (_sideStatusText != null) { _sideStatusText.Text = "Защита активна"; _sideStatusText.Foreground = UiTheme.PureWhite; }
-                if (_specZapret != null) { _specZapret.Text = "Активен"; _specZapret.Foreground = UiTheme.PureWhite; }
-                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
                 if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderActiveColor);
             }
             else if (state == PowerOrbState.Error)
             {
                 if (_lblHeroStatus != null) _lblHeroStatus.Text = "Ошибка запуска";
-                if (_lblHeroSub != null) _lblHeroSub.Text = "Защита остановлена. Проверьте причину ниже и повторите запуск.";
-                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОШИБКА", false, false, true);
-                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.PureWhiteColor, 220);
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Проверьте причину и повторите запуск";
                 if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
                 if (_heroErrorBanner != null && _heroErrorText != null)
                 {
@@ -903,27 +889,22 @@ namespace SmartZapretHost
                     _heroErrorBanner.Visibility = Visibility.Visible;
                 }
                 if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Ошибка запуска", false, false, true);
-                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.PureWhite;
+                if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.Error;
                 if (_sideStatusText != null) { _sideStatusText.Text = "Ошибка"; _sideStatusText.Foreground = UiTheme.PureWhite; }
-                if (_specZapret != null) { _specZapret.Text = "Ошибка запуска"; _specZapret.Foreground = UiTheme.PureWhite; }
-                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.PureWhite; _specZapretDot.Visibility = Visibility.Visible; }
                 if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderSubtleColor);
             }
             else // Off
             {
                 if (_lblHeroStatus != null) _lblHeroStatus.Text = "Защита отключена";
-                if (_lblHeroSub != null) _lblHeroSub.Text = "Выберите профиль справа и нажмите кнопку питания для запуска winws2";
-                if (stateChanged && _heroStatusPill != null) _heroStatusPill.SetState("ОТКЛЮЧЕНО", false, false, false);
-                if (stateChanged && _heroBorderBrush != null) UiFactory.AnimateColor(_heroBorderBrush, UiTheme.BorderBrightColor, 260);
+                if (_lblHeroSub != null) _lblHeroSub.Text = "Локальный движок winws2 · не VPN";
                 if (_heroUptimeBadge != null) _heroUptimeBadge.Visibility = Visibility.Collapsed;
                 if (_heroErrorBanner != null) _heroErrorBanner.Visibility = Visibility.Collapsed;
                 if (stateChanged && _zapretStatusPill != null) _zapretStatusPill.SetState("Остановлен", false, false, false);
                 if (_sideStatusDot != null) _sideStatusDot.Fill = UiTheme.TextMuted;
                 if (_sideStatusText != null) { _sideStatusText.Text = "Остановлен"; _sideStatusText.Foreground = UiTheme.TextSecondary; }
-                if (_specZapret != null) { _specZapret.Text = "Остановлен"; _specZapret.Foreground = UiTheme.TextSecondary; }
-                if (_specZapretDot != null) { _specZapretDot.Fill = UiTheme.TextMuted; _specZapretDot.Visibility = Visibility.Visible; }
                 if (stateChanged) Win11Glass.UpdateBorderColor(this, UiTheme.DwmBorderSubtleColor);
             }
+            if (_heroStatusDot != null && _sideStatusDot != null) _heroStatusDot.Fill = _sideStatusDot.Fill;
             UpdateLiveUptimeLabels();
         }
 
@@ -943,6 +924,7 @@ namespace SmartZapretHost
             else
             {
                 if (_specUptime != null) _specUptime.Text = "—";
+                if (_heroUptimeText != null) _heroUptimeText.Text = "—";
             }
         }
 
@@ -1108,7 +1090,7 @@ namespace SmartZapretHost
                 }
                 if (_specHostsDot != null)
                 {
-                    _specHostsDot.Fill = st.HostsActive ? UiTheme.PureWhite : UiTheme.TextMuted;
+                    _specHostsDot.Fill = st.HostsActive ? UiTheme.Accent : UiTheme.TextMuted;
                     _specHostsDot.Visibility = Visibility.Visible;
                 }
                 if (_specDns != null) _specDns.Text = st.DnsSummary;
@@ -1119,7 +1101,7 @@ namespace SmartZapretHost
                 }
                 if (_specTgDot != null)
                 {
-                    _specTgDot.Fill = st.TgRunning ? UiTheme.PureWhite : UiTheme.TextMuted;
+                    _specTgDot.Fill = st.TgRunning ? UiTheme.Accent : UiTheme.TextMuted;
                     _specTgDot.Visibility = Visibility.Visible;
                 }
                 if (_specAdapter != null) _specAdapter.Text = adapter;
@@ -1248,7 +1230,7 @@ namespace SmartZapretHost
                     {
                         Text = e.Level,
                         FontSize = 10,
-                        FontWeight = FontWeights.Bold,
+                        FontWeight = FontWeights.SemiBold,
                         Foreground = isErr ? UiTheme.PureBlack : (isWarn ? UiTheme.PureWhite : UiTheme.TextSecondary)
                     }
                 };
@@ -1290,8 +1272,8 @@ namespace SmartZapretHost
                     CornerRadius = new CornerRadius(4),
                     Child = row
                 };
-                rowBorder.MouseEnter += delegate { UiFactory.AnimateColor(rowBg, UiTheme.BgSurfaceHoverColor, 110); };
-                rowBorder.MouseLeave += delegate { UiFactory.AnimateColor(rowBg, Colors.Transparent, 120); };
+                rowBorder.MouseEnter += delegate { UiFactory.AnimateColor(rowBg, UiTheme.BgSurfaceHover, 110); };
+                rowBorder.MouseLeave += delegate { UiFactory.AnimateColor(rowBg, Brushes.Transparent, 120); };
                 _logItemsPanel.Children.Add(rowBorder);
             }
         }

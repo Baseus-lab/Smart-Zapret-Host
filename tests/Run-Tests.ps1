@@ -6,6 +6,26 @@ $flags = [Reflection.BindingFlags]"Public, NonPublic, Static"
 function Call($name, [object[]]$a) { ,($engine.GetMethod($name, $flags).Invoke($null, $a)) }
 function Check($ok, $what) { if (-not $ok) { throw "FAIL: $what" }; Write-Host "ok  $what" }
 
+# Check appearance without instantiating the main window or writing real settings.
+$uiTheme = $asm.GetType("SmartZapretHost.UiTheme", $true)
+$loadTheme = $uiTheme.GetMethod("Load", $flags)
+$loadTheme.Invoke($null, @("unknown", "unknown"))
+$baseBrush = $uiTheme.GetField("BgBase", $flags).GetValue($null)
+$accentBrush = $uiTheme.GetField("Accent", $flags).GetValue($null)
+$themes = $uiTheme.GetField("Themes", $flags).GetValue($null)
+$accents = $uiTheme.GetField("Accents", $flags).GetValue($null)
+Check ($baseBrush.Color -eq $themes[0].Base -and $accentBrush.Color -eq $accents[0].Color) "unknown palette falls back to defaults"
+$copy = $uiTheme.GetMethod("LiveCopy", $flags).Invoke($null, @($accentBrush))
+foreach ($theme in $themes) {
+    foreach ($accent in $accents) {
+        $loadTheme.Invoke($null, @($theme.Id.ToLowerInvariant(), $accent.Id))
+        if ($baseBrush.Color -ne $theme.Base -or $accentBrush.Color -ne $accent.Color -or $copy.Color -ne $accent.Color) {
+            throw "FAIL: stale theme brushes for $($theme.Id) / $($accent.Id)"
+        }
+    }
+}
+Check ($themes.Count -ge 4 -and $accents.Count -ge 8) "live brushes follow every theme and accent"
+
 # hosts
 $start = [string]$engine.GetField("MarkerStart", $flags).GetValue($null)
 $end = [string]$engine.GetField("MarkerEnd", $flags).GetValue($null)

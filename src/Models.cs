@@ -15,6 +15,7 @@ namespace SmartZapretHost
         public string CfWorkerDomain = "";
         public bool StartMinimized = false;
         public bool SnowEnabled = true;
+        public string InterfaceTheme = "Graphite";
         public string AccentTheme = "Cyan";
         public string TgProxyVerifiedTag = "";
         public long TgProxyVerifiedSize = 0;
@@ -53,6 +54,7 @@ namespace SmartZapretHost
                     else if (key == "CfWorkerDomain") Current.CfWorkerDomain = value;
                     else if (key == "StartMinimized") Current.StartMinimized = value.Equals("True", StringComparison.OrdinalIgnoreCase);
                     else if (key == "SnowEnabled") Current.SnowEnabled = !value.Equals("False", StringComparison.OrdinalIgnoreCase);
+                    else if (key == "InterfaceTheme") Current.InterfaceTheme = value;
                     else if (key == "AccentTheme")
                     {
                         if (!String.IsNullOrWhiteSpace(value)) Current.AccentTheme = value;
@@ -111,6 +113,7 @@ namespace SmartZapretHost
             lines.Add("CfWorkerDomain=" + (Current.CfWorkerDomain ?? ""));
             lines.Add("StartMinimized=" + Current.StartMinimized);
             lines.Add("SnowEnabled=" + Current.SnowEnabled);
+            lines.Add("InterfaceTheme=" + (Current.InterfaceTheme ?? "Graphite"));
             lines.Add("AccentTheme=" + (Current.AccentTheme ?? "Cyan"));
             lines.Add("TgProxyVerifiedTag=" + (Current.TgProxyVerifiedTag ?? ""));
             lines.Add("TgProxyVerifiedSize=" + Current.TgProxyVerifiedSize);
