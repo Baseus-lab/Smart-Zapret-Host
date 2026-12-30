@@ -27,7 +27,15 @@ jobs:
           sudo chown "$(id -un)" /dev/kvm
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name test35 --package "$image" --device pixel_6 --force
+          if [ ! -f "$ANDROID_AVD_HOME/test35.ini" ]; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test35.ini -print -quit)
+            test -n "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
           adb start-server
           emulator -avd test35 -port 5554 -accel on -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$RUNNER_TEMP/phone.log" 2>&1 &
           pid=$!
