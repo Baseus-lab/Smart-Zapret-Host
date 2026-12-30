@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (must already exist or be created)'
+        description: 'Release tag for the selected commit'
         required: true
-        default: 'v2.9.5'
+        default: 'v2.9.6'
       bin_source_tag:
         description: 'Existing release tag to extract bin/ binaries from'
         required: true
-        default: 'v2.9.4'
+        default: 'v2.9.5'
       title:
         description: 'Release title'
         required: true
-        default: 'Smart-Zapret-Host v2.9.5 — Monochrome PowerOrbButton & UI/UX Redesign'
+        default: 'Smart-Zapret-Host v2.9.6 — Темы оформления и обновлённый обзор'
 
 permissions:
   contents: write
@@ -26,7 +26,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.sha }}
+
+      - name: Check release version before packaging
+        shell: pwsh
+        env:
+          REL_TAG: ${{ inputs.tag }}
+        run: |
+          $expected = [regex]::Match((Get-Content src/Engine.cs -Raw -Encoding UTF8), 'AppVersion = "(v[0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          if (-not $expected -or $env:REL_TAG -cne $expected) { throw "Expected tag $expected for this commit" }
+          $tag = git ls-remote --tags origin "refs/tags/$expected" "refs/tags/$expected^{}"
+          if ($LASTEXITCODE -ne 0) { throw "Cannot verify the release tag" }
+          if ($tag) {
+            $commit = (($tag | Select-Object -Last 1) -split '\s+')[0]
+            if ($commit -ne $env:GITHUB_SHA) { throw "$expected already points to another commit" }
+          }
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -160,14 +174,15 @@ jobs:
           $notes = @"
           ## Что нового в $($env:REL_TAG)
 
-          - **Новая круглая кнопка ``PowerOrbButton`` и анимация White Ripple (``src/UiKit.cs``):** центральная кнопка питания (``86 px`` на сцене ``152 × 152``) с радиальным гало, тремя концентрическими кольцами, вращающейся дугой прогресса во время запуска/остановки и трёхслойной волной **White Ripple**.
-          - **Обновлённый монохромный ``UiKit``:** добавлен ``StatusPill``, полупрозрачные белые границы и отдельные непрозрачные DWM-цвета для рамки Windows 11, метод ``UiFactory.SetButtonLabel()`` (сохраняет иконки на кнопках), анимации нажатия, hover-подсветка и кликабельные уведомления ``Toast`` с иконками.
-          - **Единая машина состояний Zapret (``src/MainWindow.cs``):** общие потоки запуска/остановки с блокировкой повторных нажатий, защита от перезатирания анимаций 3-секундным опросом, живой 1-секундный счётчик аптайма и встроенный блок реальной ошибки запуска.
-          - **Редизайн главной карточки и всех страниц (``src/MainWindow.Pages.cs``, ``src/MainWindow.Network.cs``):** обновлённый «Обзор» («Локальный движок winws2 · не VPN»), ``StatusPill`` на ключевых разделах, подсветка активного DNS (``АКТИВЕН``), placeholder и счётчик записей в журнале событий, обновлённые «Настройки» и «О приложении» и подробные ``ToolTip``.
-          - **Новая монохромная иконка приложения (``src/app.ico``):** старый синий щит (``64×64``) заменён на чёткий чёрно-белый OLED-щит с молнией в 8 разрешениях (``16×16`` — ``256×256``) для рабочего стола, панели задач, установщика и системного трея.
+          - В разделе **Настройки → Интерфейс** можно выбрать одну из четырёх тем — «Графит», «Полночь», «Хвоя» и «Слива». У каждой есть миниатюра окна с выбранным цветом.
+          - Восемь акцентных цветов дают **32 сочетания**. Цвета плавно меняются без перезапуска, выбор сохраняется автоматически. Для монохромного оформления выберите «Графит» и «Белый».
+          - На вкладке **Обзор** стало больше места для имени профиля. Рядом с состоянием приложения появился индикатор, а кнопка питания показывает ход запуска и остановки.
+          - Длинные значения и подписи переносятся на следующую строку. Палитра применяется и к меню в трее.
+
+          Сетевой движок, встроенные профили и списки в этой версии не менялись.
 
           ### Установка
-          - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Setup.exe``.
+          - **Установщик (рекомендуется):** скачайте **``$($env:INST_ZIP)``**, распакуйте и запустите ``Smart-Zapret-Host-$($env:REL_TAG)-Setup.exe``.
           - **Портативная версия:** скачайте **``$($env:ZIP_NAME)``**, распакуйте в отдельную папку и запустите ``Smart-Zapret-Host.exe``.
 
           ### SHA-256
@@ -185,13 +200,5 @@ jobs:
           ZIP_NAME: ${{ env.ZIP_NAME }}
           INST_ZIP: ${{ env.INST_ZIP }}
         run: |
-          $null = gh release view $env:REL_TAG -R "${{ github.repository }}" 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:REL_TAG $env:ZIP_NAME $env:INST_ZIP -R "${{ github.repository }}" --clobber
-            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
-            gh release edit $env:REL_TAG -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
-            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
-          } else {
-            gh release create $env:REL_TAG $env:ZIP_NAME $env:INST_ZIP -R "${{ github.repository }}" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
-            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
-          }
+          gh release create $env:REL_TAG $env:ZIP_NAME $env:INST_ZIP -R "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title $env:REL_TITLE --notes-file "_release_notes.md" --latest
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

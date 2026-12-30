@@ -6,15 +6,21 @@ namespace SmartZapretHost
 {
     class DarkTrayRenderer : ToolStripProfessionalRenderer
     {
+        private static Color ToDrawing(System.Windows.Media.SolidColorBrush brush)
+        {
+            var c = brush.Color;
+            return Color.FromArgb(c.R, c.G, c.B);
+        }
+
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(10, 10, 12)))
+            using (SolidBrush b = new SolidBrush(ToDrawing(UiTheme.BgSurface)))
                 e.Graphics.FillRectangle(b, e.AffectedBounds);
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            using (Pen p = new Pen(Color.FromArgb(32, 32, 38)))
+            using (Pen p = new Pen(ToDrawing(UiTheme.BgSurfaceHover)))
                 e.Graphics.DrawRectangle(p, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
         }
 
@@ -23,7 +29,7 @@ namespace SmartZapretHost
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (e.Item.Selected && e.Item.Enabled)
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 26, 32)))
+                using (SolidBrush b = new SolidBrush(ToDrawing(UiTheme.SoftHighlightBg)))
                     e.Graphics.FillRectangle(b, 5, 2, e.Item.Width - 10, e.Item.Height - 4);
             }
         }
@@ -31,21 +37,21 @@ namespace SmartZapretHost
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             if (!e.Item.Enabled)
-                e.Item.ForeColor = Color.FromArgb(105, 105, 115);
+                e.Item.ForeColor = ToDrawing(UiTheme.TextMuted);
             else
-                e.Item.ForeColor = e.Item.Selected ? Color.White : Color.FromArgb(215, 215, 222);
+                e.Item.ForeColor = e.Item.Selected ? ToDrawing(UiTheme.Accent) : ToDrawing(UiTheme.TextPrimary);
             base.OnRenderItemText(e);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            using (Pen p = new Pen(Color.FromArgb(26, 26, 32)))
+            using (Pen p = new Pen(ToDrawing(UiTheme.SoftHighlightBg)))
                 e.Graphics.DrawLine(p, 12, e.Item.Height / 2, e.Item.Width - 12, e.Item.Height / 2);
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = Color.FromArgb(150, 150, 160);
+            e.ArrowColor = ToDrawing(UiTheme.TextSecondary);
             base.OnRenderArrow(e);
         }
     }

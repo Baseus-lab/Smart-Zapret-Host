@@ -2,6 +2,14 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.6
+
+### Appearance and layout
+- Added Graphite, Midnight, Pine and Plum window themes with live previews, eight independent accent colours and automatic saving in `settings.ini`.
+- Updated the dashboard with a wider profile picker, a compact power key and a progress indicator during state changes. Long values now wrap in the system panel.
+- Matched the tray menu to the selected palette and added keyboard support for switches.
+- Added regression checks for all 32 combinations and fallback behaviour for unknown settings.
+
 ## 2.9.5
 
 ### Changed & Added
