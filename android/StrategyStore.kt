@@ -34,6 +34,14 @@ object StrategyStore {
     const val DEFAULT_CUSTOM_ARGS = "-Kt,h -d1 -r1+s -Mh,d"
 
     val builtInPresets: List<AltPreset> = listOf(
+        AltPreset("alt8_moscow", "ALT8 · МГТС / МТС",
+            "Проверить в Москве · дробление SNI на несколько частей",
+            "-Kt,h -o1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s"),
+        AltPreset("alt9_mobile", "ALT9 · Мобильный",
+            "Кандидат для мобильных сетей · DisOOB и Split",
+            "-Kt,h -q1+s -s25+s -o5+s -As"),
+        AltPreset("alt10_tls", "ALT10 · TLS",
+            "Мягкий режим без OOB и подмены TTL", "-Kt,h -s1 -r1+s"),
         AltPreset(
             id = "alt1_auto",
             name = "ALT1 · Авто-обход (Универсальный)",
@@ -80,7 +88,7 @@ object StrategyStore {
 
     // Core domains adapted from Smart-Zapret-Host lists/list-general.txt & list-google.txt
     val defaultWhitelistDomains: List<String> = listOf(
-        "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com",
+        "telegram.org", "t.me", "telegram.me", "telegram-cdn.org", "telegra.ph", "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com",
         "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com",
         "youtube-nocookie.com", "youtubekids.com", "youtubei.googleapis.com", "youtube.googleapis.com", "ytimg.l.google.com",
         "jnn-pa.googleapis.com", "discord.com", "discord.gg", "discordapp.com",
@@ -126,11 +134,24 @@ object StrategyStore {
         )
     }
 
-    fun getSelectedPresetId(context: Context): String =
-        prefs(context).getString(KEY_ALT, builtInPresets.first().id) ?: builtInPresets.first().id
+    fun networkKey(context: Context): String {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "other"
+        return when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            else -> "other"
+        }
+    }
+
+    fun getSelectedPresetId(context: Context): String {
+        val key = networkKey(context)
+        val fallback = if (key == "cell") "alt9_mobile" else "alt1_auto"
+        return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
+    }
 
     fun setSelectedPresetId(context: Context, id: String) {
-        prefs(context).edit().putString(KEY_ALT, id).apply()
+        prefs(context).edit().putString(KEY_ALT + "_" + networkKey(context), id).apply()
     }
 
     fun getSelectedPreset(context: Context): AltPreset {
@@ -203,7 +224,7 @@ object StrategyStore {
         applyHostFilter: Boolean = true
     ): String {
         val strategyArgs = (overrideArgs ?: getSelectedPreset(context).args).trim()
-            .ifBlank { builtInPresets.first().args }
+            .ifBlank { DEFAULT_CUSTOM_ARGS }
         val base = "-i 127.0.0.1 -p $port"
         if (!applyHostFilter) return "$base $strategyArgs"
 

@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A2", 13, dim))
+        header.add(text("v2.9.7 · A3", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -255,6 +255,11 @@ class MainActivity : Activity() {
         }, height = 42, weight = 1f, left = 10)
         stratCard.add(stratBtns, 12)
         root.add(stratCard, 14)
+        root.add(text("Подключить Telegram", 15, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 14)
+            setOnClickListener { telegramDialog() }
+        }, 10, 46)
 
         root.add(text("Состояние сети", 17, white, true), 20)
         val card = column().apply {
@@ -276,7 +281,7 @@ class MainActivity : Activity() {
         hostsInfo = info("Фильтр хостов")
         root.add(card, 10)
 
-        root.add(text("Проверить 8 адресов", 14, accent, true).apply {
+        root.add(text("Проверить 11 адресов", 14, accent, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(2), 15)
             setOnClickListener {
@@ -287,6 +292,29 @@ class MainActivity : Activity() {
         }, 12, 48)
         root.add(text("Локальный VPN работает на устройстве без внешнего сервера и не скрывает IP.", 12, dim), 10)
         updateOverview()
+    }
+
+    private fun telegramDialog() {
+        val port = SmartVpn.activePort
+        if (SmartVpn.state != State.ON || port <= 0) {
+            Toast.makeText(this, "Сначала включите VPN", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Telegram · SOCKS5")
+            .setMessage("Локальный прокси 127.0.0.1:$port работает, пока включён Smart Zapret. Подтвердите подключение в Telegram. Если выключите VPN, отключите прокси и в Telegram. При блокировке IP этот вариант может не помочь.")
+            .setPositiveButton("Открыть Telegram") { _, _ ->
+                if (SmartVpn.activePort == port && SmartVpn.state == State.ON) {
+                    val uri = Uri.parse("tg://socks?server=127.0.0.1&port=$port")
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.onFailure {
+                        Toast.makeText(this, "Telegram не найден. Введите адрес и порт вручную.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNeutralButton("Telegram Web") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://web.telegram.org/k/"))) }
+            }
+            .setNegativeButton("Закрыть", null).show()
     }
 
     private fun updateOverview() {
@@ -314,8 +342,9 @@ class MainActivity : Activity() {
             it.invalidate()
         }
         val preset = StrategyStore.getSelectedPreset(this)
-        activeAltTitle?.text = preset.name
-        activeAltSub?.text = preset.subtitle
+        activeAltTitle?.text = if (state == State.ON) SmartVpn.activePresetName else preset.name
+        activeAltSub?.text = if (state == State.ON && SmartVpn.activePresetName != preset.name)
+            "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else preset.subtitle
         hostsInfo?.text = StrategyStore.hostsSummary(this)
 
         val cm = getSystemService(ConnectivityManager::class.java)
@@ -347,7 +376,7 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("Проверяет 8 адресов и подбирает лучшую стратегию ByeDPI.", 12, dim)
+        val summaryLbl = text("11 адресов · до 3 проверок YouTube на профиль. Telegram Web проверяется отдельно от чатов.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
         ctrl.add(Switch(this).apply {
@@ -621,7 +650,7 @@ class MainActivity : Activity() {
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
-        diagSummaryLabel?.text = "Проверка 8 адресов ($modeNote)…"
+        diagSummaryLabel?.text = "Проверка 11 адресов ($modeNote)…"
         DiagnosticsEngine.targets.forEach { t ->
             serviceBadges[t.label]?.apply { text = "Проверка…"; setTextColor(accent) }
             serviceDetails[t.label]?.text = "Выполняется HTTPS-запрос…"
@@ -646,7 +675,7 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.2")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.3")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
                 appendLine("Профиль: ${StrategyStore.getSelectedPreset(this@MainActivity).name}")
                 appendLine("Режим проверки: $modeNote")
@@ -694,7 +723,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приложение по очереди проверит 7 стратегий ByeDPI на 8 адресах (YouTube, Discord и др.) и выберет лучшую. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
+            .setMessage("Приложение по очереди проверит 10 стратегий на 11 адресах. Для YouTube — до трёх попыток. Возможен расход мобильного трафика. Профиль сохраняется отдельно для Wi-Fi и мобильной сети. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
@@ -878,7 +907,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A2", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A3", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

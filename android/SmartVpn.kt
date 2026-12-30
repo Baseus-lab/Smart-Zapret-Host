@@ -99,10 +99,17 @@ class SmartVpn : VpnService() {
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
-            val port = ServerSocket(0, 1, loopback).use { it.localPort }
+            val store = getSharedPreferences("telegram", MODE_PRIVATE)
+            val saved = store.getInt("port", 0)
+            val port = try {
+                ServerSocket(saved, 1, loopback).use { it.localPort }
+            } catch (_: java.net.BindException) {
+                ServerSocket(0, 1, loopback).use { it.localPort }
+            }
+            store.edit().putInt("port", port).apply()
             val preset = StrategyStore.getSelectedPreset(this)
             activePresetName = preset.name
-            val cmd = StrategyStore.buildCommandLine(this, port)
+            val cmd = StrategyStore.buildCommandLine(this, port, preset.args)
             Log.i("SmartVPN", "Starting ByeDPI preset=${preset.id} mode=${StrategyStore.getHostFilterMode(this)}")
             val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()

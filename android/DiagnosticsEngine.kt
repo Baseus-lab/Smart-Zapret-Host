@@ -54,8 +54,11 @@ object DiagnosticsEngine {
     val targets: List<ServiceTarget> = listOf(
         ServiceTarget("YouTube", "https://www.youtube.com/generate_204", 4),
         ServiceTarget("YouTube API", "https://youtubei.googleapis.com/", 3),
-        ServiceTarget("YouTube · обложки", "https://i.ytimg.com/vi/aqz-KE-bpKQ/default.jpg", 3),
-        ServiceTarget("Discord", "https://discord.com", 10),
+        ServiceTarget("YouTube · обложки", "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg", 3),
+        ServiceTarget("Googlevideo · HTTPS", "https://redirector.googlevideo.com/report_mapping", 3),
+        ServiceTarget("Telegram Web", "https://web.telegram.org/k/", 3),
+        ServiceTarget("Telegram · ссылки", "https://t.me/telegram", 1),
+        ServiceTarget("Discord", "https://discord.com", 2),
         ServiceTarget("Roblox CDN", "https://tr.rbxcdn.com", 1),
         ServiceTarget("The Isle API", "https://api.findtheisle.com", 1),
         ServiceTarget("Epic Online Services", "https://api.epicgames.dev/", 1),
@@ -80,16 +83,35 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.2")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.3")
             conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
+            val thumbnail = target.label == "YouTube · обложки"
+            var bytes = 0
+            if (thumbnail && code == 200) {
+                val buffer = ByteArray(4096)
+                conn.inputStream.use { stream ->
+                    while (bytes < 65536) {
+                        if (SystemClock.elapsedRealtime() - start > timeoutMs) throw java.net.SocketTimeoutException()
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        bytes += n
+                    }
+                }
+            }
             val ms = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
             val reachable = when (target.label) {
                 "YouTube" -> code == 204
-                "YouTube · обложки" -> code == 200 && conn.contentType.orEmpty().startsWith("image/")
+                "YouTube · обложки" -> code == 200 && bytes >= 2048 &&
+                    (conn.contentLength <= 0 || bytes >= minOf(65536, conn.contentLength)) &&
+                    conn.contentType.orEmpty().startsWith("image/")
+                "Telegram Web", "Telegram · ссылки" -> code in 200..399
+                "Googlevideo · HTTPS" -> code in 200..399 || code == 404
+                "YouTube API" -> code in 200..399 || code == 404
                 else -> code in 200..399 || code in listOf(400, 401, 403, 404, 405)
             }
             val note = when {
+                thumbnail && reachable -> " · ${bytes / 1024} КБ"
                 !reachable -> " (неожиданный ответ)"
                 code in 400..499 -> " (TLS/HTTP доступен)"
                 code >= 500 -> " (ошибка сервера; TLS доступен)"
@@ -134,11 +156,12 @@ object DiagnosticsEngine {
         proxyPort: Int?,
         timeoutMs: Int = 5500,
         retries: Int = 1,
+        checks: List<ServiceTarget> = targets,
         onEach: ((ServiceResult) -> Unit)? = null
     ): List<ServiceResult> {
-        val pool = Executors.newFixedThreadPool(targets.size)
+        val pool = Executors.newFixedThreadPool(checks.size)
         return try {
-            val futures = targets.map { target ->
+            val futures = checks.map { target ->
                 pool.submit(Callable {
                     val res = probeWithRetry(target, proxyPort, timeoutMs, retries)
                     onEach?.invoke(res)
@@ -192,7 +215,12 @@ object DiagnosticsEngine {
         onProgress: (AutoPickProgress) -> Unit,
         isCancelled: () -> Boolean
     ): AutoPickResult = runBlocking {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val network = cm.activeNetwork
         val presets = StrategyStore.builtInPresets
+        val core = targets.take(4)
+        var bestPasses = 0
+        var bestExtras = -1
         var bestPreset: AltPreset? = null
         var bestScore = -1
         var bestOkCount = 0
@@ -248,26 +276,40 @@ object DiagnosticsEngine {
                         index = index + 1,
                         total = presets.size,
                         presetName = preset.name,
-                        detail = "Проверка 8 адресов…"
+                        detail = "Проверка YouTube, Telegram и других сервисов…"
                     )
                 )
 
                 val results = withContext(Dispatchers.IO) {
-                    diagnoseAll(proxyPort = port, timeoutMs = 4000, retries = 0)
+                    diagnoseAll(proxyPort = port, timeoutMs = 3500, retries = 0)
                 }
-                val score = results.zip(targets).sumOf { (r, t) -> if (r.ok) t.weight else 0 }
-                val okCount = results.count { it.ok }
-                val totalLatency = results.filter { it.ok }.sumOf { it.elapsedMs }
-                breakdown.add("${preset.name}: $okCount/${targets.size} (баллы $score/$maxScore)")
-
-                val hasYoutube = results.take(3).all { it.ok }
-                if (hasYoutube && (score > bestScore || (score == bestScore && totalLatency < bestLatency))) {
-                    bestScore = score
-                    bestOkCount = okCount
-                    bestLatency = totalLatency
+                val samples = mutableListOf(results.take(core.size))
+                for (round in 2..3) {
+                    if (isCancelled() || cm.activeNetwork != network) break
+                    if (samples.count { row -> row.any { !it.ok } } >= 2) break
+                    onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "YouTube · попытка $round/3"))
+                    delay(300)
+                    samples.add(withContext(Dispatchers.IO) {
+                        diagnoseAll(port, 3500, 0, checks = core)
+                    })
+                }
+                val passed = samples.filter { row -> row.all { it.ok } }
+                val extras = results.drop(core.size).zip(targets.drop(core.size)).sumOf { (r,t) -> if (r.ok) t.weight else 0 }
+                val worst = passed.maxOfOrNull { row -> row.maxOf { it.elapsedMs } } ?: Long.MAX_VALUE
+                val tg = results.first { it.label == "Telegram Web" }.ok
+                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web ${if (tg) "✓" else "—"}")
+                // Rank reliability before extra services, then worst successful request time.
+                if (passed.size >= 2 && (passed.size > bestPasses ||
+                        (passed.size == bestPasses && (extras > bestExtras ||
+                            (extras == bestExtras && worst < bestLatency))))) {
+                    bestPasses = passed.size
+                    bestExtras = extras
+                    bestScore = core.sumOf { it.weight } + extras
+                    bestOkCount = core.size + results.drop(core.size).count { it.ok }
+                    bestLatency = worst
                     bestPreset = preset
                 }
-                if (okCount == targets.size) break
+                if (cm.activeNetwork != network) break
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     runCatching { proxy.stopProxy() }
@@ -277,18 +319,20 @@ object DiagnosticsEngine {
             }
         }
 
+        val changed = cm.activeNetwork != network || network == null
         val verdict = when {
+            changed -> "Сеть изменилась или недоступна. Повторите подбор. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен пользователем."
-            bestPreset != null && bestScore >= 20 ->
-                "Найден рабочий профиль: «${bestPreset.name}» ($bestOkCount из ${targets.size} сервисов доступны)."
+            bestPreset != null && bestPasses == 3 ->
+                "YouTube 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} сервисов доступны)."
             bestPreset != null && bestScore >= 10 ->
-                "Работает частично: «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
+                "YouTube 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
             else ->
-                "Ни одна стратегия не прошла все проверки YouTube. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
+                "Нет двух успешных проверок YouTube у одного профиля. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
         }
 
         AutoPickResult(
-            bestPreset = if (bestScore >= 10 && !isCancelled()) bestPreset else null,
+            bestPreset = if (!changed && bestPasses >= 2 && !isCancelled()) bestPreset else null,
             bestScore = bestScore.coerceAtLeast(0),
             maxScore = maxScore,
             okCount = bestOkCount,
