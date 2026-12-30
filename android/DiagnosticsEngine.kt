@@ -52,7 +52,9 @@ data class AutoPickResult(
 
 object DiagnosticsEngine {
     val targets: List<ServiceTarget> = listOf(
-        ServiceTarget("YouTube", "https://www.youtube.com", 10),
+        ServiceTarget("YouTube", "https://www.youtube.com/generate_204", 4),
+        ServiceTarget("YouTube API", "https://youtubei.googleapis.com/", 3),
+        ServiceTarget("YouTube · обложки", "https://i.ytimg.com/vi/aqz-KE-bpKQ/default.jpg", 3),
         ServiceTarget("Discord", "https://discord.com", 10),
         ServiceTarget("Roblox CDN", "https://tr.rbxcdn.com", 1),
         ServiceTarget("The Isle API", "https://api.findtheisle.com", 1),
@@ -76,13 +78,19 @@ object DiagnosticsEngine {
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
             conn.requestMethod = "GET"
-            conn.instanceFollowRedirects = true
+            conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.6")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.2")
             conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
             val ms = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
+            val reachable = when (target.label) {
+                "YouTube" -> code == 204
+                "YouTube · обложки" -> code == 200 && conn.contentType.orEmpty().startsWith("image/")
+                else -> code in 200..399 || code in listOf(400, 401, 403, 404, 405)
+            }
             val note = when {
+                !reachable -> " (неожиданный ответ)"
                 code in 400..499 -> " (TLS/HTTP доступен)"
                 code >= 500 -> " (ошибка сервера; TLS доступен)"
                 else -> ""
@@ -90,7 +98,7 @@ object DiagnosticsEngine {
             ServiceResult(
                 label = target.label,
                 url = target.url,
-                ok = true,
+                ok = reachable,
                 statusCode = code,
                 elapsedMs = ms,
                 summary = "HTTP $code · $ms мс$note"
@@ -173,7 +181,7 @@ object DiagnosticsEngine {
         val preset = StrategyStore.getSelectedPreset(context)
         val header = "Профиль: ${preset.name}\nХосты: ${StrategyStore.hostsSummary(context)}"
         return if (problems.isEmpty()) {
-            "$header\n\nПроблем не найдено: локальный VPN активен, все проверенные сервисы отвечают."
+            "$header\n\nПроверенные узлы отвечают. Воспроизведение видео нужно проверить в YouTube."
         } else {
             "$header\n\n" + problems.joinToString("\n\n")
         }
@@ -240,7 +248,7 @@ object DiagnosticsEngine {
                         index = index + 1,
                         total = presets.size,
                         presetName = preset.name,
-                        detail = "Проверка 6 сервисов…"
+                        detail = "Проверка 8 адресов…"
                     )
                 )
 
@@ -252,7 +260,8 @@ object DiagnosticsEngine {
                 val totalLatency = results.filter { it.ok }.sumOf { it.elapsedMs }
                 breakdown.add("${preset.name}: $okCount/${targets.size} (баллы $score/$maxScore)")
 
-                if (score > bestScore || (score == bestScore && totalLatency < bestLatency)) {
+                val hasYoutube = results.take(3).all { it.ok }
+                if (hasYoutube && (score > bestScore || (score == bestScore && totalLatency < bestLatency))) {
                     bestScore = score
                     bestOkCount = okCount
                     bestLatency = totalLatency
@@ -275,7 +284,7 @@ object DiagnosticsEngine {
             bestPreset != null && bestScore >= 10 ->
                 "Работает частично: «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
             else ->
-                "Ни одна стратегия не открыла YouTube и Discord. Проверьте сеть, DNS или «Что не так?»."
+                "Ни одна стратегия не прошла все проверки YouTube. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
         }
 
         AutoPickResult(

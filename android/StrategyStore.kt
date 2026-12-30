@@ -82,7 +82,7 @@ object StrategyStore {
     val defaultWhitelistDomains: List<String> = listOf(
         "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com",
         "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com",
-        "youtube-nocookie.com", "youtubekids.com", "youtubei.googleapis.com",
+        "youtube-nocookie.com", "youtubekids.com", "youtubei.googleapis.com", "youtube.googleapis.com", "ytimg.l.google.com",
         "jnn-pa.googleapis.com", "discord.com", "discord.gg", "discordapp.com",
         "discordapp.net", "discordcdn.com", "discord.media", "discord.app",
         "discord.co", "discord.dev", "discord.gift", "discord.gifts",
@@ -109,6 +109,11 @@ object StrategyStore {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_tcp", true)
+    fun setMediaTcp(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("media_tcp", enabled).apply()
+    }
 
     fun allPresets(context: Context): List<AltPreset> {
         val customArgs = getCustomArgs(context)

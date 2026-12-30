@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7", 13, dim))
+        header.add(text("v2.9.7 · A2", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -276,7 +276,7 @@ class MainActivity : Activity() {
         hostsInfo = info("Фильтр хостов")
         root.add(card, 10)
 
-        root.add(text("Проверить 6 сервисов", 14, accent, true).apply {
+        root.add(text("Проверить 8 адресов", 14, accent, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(2), 15)
             setOnClickListener {
@@ -347,9 +347,24 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("Проверяет 6 ключевых сервисов и подбирает лучшую стратегию ByeDPI.", 12, dim)
+        val summaryLbl = text("Проверяет 8 адресов и подбирает лучшую стратегию ByeDPI.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
+        ctrl.add(Switch(this).apply {
+            text = "Видео через TCP"
+            setTextColor(white)
+            isChecked = StrategyStore.mediaTcp(this@MainActivity)
+            setOnCheckedChangeListener { button, enabled ->
+                if (autoPickRunning || diagRunning) {
+                    button.isChecked = StrategyStore.mediaTcp(this@MainActivity)
+                    Toast.makeText(this@MainActivity, "Дождитесь окончания проверки", Toast.LENGTH_SHORT).show()
+                } else {
+                    StrategyStore.setMediaTcp(this@MainActivity, enabled)
+                    restartVpnIfRunning("Заново откройте YouTube")
+                }
+            }
+        }, 12, 48)
+        ctrl.add(text("Ограничивает запуск QUIC на UDP/443 для всех приложений в VPN. Если связь ухудшилась, отключите режим. Проверка HTTPS не тестирует воспроизведение.", 12, dim), 4)
 
         val pickBtn = text(if (autoPickRunning) "Остановить автоподбор" else "Подобрать стратегию (Авто)", 14, color(0), true).apply {
             gravity = Gravity.CENTER
@@ -606,7 +621,7 @@ class MainActivity : Activity() {
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
-        diagSummaryLabel?.text = "Проверка 6 сервисов ($modeNote)…"
+        diagSummaryLabel?.text = "Проверка 8 адресов ($modeNote)…"
         DiagnosticsEngine.targets.forEach { t ->
             serviceBadges[t.label]?.apply { text = "Проверка…"; setTextColor(accent) }
             serviceDetails[t.label]?.text = "Выполняется HTTPS-запрос…"
@@ -631,7 +646,8 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.2")
+                appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
                 appendLine("Профиль: ${StrategyStore.getSelectedPreset(this@MainActivity).name}")
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
@@ -678,7 +694,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приложение по очереди проверит 7 стратегий ByeDPI на 6 сервисах (YouTube, Discord и др.) и выберет лучшую. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
+            .setMessage("Приложение по очереди проверит 7 стратегий ByeDPI на 8 адресах (YouTube, Discord и др.) и выберет лучшую. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
@@ -705,7 +721,9 @@ class MainActivity : Activity() {
                 }
             }
 
-            val result = DiagnosticsEngine.runAutoPick(
+            val result = try {
+                check(SmartVpn.state == State.OFF || SmartVpn.state == State.ERROR)
+                DiagnosticsEngine.runAutoPick(
                 context = applicationContext,
                 onProgress = { p ->
                     val line = "[${p.index}/${p.total}] ${p.presetName} · ${p.detail}"
@@ -717,7 +735,11 @@ class MainActivity : Activity() {
                     }
                 },
                 isCancelled = { autoPickCancel.get() || isDestroyed }
-            )
+                )
+            } catch (e: Exception) {
+                AutoPickResult(null, 0, DiagnosticsEngine.maxScore, 0, DiagnosticsEngine.targets.size,
+                    "Автоподбор прерван. Профиль не изменён.", listOf(e.javaClass.simpleName))
+            }
 
             val chosen = result.bestPreset
             if (chosen != null) {
@@ -732,7 +754,7 @@ class MainActivity : Activity() {
                 autoPickProgress?.visibility = View.GONE
                 if (tab == 1) page(false) else updateOverview()
 
-                if (wasVpnRunning && chosen != null) {
+                if (wasVpnRunning && SmartVpn.state == State.OFF) {
                     prepareVpn()
                 }
 
@@ -856,7 +878,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A2", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -14,6 +14,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 
 class SmartVpn : VpnService() {
+    private external fun setMediaTcp(on: Boolean)
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile var state = State.OFF
@@ -106,6 +107,7 @@ class SmartVpn : VpnService() {
             val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()
             proxy = engine
+            setMediaTcp(StrategyStore.mediaTcp(this))
             worker = scope.launch(Dispatchers.IO) {
                 try {
                     engine.startProxy(options) { ready.complete(Unit) }
@@ -120,15 +122,16 @@ class SmartVpn : VpnService() {
             if (stop.isCompleted) return stop.await()
             activePort = port
             config.writeText("""
+                tunnel:
+                  mtu: 1400
                 misc:
                   task-stack-size: 81920
                 socks5:
-                  mtu: 8500
                   address: 127.0.0.1
                   port: $port
                   udp: udp
             """.trimIndent() + "\n")
-            val builder = Builder().setSession("Smart Zapret Host")
+            val builder = Builder().setMtu(1400).setSession("Smart Zapret Host")
                 .setConfigureIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .addAddress("10.10.10.10", 32).addRoute("0.0.0.0", 0)
