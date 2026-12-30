@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview"
+package = "io.github.baseuslab.smartzapret.preview3"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -72,6 +72,14 @@ try:
     wait("Подключено")
     time.sleep(2)
     snap("connected")
+    shell("input","swipe","540","1600","540","1000","400")
+    tap("Подключить Telegram")
+    wait("Telegram · SOCKS5")
+    tg = next(n["text"] for n in ui() if "127.0.0.1:" in n["text"])
+    port = re.search(r"127\.0\.0\.1:(\d+)", tg).group(1)
+    print("Telegram local SOCKS5 link configured",flush=True)
+    snap("telegram")
+    tap("Закрыть")
     tap("Диагностика")
     assert any(n["checked"] == "true" and "Switch" in n["class"] for n in ui())
     tap(next(n["text"] for n in ui() if "Switch" in n["class"]))
@@ -82,6 +90,24 @@ try:
     wait("Подключено")
     assert re.search(r"Transports:[^\n]*VPN|TRANSPORT_VPN|type: VPN", shell("dumpsys","connectivity"))
     print("VPN network registered",flush=True)
+    tap("Диагностика")
+    tap("Подобрать стратегию (Авто)")
+    tap("Начать")
+    wait("Результат автоподбора",duration=300)
+    report = " ".join(n.get("text","") for n in ui())
+    print("Autopick result",report[:1650],flush=True)
+    assert "Автоподбор прерван" not in report and "ALT8" in report, report
+    snap("autopick")
+    tap("ОК","OK","android:id/button1")
+    tap("Обзор")
+    wait("Подключено")
+    shell("input","swipe","540","1600","540","1000","400")
+    tap("Подключить Telegram")
+    wait("Telegram · SOCKS5")
+    assert any("127.0.0.1:"+port in n.get("text","") for n in ui())
+    tap("Закрыть")
+    tap("Диагностика")
+    tap("Обзор")
     tap("Отключить")
     wait("Отключено")
     tap("Подключить")
@@ -101,4 +127,4 @@ except Exception:
     print(shell("dumpsys","connectivity")[:2600])
     raise
 finally:
-    print(adb("logcat","-d","-s","SmartVPN:I","AndroidRuntime:E","libc:F","Vpn:E")[-5500:])
+    print(adb("logcat","-d","-s","SmartVPN:I","SmartDiag:W","AndroidRuntime:E","libc:F","Vpn:E")[-5500:])
