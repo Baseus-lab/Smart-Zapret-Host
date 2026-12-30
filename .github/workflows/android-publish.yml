@@ -11,7 +11,7 @@ env:
   SOURCE: Smart-Zapret-Host-v2.9.6-android-source.tar.gz
 jobs:
   emulator:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,8 @@ jobs:
           python3 android-check/assemble.py
           sha256sum "$SOURCE" > android-source.sha256
           echo 'a5596268602f17a6b77e69f469f119b66cec9992f862ce2f8ddbd1db59e6aa45  Smart-Zapret-Host-v2.9.6-android.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$APK"
       - name: Enable hardware acceleration on hosted runner
         run: |
           sudo chown "$(id -un)" /dev/kvm
@@ -58,7 +59,7 @@ jobs:
 
   attach:
     needs: emulator
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.ref == 'refs/heads/android/v2.9.6' && github.event.head_commit.message == 'Test and publish the signed Android edition of v2.9.6'
     permissions:
       contents: write
@@ -76,7 +77,9 @@ jobs:
           test "$(gh api "$repo/git/ref/tags/v2.9.6" --jq .object.sha)" = "8a09c9b7cad1b61e4cd992c6457e97354a0fff63"
           test "$(gh api "$repo/releases/tags/v2.9.6" --jq .id)" = 503973282
           for file in "$SOURCE" "$APK"; do
-            gh release upload v2.9.6 "$file" -R "$GITHUB_REPOSITORY"
+            if ! gh api "$repo/releases/503973282" | jq -e --arg file "$file" 'any(.assets[]; .name==$file)' > /dev/null; then
+              gh release upload v2.9.6 "$file" -R "$GITHUB_REPOSITORY"
+            fi
             digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
             gh api "$repo/releases/503973282" | jq -e --arg file "$file" --arg digest "$digest" '.assets[] | select(.name==$file and .digest==$digest and .state=="uploaded")'
           done
