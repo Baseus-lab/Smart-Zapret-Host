@@ -23,7 +23,7 @@ jobs:
         run: python3 android/prepare.py mobile
       - name: Android toolchain
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
       - name: Build universal APK
         working-directory: mobile
         run: bash gradlew --no-daemon --max-workers=3 :app:assembleRelease
