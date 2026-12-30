@@ -1,0 +1,346 @@
+"""Smart Zapret Host, Linux desktop."""
+import queue
+import threading
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+
+import core
+
+WHITE = "#f2f4fa"
+DIM = "#adb6c6"
+PAGES = ("Обзор", "Сеть и hosts", "Журнал", "Настройки")
+ICONS = (
+    ((0, 7), (8, 0), (16, 7), (16, 16), (10, 16), (10, 10), (6, 10), (6, 16), (0, 16), (0, 7)),
+    ((0, 9), (4, 9), (7, 1), (10, 16), (13, 9), (17, 9)),
+    ((0, 2), (16, 2), None, (0, 8), (13, 8), None, (0, 14), (8, 14)),
+    ((3, 0), (3, 16), None, (9, 0), (9, 16), None, (15, 0), (15, 16),
+     None, (1, 5), (5, 5), None, (7, 11), (11, 11), None, (13, 5), (17, 5)),
+)
+
+
+def blend(a, b, amount):
+    values = (round(int(a[i:i+2], 16)*(1-amount) + int(b[i:i+2], 16)*amount) for i in (1, 3, 5))
+    return "#%02x%02x%02x" % tuple(values)
+
+
+class Panel:
+    def __init__(self, root, settings, override=None):
+        self.root, self.settings, self.override = root, settings, override
+        root.title("Smart Zapret Host  •  Linux")
+        root.minsize(800, 480)
+        root.geometry("%dx%d" % (min(1060, root.winfo_screenwidth()-40),
+                                 min(640, root.winfo_screenheight()-90)))
+        self.canvas = tk.Canvas(root, highlightthickness=0, bg=self.colors()[0], takefocus=True)
+        self.canvas.pack(fill="both", expand=True)
+        self.family = tkfont.nametofont("TkDefaultFont").actual("family")
+        self.output = tk.Text(root, wrap="word", borderwidth=0, padx=14, pady=12,
+                              highlightthickness=0, spacing3=4, state="disabled", takefocus=False)
+        self.scroll = tk.Scrollbar(root, command=self.output.yview, takefocus=False)
+        self.output.configure(yscrollcommand=self.scroll.set)
+        self.page, self.focus, self.targets = 0, -1, []
+        self.palette, self.timer = self.colors(), None
+        self.service = ("—", "—", "unknown", "")
+        self.net = ([], [], None)
+        self.os_name = core.metadata()
+        self.updated, self.notice, self.busy = "—", "", ""
+        self.results = queue.Queue()
+        self.canvas.bind("<Configure>", self.draw)
+        self.canvas.bind("<Motion>", self.motion)
+        self.canvas.bind("<Button-1>", self.click)
+        for key in ("<Tab>", "<Shift-Tab>", "<ISO_Left_Tab>", "<Return>", "<space>"):
+            root.bind(key, self.key)
+        root.bind("<F5>", lambda _: self.refresh(log=self.page == 2))
+        root.bind("<Escape>", lambda _: self.navigate(0))
+        self.canvas.focus_set()
+        self.refresh()
+        self.poll()
+        self.auto_refresh()
+
+    def colors(self):
+        return core.THEMES[self.settings["theme"]] + (core.ACCENTS[self.settings["accent"]],)
+
+    def preferred(self):
+        return self.override or self.settings["service"]
+
+    def choose(self, key, value):
+        if key == "service":
+            if self.busy:
+                return
+            self.override = None
+        self.settings[key] = value
+        self.notice = ""
+        try:
+            core.save(self.settings)
+        except OSError as exc:
+            self.notice = "Не удалось сохранить: " + str(exc)
+        if key == "service":
+            self.refresh()
+            return
+        if self.timer:
+            self.root.after_cancel(self.timer)
+        start, end, t = self.palette, self.colors(), time.monotonic()
+
+        def fade():
+            p = min(1.0, (time.monotonic()-t)/0.31)
+            self.palette = tuple(blend(a, b, p*p*(3-2*p)) for a, b in zip(start, end))
+            self.draw()
+            self.timer = self.root.after(16, fade) if p < 1 else None
+        fade()
+
+    def navigate(self, page):
+        self.page, self.focus = page, -1
+        self.notice = ""
+        self.draw()
+        if page == 2:
+            self.set_text("Чтение журнала…")
+            if not self.busy:
+                self.refresh(log=True)
+
+    def refresh(self, action=None, log=False):
+        if self.busy:
+            return
+        self.focus = -1
+        self.busy = "Выполняется…" if action else "Обновление…"
+        pref, name = self.preferred(), self.service[0]
+        self.draw()
+
+        def work():
+            try:
+                msg = None
+                if action == "dns":
+                    msg = core.check_dns()[1]
+                elif action:
+                    ok, info = core.change(name, action, gui=True)
+                    msg = name + " · " + info
+                service = core.detect(pref)
+                journal = core.logs(service[0]) if log else None
+                self.results.put((service, core.network(), msg, journal))
+            except Exception as exc:
+                self.results.put((None, None, str(exc), "Ошибка чтения данных"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def poll(self):
+        try:
+            service, net, msg, journal = self.results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.focus = -1
+            self.busy = ""
+            if service:
+                self.service, self.net, self.updated = service, net, core.stamp()
+            if msg:
+                self.notice = msg
+            if self.page == 2:
+                if journal is None:
+                    self.refresh(log=True)
+                else:
+                    self.set_text(journal)
+            self.draw()
+        self.root.after(80, self.poll)
+
+    def auto_refresh(self):
+        if self.page in (0, 1) and not self.busy:
+            self.refresh()
+        self.root.after(10000, self.auto_refresh)
+
+    def set_text(self, value):
+        if value == self.output.get("1.0", "end-1c"):
+            return
+        self.output.config(state="normal")
+        self.output.delete("1.0", "end")
+        self.output.insert("1.0", value)
+        self.output.config(state="disabled")
+
+    def hit(self, event):
+        x, y = event.x/self.s, event.y/self.s
+        return next((i for i, (l, t, r, b, fn) in enumerate(self.targets)
+                     if l <= x <= r and t <= y <= b), -1)
+
+    def motion(self, event):
+        self.canvas.config(cursor="hand2" if self.hit(event) >= 0 else "")
+
+    def click(self, event):
+        self.canvas.focus_set()
+        self.focus = -1
+        i = self.hit(event)
+        if i >= 0:
+            self.targets[i][-1]()
+
+    def key(self, event):
+        if not self.targets:
+            return
+        if event.keysym in ("Return", "space"):
+            if 0 <= self.focus < len(self.targets):
+                self.targets[self.focus][-1]()
+        else:
+            reverse = event.state & 1 or event.keysym == "ISO_Left_Tab"
+            self.focus = (self.focus + (-1 if reverse else 1)) % len(self.targets)
+            self.draw()
+        return "break"
+
+    def target(self, x, y, w, h, fn):
+        if len(self.targets) == self.focus:
+            self.canvas.create_rectangle((x-2)*self.s, (y-2)*self.s, (x+w+2)*self.s,
+                                         (y+h+2)*self.s, outline=self.accent, dash=(3, 2))
+        self.targets.append((x, y, x+w, y+h, fn))
+
+    def rect(self, x, y, w, h, color, radius=10):
+        r = min(radius, h/2, w/2)
+        pts = [x+r,y, x+w-r,y, x+w,y, x+w,y+r, x+w,y+h-r, x+w,y+h,
+               x+w-r,y+h, x+r,y+h, x,y+h, x,y+h-r, x,y+r, x,y]
+        self.canvas.create_polygon([a*self.s for a in pts], smooth=True, fill=color, outline="")
+
+    def label(self, x, y, value, size=14, color=WHITE, bold=False, anchor="w", limit=None):
+        font = (self.family, -round(size*self.s), "bold" if bold else "normal")
+        value = " ".join(str(value).split())
+        if limit:
+            measure = lambda v: self.root.tk.call("font", "measure", font, v)
+            value = value[:240]
+            if measure(value) > limit*self.s:
+                while value and measure(value+"…") > limit*self.s:
+                    value = value[:-1]
+                value += "…"
+        self.canvas.create_text(x*self.s, y*self.s, text=value, anchor=anchor, font=font, fill=color)
+
+    def circle(self, x, y, r, color, outline=""):
+        self.canvas.create_oval((x-r)*self.s, (y-r)*self.s, (x+r)*self.s, (y+r)*self.s,
+                                fill=color, outline=outline, width=2)
+
+    def line(self, points, color, width=1.5):
+        self.canvas.create_line([a*self.s for pt in points for a in pt], fill=color,
+                                width=width*self.s, joinstyle="round", capstyle="round")
+
+    def button(self, x, y, w, title, fn, enabled=True, selected=False):
+        self.rect(x, y, w, 38, self.accent if selected else self.raised, 8)
+        self.label(x+w/2, y+19, title, 13, self.bg if selected else WHITE if enabled else DIM,
+                   True, "center", w-12)
+        if enabled:
+            self.target(x, y, w, 38, fn)
+
+    def draw(self, event=None):
+        c = self.canvas
+        self.s = max(.8, min(c.winfo_width()/960, c.winfo_height()/570, 1.65))
+        w, h = max(960, c.winfo_width()/self.s), max(570, c.winfo_height()/self.s)
+        self.bg, self.card, self.raised, self.accent = self.palette
+        self.targets = []
+        c.delete("all")
+        c.config(bg=self.bg)
+        self.rect(0, 0, 210, h, blend(self.bg, "#000000", .18), 0)
+        self.rect(209, 0, 1, h, self.raised, 0)
+        self.rect(18, 22, 36, 36, self.raised)
+        self.line([(28,33),(36,30),(44,33),(43,43),(36,49),(29,43),(28,33)], self.accent, 2)
+        self.label(66, 31, "Smart Zapret", 16, WHITE, True)
+        self.label(66, 51, "v" + core.VERSION + "  ·  Linux", 12, DIM)
+        for i, title in enumerate(PAGES):
+            y = 93 + 50*i
+            color = self.accent if i == self.page else DIM
+            if i == self.page:
+                self.rect(14, y, 182, 41, blend(self.bg, color, .13))
+                self.rect(14, y+11, 3, 19, color)
+            seg = []
+            for point in ICONS[i] + (None,):
+                if point:
+                    seg.append((29+point[0], y+12+point[1]))
+                else:
+                    self.line(seg, color)
+                    seg = []
+            self.label(60, y+20, title, 14, color, i == self.page)
+            self.target(14, y, 182, 41, lambda index=i: self.navigate(index))
+        name, manager, state, detail = self.service
+        dot = {"active": "#72e0af", "failed": "#ff9d98"}.get(state, DIM)
+        self.circle(27, h-33, 4, dot)
+        self.label(41, h-33, core.STATE[state], 12, DIM, limit=157)
+        self.label(239, 42, PAGES[self.page], 25, WHITE, True)
+        if self.page != 3:
+            self.button(w-168, 24, 140, self.busy or "Обновить", lambda: self.refresh(log=self.page == 2), not self.busy)
+        self.label(239, h-24, self.notice or "Обновлено в " + self.updated, 13,
+                   self.accent if self.notice else DIM, limit=w-266)
+        if self.page not in (1, 2):
+            self.output.place_forget()
+            self.scroll.place_forget()
+        if self.page == 0:
+            self.dashboard(w, h, name, manager, state, detail, dot)
+        elif self.page == 3:
+            self.preferences(w)
+        else:
+            y = 86
+            if self.page == 1:
+                dev, dns, hosts = self.net
+                self.label(239, 104, "DNS  ·  " + (", ".join(dns) or "—"), 15, limit=w-450)
+                self.button(w-200, 85, 172, "Тест example.org", lambda: self.refresh("dns"), not self.busy)
+                self.label(239, 150, "/etc/hosts   ·   только чтение", 14, DIM)
+                self.set_text("\n".join(hosts) if hosts is not None else "Нет доступа к /etc/hosts")
+                y = 173
+            self.output.config(bg=self.card, fg=WHITE, selectbackground=self.raised,
+                               font=("monospace", -round(14*self.s)))
+            self.output.place(x=239*self.s, y=y*self.s, width=(w-267)*self.s-16, height=(h-y-52)*self.s)
+            self.scroll.place(x=(w-28)*self.s-16, y=y*self.s, width=16, height=(h-y-52)*self.s)
+
+    def dashboard(self, w, h, name, manager, state, detail, dot):
+        on = state == "active"
+        self.rect(238, 86, w-266, 176, self.card, 17)
+        self.circle(269, 131, 5, dot)
+        self.label(285, 130, core.STATE[state], 23, WHITE, True)
+        subtitle = name + "   ·   " + manager
+        if state == "missing":
+            subtitle = "Нужна установленная служба " + ("zapret2 или zapret" if self.preferred()=="auto" else name)
+        self.label(264, 166, detail or subtitle, 14, DIM, limit=w-480)
+        self.button(264, 200, 185, "Выбрать службу", lambda: self.navigate(3))
+        if on:
+            self.button(462, 200, 157, "Перезапустить", lambda: self.refresh("restart"), not self.busy)
+        x, y = w-126, 158
+        available = state in ("active", "inactive", "failed") and not self.busy
+        fill, ink = (self.accent, self.bg) if available else (self.raised, DIM)
+        self.circle(x, y, 48, "", self.raised)
+        self.circle(x, y, 41, fill)
+        self.canvas.create_arc((x-14)*self.s, (y-12)*self.s, (x+14)*self.s, (y+16)*self.s,
+                               start=125, extent=290, style="arc", outline=ink, width=3*self.s)
+        self.line([(x,y-17),(x,y+1)], ink, 3)
+        self.label(x, 227, ("Остановить" if on else "Запустить") if available else self.busy or "Недоступно",
+                   13, WHITE if available else DIM, True, "center")
+        if available:
+            self.target(x-61, y-49, 122, 128, lambda: self.refresh("stop" if on else "start"))
+        self.label(239, 306, "Состояние системы", 17, WHITE, True)
+        dev, dns, hosts = self.net
+        for i, (key, value) in enumerate((("Система", self.os_name), ("Интерфейсы", ", ".join(dev)),
+                                           ("DNS", ", ".join(dns)), ("Записей в hosts", len(hosts) if hosts is not None else "—"))):
+            y = 353 + i*46
+            self.label(240, y, key, 14, DIM)
+            self.label(w-29, y, str(value) or "—", 14, WHITE, False, "e", w-430)
+            self.rect(239, y+22, w-267, 1, self.raised, 0)
+
+    def preferences(self, w):
+        self.label(239, 102, "Тема окна", 16, WHITE, True)
+        width = (w-300)/4
+        for i, (key, (base, card, raised)) in enumerate(core.THEMES.items()):
+            x, y = 239+i*(width+11), 129
+            chosen = key == self.settings["theme"]
+            self.rect(x, y, width, 133, self.accent if chosen else self.raised, 12)
+            self.rect(x+2, y+2, width-4, 129, base, 11)
+            self.rect(x+10, y+12, 31, 78, card, 5)
+            for k in range(4):
+                self.rect(x+15, y+24+11*k, 20, 4, self.accent if k==0 else raised)
+            self.rect(x+47, y+12, width-58, 46, card, 6)
+            self.circle(x+width-32, y+35, 10, self.accent)
+            for k in range(3):
+                self.rect(x+48, y+65+k*10, width-60, 4, raised)
+            self.label(x+13, y+110, key, 13, self.accent if chosen else WHITE, True)
+            if chosen:
+                self.line([(x+width-31,y+110),(x+width-27,y+114),(x+width-20,y+105)], self.accent, 2)
+            self.target(x, y, width, 133, lambda value=key: self.choose("theme", value))
+        self.label(239, 303, "Акцент   ·   " + self.settings["accent"], 16, WHITE, True)
+        for i, (key, color) in enumerate(core.ACCENTS.items()):
+            x = 263 + 63*i
+            if key == self.settings["accent"]:
+                self.circle(x, 357, 23, "", color)
+                self.circle(x, 357, 17, color)
+                self.line([(x-7,357),(x-2,362),(x+7,352)], self.bg, 2)
+            else:
+                self.circle(x, 357, 17, color)
+            self.target(x-23, 334, 46, 46, lambda value=key: self.choose("accent", value))
+        self.label(239, 427, "Служба Linux", 16, WHITE, True)
+        for i, key in enumerate(("auto",) + core.NAMES):
+            self.button(239+153*i, 455, 143, "Авто" if i==0 else key,
+                        lambda value=key: self.choose("service", value), not self.busy, self.preferred()==key)

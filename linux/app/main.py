@@ -1,0 +1,66 @@
+import argparse
+import os
+import sys
+
+if sys.version_info < (3, 8):
+    sys.exit("Требуется Python 3.8 или новее")
+
+import core
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Smart Zapret Host для Linux")
+    parser.add_argument("--version", action="version", version="Smart Zapret Host " + core.VERSION)
+    parser.add_argument("--service", choices=("auto",) + core.NAMES, help="служба для этого запуска")
+    parser.add_argument("command", nargs="?", choices=("gui", "status", "doctor", "dns", "logs") + core.ACTIONS)
+    args = parser.parse_args()
+    settings = core.load()
+    selected = args.service or settings["service"]
+    cmd = args.command
+    if cmd is None:
+        cmd = "gui" if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") else "status"
+        if cmd == "status":
+            print("Нет графического дисплея. Список команд: ./smart-zapret-host --help")
+    if cmd == "gui":
+        try:
+            import tkinter as tk
+            import ui
+        except ImportError:
+            print("Для окна нужен Tk (python3-tk, python3-tkinter или tk). Доступны команды --help.", file=sys.stderr)
+            return 2
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            print("Не удалось открыть окно. Проверьте X11 или XWayland:", exc, file=sys.stderr)
+            return 2
+        ui.Panel(root, settings, args.service)
+        root.mainloop()
+        return 0
+    if cmd == "dns":
+        ok, message = core.check_dns()
+        print(message)
+        return int(not ok)
+    name, manager, state, detail = core.detect(selected)
+    if cmd in core.ACTIONS:
+        ok, message = core.change(name, cmd)
+        print(name + ": " + message)
+        return int(not ok)
+    if cmd == "logs":
+        print(core.logs(name))
+        return 0
+    print("{} · {} · {}".format("zapret2 / zapret" if selected == "auto" and state == "missing" else name,
+                                manager, core.STATE[state]))
+    if detail:
+        print(detail)
+    if cmd == "doctor":
+        devices, servers, records = core.network()
+        print(core.metadata())
+        print("Интерфейсы:", ", ".join(devices) or "—")
+        print("DNS:", ", ".join(servers) or "—")
+        print("/etc/hosts:", len(records) if records is not None else "нет доступа")
+        return 0
+    return {"active": 0, "inactive": 3, "missing": 4}.get(state, 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

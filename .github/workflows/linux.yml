@@ -1,0 +1,97 @@
+name: Linux portable panel
+on:
+  push:
+    branches: [linux/v2.9.6]
+    paths: ['linux/**', '.github/workflows/linux.yml']
+
+permissions:
+  contents: read
+
+env:
+  PACKAGE: Smart-Zapret-Host-v2.9.6-linux
+  EXPECTED: 2c6562da061ed2e00a092b06721a5df50f0c00d2f92461c18a116c484807b5c8
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify portable archive
+        run: |
+          /usr/bin/python3 linux/pack.py
+          echo "$EXPECTED  dist/$PACKAGE.tar.gz" | sha256sum -c -
+          mkdir "portable test"
+          tar -xzf "dist/$PACKAGE.tar.gz" -C "portable test"
+          echo "APP_DIR=$PWD/portable test/$PACKAGE" >> "$GITHUB_ENV"
+      - name: Console and first launch without a service
+        run: |
+          app="$APP_DIR/smart-zapret-host"
+          "$app" --version | grep -F '2.9.6'
+          "$app" doctor
+          code=0
+          "$app" status || code=$?
+          test "$code" = 4
+      - name: Test systemd lifecycle with a temporary sleep unit on the hosted runner
+        run: |
+          test ! -e /run/systemd/system/zapret2.service
+          test "$(systemctl show zapret2.service -p LoadState --value || true)" = not-found
+          printf '%s\n' '[Service]' 'ExecStart=/usr/bin/sleep 120' | sudo tee /run/systemd/system/zapret2.service
+          trap 'sudo systemctl stop zapret2.service || true; sudo rm -f /run/systemd/system/zapret2.service; sudo systemctl daemon-reload' EXIT
+          sudo systemctl daemon-reload
+          app="$APP_DIR/smart-zapret-host"
+          sudo "$app" start
+          "$app" status
+          sudo "$app" restart
+          "$app" logs
+          sudo "$app" stop
+          code=0
+          "$app" status || code=$?
+          test "$code" = 3
+      - name: Desktop tests with Tk and Xvfb
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends python3-tk xvfb xauth fonts-dejavu-core
+          xvfb-run -a /usr/bin/python3 -B linux/test_panel.py
+          xvfb-run -a /usr/bin/python3 -B -c 'import os,subprocess,time; p=subprocess.Popen([os.environ["APP_DIR"]+"/smart-zapret-host","gui"]); time.sleep(2); assert p.poll() is None; p.terminate(); p.wait()'
+      - name: Debian and Alpine console tests
+        run: |
+          for image in python:3.11-slim-bookworm python:3.13-alpine; do
+            docker run --rm -v "$APP_DIR:/app:ro" -v "$PWD/linux/test_panel.py:/test_panel.py:ro" -e APP_DIR=/app "$image" sh -ec '
+              cat /etc/os-release
+              /app/smart-zapret-host doctor
+              python3 -B /test_panel.py
+            '
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-portable
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  attach:
+    needs: verify
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.ref == 'refs/heads/linux/v2.9.6' && github.event.head_commit.message == 'Package and publish the verified Linux panel for v2.9.6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-portable
+      - name: Attach only the approved archive to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="$PACKAGE.tar.gz"
+          echo "$EXPECTED  $file" | sha256sum -c -
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/v2.9.6" --jq .object.sha)" = "8a09c9b7cad1b61e4cd992c6457e97354a0fff63"
+          test "$(gh api "$repo/releases/tags/v2.9.6" --jq .id)" = 503973282
+          gh release upload v2.9.6 "$file" -R "$GITHUB_REPOSITORY"
+          gh api "$repo/releases/503973282" > release.json
+          jq -e --arg file "$file" --arg digest "sha256:$EXPECTED" '.assets[] | select(.name==$file and .digest==$digest and .state=="uploaded")' release.json
