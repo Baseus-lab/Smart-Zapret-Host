@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/v2.9.6]
+    branches: [android/youtube-2.9.7-2]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
       - name: Build universal APK
         working-directory: mobile
-        run: bash gradlew --no-daemon --max-workers=3 :app:assembleRelease
+        run: bash gradlew --no-daemon --max-workers=3 :app:assembleRelease :app:assembleDebug
       - name: Verify native libraries and APK alignment
         run: |
           cp mobile/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
@@ -36,12 +36,15 @@ jobs:
               unzip -l unsigned.apk "lib/$arch/$lib"
             done
           done
-          sha256sum unsigned.apk Smart-Zapret-Host-v2.9.6-android-source.zip
+          cp mobile/app/build/outputs/apk/debug/app-debug.apk Smart-Zapret-Preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Smart-Zapret-Preview.apk
+          sha256sum Smart-Zapret-Preview.apk unsigned.apk Smart-Zapret-Host-v2.9.7-android-source.zip
       - uses: actions/upload-artifact@v4
         with:
           name: android-build
           path: |
+            Smart-Zapret-Preview.apk
             unsigned.apk
-            Smart-Zapret-Host-v2.9.6-android-source.zip
+            Smart-Zapret-Host-v2.9.7-android-source.zip
           retention-days: 7
           if-no-files-found: error
