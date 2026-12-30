@@ -2,56 +2,80 @@
 package io.github.dovecoteescapee.byedpi
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.net.*
 import android.os.*
+import android.text.InputType
 import android.view.*
 import android.widget.*
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.dovecoteescapee.byedpi.SmartVpn.State
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
-    private val themes = arrayOf("Графит","Полночь","Хвоя","Слива")
+    private val themes = arrayOf("Графит", "Полночь", "Хвоя", "Слива")
     private val colors = arrayOf(
-        intArrayOf(0x101215,0x1b1e23,0x292d34),
-        intArrayOf(0x0b101b,0x161f31,0x253550),
-        intArrayOf(0x091715,0x132723,0x244038),
-        intArrayOf(0x17121c,0x291e30,0x412f4b))
-    private val accents = intArrayOf(0x8bdef0,0x9dbeff,0xc2adff,0xffa9c9,0xffb896,0xf5d284,0x86e2bc,0xffffff)
-    private val names = arrayOf("Лёд","Небо","Лаванда","Роза","Персик","Мёд","Мята","Белый")
+        intArrayOf(0x101215, 0x1b1e23, 0x292d34),
+        intArrayOf(0x0b101b, 0x161f31, 0x253550),
+        intArrayOf(0x091715, 0x132723, 0x244038),
+        intArrayOf(0x17121c, 0x291e30, 0x412f4b)
+    )
+    private val accents = intArrayOf(0x8bdef0, 0x9dbeff, 0xc2adff, 0xffa9c9, 0xffb896, 0xf5d284, 0x86e2bc, 0xffffff)
+    private val names = arrayOf("Лёд", "Небо", "Лаванда", "Роза", "Персик", "Мёд", "Мята", "Белый")
     private val prefs by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
     private var themeIndex = 0
     private var accentIndex = 0
-    private var design = false
-    private val white = Color.rgb(241,245,251)
-    private val dim = Color.rgb(173,184,201)
+    private var tab = 0 // 0 = Обзор, 1 = Диагностика, 2 = Оформление
+
+    private val white = Color.rgb(241, 245, 251)
+    private val dim = Color.rgb(173, 184, 201)
+    private val okGreen = Color.rgb(134, 226, 188)
+    private val errRed = Color.rgb(255, 138, 138)
     private fun opaque(c: Int) = c or Color.BLACK
     private fun color(i: Int) = opaque(colors[themeIndex][i])
     private val accent get() = opaque(accents[accentIndex])
+
     private lateinit var frame: FrameLayout
-    private lateinit var power: Power
-    private lateinit var status: TextView
-    private lateinit var action: TextView
-    private lateinit var duration: TextView
-    private lateinit var transport: TextView
-    private lateinit var dns: TextView
-    private lateinit var probe: TextView
-    private var resultText = "Проверить example.org"
-    private var probing = false
+    private var power: Power? = null
+    private var status: TextView? = null
+    private var action: TextView? = null
+    private var duration: TextView? = null
+    private var transport: TextView? = null
+    private var dns: TextView? = null
+    private var hostsInfo: TextView? = null
+    private var activeAltTitle: TextView? = null
+    private var activeAltSub: TextView? = null
+
+    // Diagnostics UI refs (valid when tab == 1)
+    private var diagModeLabel: TextView? = null
+    private var diagSummaryLabel: TextView? = null
+    private var autoPickBtn: TextView? = null
+    private var autoPickProgress: TextView? = null
+    private val serviceBadges = HashMap<String, TextView>()
+    private val serviceDetails = HashMap<String, TextView>()
+
+    // Diagnostics & AutoPick state
+    private val latestResults = LinkedHashMap<String, ServiceResult>()
+    private var lastReport = ""
+    @Volatile private var diagRunning = false
+    @Volatile private var autoPickRunning = false
+    private val autoPickCancel = AtomicBoolean(false)
+    private var autoPickStatusText = ""
+
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            if (!design) update()
+            if (tab == 0) updateOverview()
+            else if (tab == 1) updateDiagStatus()
             handler.postDelayed(this, 750)
         }
     }
@@ -83,9 +107,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        themeIndex = prefs.getInt("theme", 1).coerceIn(0,3)
-        accentIndex = prefs.getInt("accent", 0).coerceIn(0,7)
-        design = savedInstanceState?.getBoolean("design") ?: false
+        themeIndex = prefs.getInt("theme", 1).coerceIn(0, 3)
+        accentIndex = prefs.getInt("accent", 0).coerceIn(0, 7)
+        tab = savedInstanceState?.getInt("tab", 0)?.coerceIn(0, 2) ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
         frame = FrameLayout(this)
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, wi ->
@@ -96,98 +120,180 @@ class MainActivity : Activity() {
         setContentView(frame)
         page()
     }
+
     override fun onSaveInstanceState(out: Bundle) {
-        out.putBoolean("design", design)
+        out.putInt("tab", tab)
         super.onSaveInstanceState(out)
     }
-    override fun onResume() { super.onResume(); handler.post(ticker) }
-    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        autoPickCancel.set(true)
+        super.onDestroy()
+    }
 
     private fun page(animate: Boolean = false, offset: Int = 0) {
         val bg = color(0)
         frame.setBackgroundColor(bg)
         while (frame.childCount > 1) frame.removeViewAt(0)
         val old = frame.getChildAt(0)
+
+        power = null; status = null; action = null; duration = null
+        transport = null; dns = null; hostsInfo = null
+        activeAltTitle = null; activeAltSub = null
+        diagModeLabel = null; diagSummaryLabel = null
+        autoPickBtn = null; autoPickProgress = null
+        serviceBadges.clear(); serviceDetails.clear()
+
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; setBackgroundColor(bg) }
-        val content = column().apply { setPadding(dp(20),dp(17),dp(20),dp(28)) }
+        val content = column().apply { setPadding(dp(20), dp(17), dp(20), dp(28)) }
+
         val header = line()
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) },dp(28),dp(28))
-        header.add(text("Smart Zapret", 21, white, true), weight=1f, left=10)
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
+        header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
         header.add(text("v2.9.6", 13, dim))
         content.add(header)
-        val tabs = line().apply { background = shape(color(1),15); setPadding(dp(4),dp(4),dp(4),dp(4)) }
-        listOf("Обзор", "Оформление").forEachIndexed { index, label ->
-            val selected = (index == 1) == design
-            tabs.add(text(label, 14, if (selected) accent else dim, true).apply {
+
+        val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        listOf("Обзор", "Диагностика", "Оформление").forEachIndexed { index, label ->
+            val selected = index == tab
+            tabs.add(text(label, 13, if (selected) accent else dim, true).apply {
                 gravity = Gravity.CENTER
-                if (selected) background = shape(color(2),12)
+                if (selected) background = shape(color(2), 12)
                 isSelected = selected
-                setOnClickListener { if (!selected) { design = !design; page(true) } }
-            },height=46,weight=1f)
+                setOnClickListener {
+                    if (!selected) {
+                        tab = index
+                        page(true)
+                    }
+                }
+            }, height = 44, weight = 1f)
         }
-        content.add(tabs,18)
-        if (design) appearance(content, scroll) else overview(content)
-        scroll.addView(content, FrameLayout.LayoutParams(-1,-2))
-        val width = minOf(dp(560),resources.displayMetrics.widthPixels)
-        frame.addView(scroll,FrameLayout.LayoutParams(width,-1,Gravity.CENTER_HORIZONTAL))
-        if (offset > 0) scroll.post { scroll.scrollTo(0,offset) }
+        content.add(tabs, 16)
+
+        when (tab) {
+            0 -> overview(content)
+            1 -> diagnosticsPage(content, scroll)
+            else -> appearance(content, scroll)
+        }
+
+        scroll.addView(content, FrameLayout.LayoutParams(-1, -2))
+        val width = minOf(dp(560), resources.displayMetrics.widthPixels)
+        frame.addView(scroll, FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL))
+        if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
         if (old != null) {
             if (animate) {
                 scroll.alpha = 0f
-                scroll.animate().alpha(1f).setDuration(250).withEndAction { frame.removeView(old) }.start()
+                scroll.animate().alpha(1f).setDuration(220).withEndAction { frame.removeView(old) }.start()
             } else frame.removeView(old)
         }
     }
 
     private fun overview(root: LinearLayout) {
         val hero = column().apply {
-            background = shape(color(1),25)
-            setPadding(dp(12),dp(20),dp(12),dp(18))
+            background = shape(color(1), 25)
+            setPadding(dp(12), dp(20), dp(12), dp(18))
         }
-        status = text("",22,white,true).apply { gravity = Gravity.CENTER }
-        hero.add(status)
-        duration = text("",13,dim).apply { gravity = Gravity.CENTER }
-        hero.add(duration,4)
-        power = Power(this).apply { setOnClickListener { toggle() } }
-        hero.add(power,6,144)
-        action = text("",17,accent,true).apply {
+        val st = text("", 22, white, true).apply { gravity = Gravity.CENTER }
+        status = st
+        hero.add(st)
+        val dur = text("", 13, dim).apply { gravity = Gravity.CENTER }
+        duration = dur
+        hero.add(dur, 4)
+        val pwr = Power(this).apply { setOnClickListener { toggle() } }
+        power = pwr
+        hero.add(pwr, 6, 144)
+        val act = text("", 17, accent, true).apply {
             gravity = Gravity.CENTER
             setOnClickListener { toggle() }
         }
-        hero.add(action,0,44)
-        root.add(hero,18)
-        root.add(text("Состояние сети",18,white,true),22)
+        action = act
+        hero.add(act, 0, 44)
+        root.add(hero, 16)
+
+        // Active Strategy / Alt card (like Windows Overview profile selector + AutoTune)
+        val preset = StrategyStore.getSelectedPreset(this)
+        val stratCard = column().apply {
+            background = shape(color(1), 20)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        stratCard.add(text("Активная стратегия", 12, dim, true))
+        val altTitle = text(preset.name, 15, white, true).apply {
+            setOnClickListener { showAltPickerDialog() }
+        }
+        activeAltTitle = altTitle
+        stratCard.add(altTitle, 4)
+        val altSub = text(preset.subtitle, 12, dim).apply {
+            setOnClickListener { showAltPickerDialog() }
+        }
+        activeAltSub = altSub
+        stratCard.add(altSub, 3)
+
+        val stratBtns = line()
+        stratBtns.add(text("Автоподбор", 13, color(0), true).apply {
+            gravity = Gravity.CENTER
+            background = shape(accent, 13)
+            setOnClickListener {
+                tab = 1
+                page(true)
+                handler.postDelayed({ startAutoPickFlow() }, 240)
+            }
+        }, height = 42, weight = 1f)
+        stratBtns.add(text("Выбрать Alt", 13, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 13)
+            setOnClickListener { showAltPickerDialog() }
+        }, height = 42, weight = 1f, left = 10)
+        stratCard.add(stratBtns, 12)
+        root.add(stratCard, 14)
+
+        root.add(text("Состояние сети", 17, white, true), 20)
         val card = column().apply {
             background = shape(color(1))
-            setPadding(dp(16),dp(6),dp(16),dp(6))
+            setPadding(dp(16), dp(6), dp(16), dp(6))
         }
         fun info(title: String): TextView {
             val row = line()
-            row.minimumHeight = dp(45)
-            row.add(text(title,14,dim))
-            val value = text("",14).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-            row.add(value,weight=1f,left=12)
+            row.minimumHeight = dp(43)
+            row.add(text(title, 14, dim))
+            val value = text("", 14).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+            row.add(value, weight = 1f, left = 12)
             card.add(row)
             return value
         }
         transport = info("Подключение")
         dns = info("DNS сети")
         info("Движок").text = "ByeDPI · локально"
-        root.add(card,12)
-        probe = text(resultText,14,accent,true).apply {
+        hostsInfo = info("Фильтр хостов")
+        root.add(card, 10)
+
+        root.add(text("Проверить 6 сервисов", 14, accent, true).apply {
             gravity = Gravity.CENTER
-            background = shape(color(2),15)
-            setOnClickListener { testInternet() }
-        }
-        root.add(probe,12,50)
-        root.add(text("Проверка HTTPS выполняется из панели вне туннеля. Локальный VPN не скрывает внешний IP.",13,dim),12)
-        update()
+            background = shape(color(2), 15)
+            setOnClickListener {
+                tab = 1
+                page(true)
+                handler.postDelayed({ runDiagnostics() }, 240)
+            }
+        }, 12, 48)
+        root.add(text("Локальный VPN работает на устройстве без внешнего сервера и не скрывает IP.", 12, dim), 10)
+        updateOverview()
     }
 
-    private fun update() {
+    private fun updateOverview() {
+        val st = status ?: return
         val state = SmartVpn.state
         val on = state == State.ON
-        status.text = when (state) {
+        st.text = when (state) {
             State.ON -> "Подключено"
             State.STARTING -> "Подключение…"
             State.STOPPING -> "Отключение…"
@@ -195,173 +301,593 @@ class MainActivity : Activity() {
             else -> "Отключено"
         }
         val sec = (SystemClock.elapsedRealtime() - SmartVpn.since).coerceAtLeast(0) / 1000
-        duration.text = when (state) {
-            State.ON -> "Локальный VPN   ·   %02d:%02d:%02d".format(sec/3600,sec/60%60,sec%60)
-            State.ERROR -> "Проверьте разрешение VPN и повторите"
+        duration?.text = when (state) {
+            State.ON -> "Локальный VPN   ·   %02d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60)
+            State.ERROR -> SmartVpn.lastError.ifBlank { "Проверьте разрешение VPN и повторите" }
             else -> "На устройстве   ·   Без root"
         }
-        action.text = if (on) "Отключить" else if (state == State.STARTING || state == State.STOPPING) "Подождите…" else "Подключить"
-        power.contentDescription = action.text
-        power.active = on
-        power.invalidate()
+        val actionLabel = if (on) "Отключить" else if (state == State.STARTING || state == State.STOPPING) "Подождите…" else "Подключить"
+        action?.text = actionLabel
+        power?.let {
+            it.contentDescription = actionLabel
+            it.active = on
+            it.invalidate()
+        }
+        val preset = StrategyStore.getSelectedPreset(this)
+        activeAltTitle?.text = preset.name
+        activeAltSub?.text = preset.subtitle
+        hostsInfo?.text = StrategyStore.hostsSummary(this)
+
         val cm = getSystemService(ConnectivityManager::class.java)
         val net = cm.activeNetwork
         val cap = cm.getNetworkCapabilities(net)
-        transport.text = when {
+        transport?.text = when {
             cap == null -> "Нет сети"
             cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
             cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Мобильная сеть"
             cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
             else -> "Другая сеть"
         }
-        dns.text = cm.getLinkProperties(net)?.dnsServers?.firstOrNull()?.hostAddress ?: "Системный"
+        dns?.text = cm.getLinkProperties(net)?.dnsServers?.firstOrNull()?.hostAddress ?: "Системный"
     }
 
-    private fun toggle() {
-        when (SmartVpn.state) {
-            State.ON -> startService(Intent(this,SmartVpn::class.java).setAction(SmartVpn.STOP))
-            State.STARTING, State.STOPPING -> return
-            else -> {
-                if (!prefs.getBoolean("informed",false)) {
-                    AlertDialog.Builder(this).setTitle("Локальный VPN")
-                        .setMessage("Smart Zapret направит трафик приложений через ByeDPI на этом телефоне. Внешнего VPN-сервера нет. Подключение заменит другой активный VPN. Системное разрешение можно отозвать в настройках Android.")
-                        .setPositiveButton("Продолжить") { _,_ -> prefs.edit().putBoolean("informed",true).apply(); prepareVpn() }
-                        .setNegativeButton("Отмена",null).show()
-                } else prepareVpn()
+    // =========================================================================
+    // DIAGNOSTICS, AUTO-PICK, ALTS & HOSTS TAB
+    // =========================================================================
+    private fun diagnosticsPage(root: LinearLayout, scroll: ScrollView) {
+        // 1. Auto-pick & Diagnostics controls card
+        val ctrl = column().apply {
+            background = shape(color(1), 20)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val headRow = line()
+        headRow.add(text("Диагностика и автоподбор", 17, white, true), weight = 1f)
+        val modeLbl = text("", 12, accent, true)
+        diagModeLabel = modeLbl
+        headRow.add(modeLbl, left = 8)
+        ctrl.add(headRow)
+
+        val summaryLbl = text("Проверяет 6 ключевых сервисов и подбирает лучшую стратегию ByeDPI.", 12, dim)
+        diagSummaryLabel = summaryLbl
+        ctrl.add(summaryLbl, 6)
+
+        val pickBtn = text(if (autoPickRunning) "Остановить автоподбор" else "Подобрать стратегию (Авто)", 14, color(0), true).apply {
+            gravity = Gravity.CENTER
+            background = shape(accent, 14)
+            setOnClickListener {
+                if (autoPickRunning) {
+                    autoPickCancel.set(true)
+                    text = "Остановка…"
+                } else {
+                    startAutoPickFlow()
+                }
             }
         }
-    }
-    private fun prepareVpn() {
-        val intent = VpnService.prepare(this)
-        if (intent != null) startActivityForResult(intent,42) else connect()
-    }
-    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        super.onActivityResult(code,result,data)
-        if (code == 42) {
-            if (result == RESULT_OK) connect()
-            else Toast.makeText(this,"Разрешение VPN не получено",Toast.LENGTH_SHORT).show()
+        autoPickBtn = pickBtn
+        ctrl.add(pickBtn, 12, 46)
+
+        val progLbl = text(autoPickStatusText, 12, accent).apply {
+            visibility = if (autoPickStatusText.isNotEmpty()) View.VISIBLE else View.GONE
         }
-    }
-    private fun connect() {
-        try {
-            startForegroundService(Intent(this,SmartVpn::class.java))
-            if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked",false)) {
-                prefs.edit().putBoolean("asked",true).apply()
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),43)
+        autoPickProgress = progLbl
+        ctrl.add(progLbl, 8)
+
+        val rowBtns = line()
+        rowBtns.add(text("Проверить 6 узлов", 13, white, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 13)
+            setOnClickListener { runDiagnostics() }
+        }, height = 42, weight = 1f)
+        rowBtns.add(text("Что не так?", 13, white, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 13)
+            setOnClickListener { runExplainProblems() }
+        }, height = 42, weight = 1f, left = 8)
+        ctrl.add(rowBtns, 10)
+
+        ctrl.add(text("Копировать отчёт диагностики", 13, dim, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(0), 12)
+            setOnClickListener {
+                if (lastReport.isBlank()) {
+                    Toast.makeText(this@MainActivity, "Сначала запустите проверку сервисов", Toast.LENGTH_SHORT).show()
+                } else {
+                    val cb = getSystemService(ClipboardManager::class.java)
+                    cb.setPrimaryClip(ClipData.newPlainText("Smart Zapret Diagnostics", lastReport))
+                    Toast.makeText(this@MainActivity, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+                }
             }
-        } catch (_: RuntimeException) {
-            Toast.makeText(this,"Android не разрешил запуск службы",Toast.LENGTH_LONG).show()
+        }, 8, 38)
+        root.add(ctrl, 16)
+
+        // 2. Service Matrix (6 services matching Windows v2.9.6)
+        root.add(text("Доступность сервисов", 17, white, true), 20)
+        val matrix = column().apply {
+            background = shape(color(1), 18)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        DiagnosticsEngine.targets.forEachIndexed { idx, target ->
+            val prev = latestResults[target.label]
+            val item = column().apply {
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            val top = line()
+            top.add(text(target.label, 14, white, true), weight = 1f)
+            val badgeText = when {
+                prev == null -> "Ожидание"
+                prev.ok -> "HTTP ${prev.statusCode} · ${prev.elapsedMs} мс"
+                else -> "Недоступен"
+            }
+            val badgeColor = when {
+                prev == null -> dim
+                prev.ok -> okGreen
+                else -> errRed
+            }
+            val badge = text(badgeText, 12, badgeColor, true)
+            serviceBadges[target.label] = badge
+            top.add(badge, left = 8)
+            item.add(top)
+
+            val detail = text(prev?.summary ?: target.url, 12, dim)
+            serviceDetails[target.label] = detail
+            item.add(detail, 2)
+            matrix.add(item)
+
+            if (idx < DiagnosticsEngine.targets.lastIndex) {
+                matrix.add(View(this).apply { setBackgroundColor(color(2)) }, height = 1)
+            }
+        }
+        root.add(matrix, 10)
+
+        // 3. Alts / ByeDPI strategies list
+        root.add(text("Альты · стратегии ByeDPI", 17, white, true), 22)
+        val selectedId = StrategyStore.getSelectedPresetId(this)
+        for (preset in StrategyStore.allPresets(this)) {
+            val selected = preset.id == selectedId
+            val tile = column().apply {
+                background = shape(color(1), 16, if (selected) accent else 0)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setOnClickListener {
+                    selectAltPreset(preset.id, scroll.scrollY)
+                }
+            }
+            val tRow = line()
+            tRow.add(text(preset.name, 14, if (selected) accent else white, true), weight = 1f)
+            if (selected) tRow.add(text("✓", 16, accent, true), left = 8)
+            tile.add(tRow)
+            tile.add(text(preset.subtitle, 12, dim), 3)
+            if (preset.isCustom) {
+                tile.add(text("Редактировать аргументы ByeDPI", 13, accent, true).apply {
+                    setOnClickListener { showCustomArgsDialog(scroll.scrollY) }
+                }, 8, 34)
+            }
+            root.add(tile, 8)
+        }
+
+        // 4. Hosts filter section
+        root.add(text("Списки хостов (Hosts)", 17, white, true), 22)
+        val hostsCard = column().apply {
+            background = shape(color(1), 18)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val currentMode = StrategyStore.getHostFilterMode(this)
+        val modeBar = line().apply {
+            background = shape(color(0), 13)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        HostFilterMode.values().forEach { mode ->
+            val sel = mode == currentMode
+            modeBar.add(text(mode.label, 12, if (sel) accent else dim, true).apply {
+                gravity = Gravity.CENTER
+                if (sel) background = shape(color(2), 10)
+                setOnClickListener {
+                    if (!sel) {
+                        StrategyStore.setHostFilterMode(this@MainActivity, mode)
+                        restartVpnIfRunning("Фильтр хостов: ${mode.label}")
+                        page(false, scroll.scrollY)
+                    }
+                }
+            }, height = 38, weight = 1f)
+        }
+        hostsCard.add(modeBar)
+
+        val modeHint = when (currentMode) {
+            HostFilterMode.ALL -> "Обход применяется ко всему трафику (рекомендуется по умолчанию)."
+            HostFilterMode.WHITELIST -> "Обход только для встроенного списка Zapret + ваших доменов (${StrategyStore.getEffectiveHosts(this, currentMode).size})."
+            HostFilterMode.BLACKLIST -> "Обход для всех сайтов, кроме списка исключений + ваших доменов (${StrategyStore.getEffectiveHosts(this, currentMode).size})."
+        }
+        hostsCard.add(text(modeHint, 12, dim), 10)
+        hostsCard.add(text("Редактировать свои хосты", 13, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 13)
+            setOnClickListener { showUserHostsDialog(scroll.scrollY) }
+        }, 12, 42)
+        root.add(hostsCard, 10)
+
+        updateDiagStatus()
+    }
+
+    private fun updateDiagStatus() {
+        val vpnOn = SmartVpn.state == State.ON && SmartVpn.activePort > 0
+        diagModeLabel?.text = if (vpnOn) "Через ByeDPI" else "Напрямую"
+        diagModeLabel?.setTextColor(if (vpnOn) okGreen else dim)
+    }
+
+    private fun selectAltPreset(presetId: String, scrollY: Int = 0) {
+        StrategyStore.setSelectedPresetId(this, presetId)
+        val preset = StrategyStore.getSelectedPreset(this)
+        restartVpnIfRunning("Выбран профиль: ${preset.name}")
+        if (tab == 1) page(false, scrollY) else updateOverview()
+    }
+
+    private fun restartVpnIfRunning(toastText: String) {
+        if (SmartVpn.state == State.ON || SmartVpn.state == State.STARTING) {
+            try {
+                startForegroundService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.RESTART))
+                Toast.makeText(this, "$toastText · перезапуск VPN", Toast.LENGTH_SHORT).show()
+            } catch (_: RuntimeException) {
+                Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
         }
     }
-    private fun testInternet() {
-        if (probing) return
-        probing = true
-        resultText = "Проверяем…"
-        probe.text = resultText
+
+    private fun showAltPickerDialog() {
+        val presets = StrategyStore.allPresets(this)
+        val labels = presets.map { it.name }.toTypedArray()
+        val currentIdx = presets.indexOfFirst { it.id == StrategyStore.getSelectedPresetId(this) }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Выберите стратегию (Alt)")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                dialog.dismiss()
+                val chosen = presets[which]
+                if (chosen.isCustom) {
+                    StrategyStore.setSelectedPresetId(this, chosen.id)
+                    showCustomArgsDialog(0)
+                } else {
+                    selectAltPreset(chosen.id)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showCustomArgsDialog(scrollY: Int) {
+        val input = EditText(this).apply {
+            setText(StrategyStore.getCustomArgs(this@MainActivity))
+            hint = "-Kt,h -d1 -r1+s -Mh,d"
+            typeface = Typeface.MONOSPACE
+            textSize = 13f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Свои аргументы ByeDPI")
+            .setMessage("Укажите флаги ciadpi (без -i и -p, порт задаётся автоматически).")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                StrategyStore.setCustomArgs(this, input.text.toString())
+                StrategyStore.setSelectedPresetId(this, StrategyStore.CUSTOM_ID)
+                restartVpnIfRunning("Сохранён свой профиль ByeDPI")
+                if (tab == 1) page(false, scrollY) else updateOverview()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showUserHostsDialog(scrollY: Int) {
+        val input = EditText(this).apply {
+            setText(StrategyStore.getUserHostsRaw(this@MainActivity))
+            hint = "example.com\nmy-site.org"
+            typeface = Typeface.MONOSPACE
+            textSize = 13f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 5
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Пользовательские хосты")
+            .setMessage("По одному домену на строку (без https://). Добавляются к выбранному режиму списка.")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                StrategyStore.setUserHostsRaw(this, input.text.toString())
+                val count = StrategyStore.parseCleanHosts(input.text.toString()).size
+                restartVpnIfRunning("Сохранено своих доменов: $count")
+                if (tab == 1) page(false, scrollY) else updateOverview()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun runDiagnostics() {
+        if (diagRunning || autoPickRunning) return
+        diagRunning = true
+        val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
+        val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
+        diagSummaryLabel?.text = "Проверка 6 сервисов ($modeNote)…"
+        DiagnosticsEngine.targets.forEach { t ->
+            serviceBadges[t.label]?.apply { text = "Проверка…"; setTextColor(accent) }
+            serviceDetails[t.label]?.text = "Выполняется HTTPS-запрос…"
+        }
+
         Thread {
-            val start = SystemClock.elapsedRealtime()
-            val message = try {
-                val connection = URL("https://example.org/").openConnection() as HttpsURLConnection
-                try {
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 5000
-                    connection.requestMethod = "HEAD"
-                    connection.instanceFollowRedirects = false
-                    "HTTPS " + connection.responseCode + "  ·  " + (SystemClock.elapsedRealtime()-start) + " мс  ·  Ещё раз"
-                } finally { connection.disconnect() }
-            } catch (_: Exception) { "Нет ответа  ·  Повторить" }
+            val results = DiagnosticsEngine.diagnoseAll(
+                proxyPort = port,
+                timeoutMs = 5500,
+                retries = 1
+            ) { res ->
+                runOnUiThread {
+                    latestResults[res.label] = res
+                    if (!isDestroyed && tab == 1) {
+                        serviceBadges[res.label]?.apply {
+                            text = if (res.ok) "HTTP ${res.statusCode} · ${res.elapsedMs} мс" else "Недоступен"
+                            setTextColor(if (res.ok) okGreen else errRed)
+                        }
+                        serviceDetails[res.label]?.text = res.summary
+                    }
+                }
+            }
+            val okCount = results.count { it.ok }
+            val report = buildString {
+                appendLine("Smart Zapret Host Android · v2.9.6")
+                appendLine("Профиль: ${StrategyStore.getSelectedPreset(this@MainActivity).name}")
+                appendLine("Режим проверки: $modeNote")
+                appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
+                appendLine("Доступно: $okCount из ${results.size}")
+                results.forEach { appendLine("${it.label}: ${it.summary}") }
+            }
             runOnUiThread {
-                probing = false
-                resultText = message
-                if (!isDestroyed && !design) probe.text = message
+                diagRunning = false
+                lastReport = report
+                if (!isDestroyed && tab == 1) {
+                    diagSummaryLabel?.text = "Доступно $okCount из ${results.size} ($modeNote)"
+                }
             }
         }.start()
     }
 
+    private fun runExplainProblems() {
+        if (diagRunning || autoPickRunning) {
+            Toast.makeText(this, "Дождитесь завершения текущей проверки", Toast.LENGTH_SHORT).show()
+            return
+        }
+        diagRunning = true
+        Toast.makeText(this, "Проверяю сеть, DNS и сервисы…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val report = DiagnosticsEngine.explainProblems(applicationContext)
+            runOnUiThread {
+                diagRunning = false
+                if (!isDestroyed) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Что не так?")
+                        .setMessage(report)
+                        .setPositiveButton("ОК", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun startAutoPickFlow() {
+        if (autoPickRunning) return
+        if (diagRunning) {
+            Toast.makeText(this, "Дождитесь завершения диагностики", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Автоподбор стратегии")
+            .setMessage("Приложение по очереди проверит 7 стратегий ByeDPI на 6 сервисах (YouTube, Discord и др.) и выберет лучшую. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
+            .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun launchAutoPickWorker() {
+        autoPickRunning = true
+        autoPickCancel.set(false)
+        autoPickStatusText = "Подготовка движка ByeDPI…"
+        autoPickBtn?.text = "Остановить автоподбор"
+        autoPickProgress?.apply { text = autoPickStatusText; visibility = View.VISIBLE }
+
+        val wasVpnRunning = SmartVpn.state == State.ON || SmartVpn.state == State.STARTING
+        if (wasVpnRunning) {
+            startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
+        }
+
+        Thread {
+            // Wait for active SmartVpn to release native ByeDPI params before probing presets
+            if (wasVpnRunning) {
+                val deadline = SystemClock.elapsedRealtime() + 5000
+                while (SmartVpn.state != State.OFF && SmartVpn.state != State.ERROR && SystemClock.elapsedRealtime() < deadline) {
+                    try { Thread.sleep(120) } catch (_: InterruptedException) { break }
+                }
+            }
+
+            val result = DiagnosticsEngine.runAutoPick(
+                context = applicationContext,
+                onProgress = { p ->
+                    val line = "[${p.index}/${p.total}] ${p.presetName} · ${p.detail}"
+                    autoPickStatusText = line
+                    runOnUiThread {
+                        if (!isDestroyed && tab == 1) {
+                            autoPickProgress?.apply { text = line; visibility = View.VISIBLE }
+                        }
+                    }
+                },
+                isCancelled = { autoPickCancel.get() || isDestroyed }
+            )
+
+            val chosen = result.bestPreset
+            if (chosen != null) {
+                StrategyStore.setSelectedPresetId(applicationContext, chosen.id)
+            }
+
+            runOnUiThread {
+                autoPickRunning = false
+                autoPickStatusText = ""
+                if (isDestroyed) return@runOnUiThread
+                autoPickBtn?.text = "Подобрать стратегию (Авто)"
+                autoPickProgress?.visibility = View.GONE
+                if (tab == 1) page(false) else updateOverview()
+
+                if (wasVpnRunning && chosen != null) {
+                    prepareVpn()
+                }
+
+                val details = if (result.details.isNotEmpty()) "\n\n" + result.details.joinToString("\n") else ""
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("Результат автоподбора")
+                    .setMessage(result.verdict + details)
+                    .setPositiveButton("ОК", null)
+                if (!wasVpnRunning && chosen != null) {
+                    dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
+                }
+                dialog.show()
+            }
+        }.start()
+    }
+
+    // =========================================================================
+    // VPN CONNECTION FLOW
+    // =========================================================================
+    private fun toggle() {
+        if (autoPickRunning) {
+            Toast.makeText(this, "Сначала завершите автоподбор", Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (SmartVpn.state) {
+            State.ON -> startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
+            State.STARTING, State.STOPPING -> return
+            else -> {
+                if (!prefs.getBoolean("informed", false)) {
+                    AlertDialog.Builder(this).setTitle("Локальный VPN")
+                        .setMessage("Smart Zapret направит трафик приложений через ByeDPI на этом телефоне. Внешнего VPN-сервера нет. Подключение заменит другой активный VPN. Системное разрешение можно отозвать в настройках Android.")
+                        .setPositiveButton("Продолжить") { _, _ ->
+                            prefs.edit().putBoolean("informed", true).apply()
+                            prepareVpn()
+                        }
+                        .setNegativeButton("Отмена", null).show()
+                } else prepareVpn()
+            }
+        }
+    }
+
+    private fun prepareVpn() {
+        val intent = VpnService.prepare(this)
+        if (intent != null) startActivityForResult(intent, 42) else connect()
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code == 42) {
+            if (result == RESULT_OK) connect()
+            else Toast.makeText(this, "Разрешение VPN не получено", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun connect() {
+        try {
+            startForegroundService(Intent(this, SmartVpn::class.java))
+            if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked", false)) {
+                prefs.edit().putBoolean("asked", true).apply()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 43)
+            }
+        } catch (_: RuntimeException) {
+            Toast.makeText(this, "Android не разрешил запуск службы", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // =========================================================================
+    // APPEARANCE TAB
+    // =========================================================================
     private fun appearance(root: LinearLayout, scroll: ScrollView) {
-        root.add(text("Тема окна",19,white,true),24)
+        root.add(text("Тема окна", 19, white, true), 24)
         for (pair in 0..1) {
             val row = line()
             for (col in 0..1) {
-                val i = pair*2+col
+                val i = pair * 2 + col
                 val selected = i == themeIndex
                 val tile = column().apply {
-                    background = shape(opaque(colors[i][1]),18, if (selected) accent else 0)
-                    setPadding(dp(12),dp(14),dp(12),dp(12))
+                    background = shape(opaque(colors[i][1]), 18, if (selected) accent else 0)
+                    setPadding(dp(12), dp(14), dp(12), dp(12))
                     isSelected = selected
                     setOnClickListener {
                         themeIndex = i
-                        prefs.edit().putInt("theme",i).apply()
-                        page(true,scroll.scrollY)
+                        prefs.edit().putInt("theme", i).apply()
+                        page(true, scroll.scrollY)
                     }
                 }
                 val sample = line().apply {
-                    background = shape(opaque(colors[i][0]),12)
-                    setPadding(dp(9),0,dp(9),0)
+                    background = shape(opaque(colors[i][0]), 12)
+                    setPadding(dp(9), 0, dp(9), 0)
                 }
                 val bars = column()
-                bars.add(View(this).apply { background = shape(accent) },height=5)
-                bars.add(View(this).apply { background = shape(opaque(colors[i][2])) },top=7,height=5)
-                sample.add(bars,weight=1f)
-                sample.addView(View(this).apply { background = shape(accent) },
-                    LinearLayout.LayoutParams(dp(25),dp(25)).apply { leftMargin = dp(12) })
-                tile.add(sample,height=58)
-                tile.add(text(themes[i],14,if (selected) accent else white,true),9)
-                row.add(tile,weight=1f,left=col*10)
+                bars.add(View(this).apply { background = shape(accent) }, height = 5)
+                bars.add(View(this).apply { background = shape(opaque(colors[i][2])) }, top = 7, height = 5)
+                sample.add(bars, weight = 1f)
+                sample.addView(
+                    View(this).apply { background = shape(accent) },
+                    LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(12) }
+                )
+                tile.add(sample, height = 58)
+                tile.add(text(themes[i], 14, if (selected) accent else white, true), 9)
+                row.add(tile, weight = 1f, left = col * 10)
             }
-            root.add(row,12)
+            root.add(row, 12)
         }
-        root.add(text("Акцент  ·  " + names[accentIndex],18,white,true),24)
+        root.add(text("Акцент  ·  " + names[accentIndex], 18, white, true), 24)
         for (pair in 0..1) {
             val row = line()
             for (col in 0..3) {
-                val i = pair*4+col
-                row.add(text(if (i == accentIndex) "✓" else "",22,Color.BLACK,true).apply {
+                val i = pair * 4 + col
+                row.add(text(if (i == accentIndex) "✓" else "", 22, Color.BLACK, true).apply {
                     gravity = Gravity.CENTER
                     contentDescription = names[i]
                     isSelected = i == accentIndex
-                    background = shape(opaque(accents[i]),16)
+                    background = shape(opaque(accents[i]), 16)
                     setOnClickListener {
                         accentIndex = i
-                        prefs.edit().putInt("accent",i).apply()
-                        page(true,scroll.scrollY)
+                        prefs.edit().putInt("accent", i).apply()
+                        page(true, scroll.scrollY)
                     }
-                },height=48,weight=1f,left=if (col>0) 10 else 0)
+                }, height = 48, weight = 1f, left = if (col > 0) 10 else 0)
             }
-            root.add(row,12)
+            root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 1",15,white,true),24)
-        root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.",13,dim),8)
-        root.add(text("Исходники и лицензии  ↗",14,accent,true).apply {
+        root.add(text("Smart Zapret Host  ·  Android 2", 15, white, true), 24)
+        root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
+        root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Baseus-lab/Smart-Zapret-Host/releases/tag/v2.9.6"))) }
             }
-        },6,48)
+        }, 6, 48)
     }
 
-    private inner class Power(context: Context): View(context) {
+    private inner class Power(context: Context) : View(context) {
         var active = false
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
-            val unit = minOf(width,height)/144f
-            canvas.translate(width/2f,height/2f)
-            canvas.scale(unit,unit)
+            val unit = minOf(width, height) / 144f
+            canvas.translate(width / 2f, height / 2f)
+            canvas.scale(unit, unit)
             pen.style = Paint.Style.FILL
             pen.color = (accent and 0xffffff) or (if (active) 0x30000000 else 0x11000000)
-            canvas.drawCircle(0f,0f,68f,pen)
+            canvas.drawCircle(0f, 0f, 68f, pen)
             pen.style = Paint.Style.STROKE
             pen.strokeWidth = 1.4f
             pen.color = if (active) accent else (accent and 0xffffff) or 0x55000000
-            canvas.drawCircle(0f,0f,61f,pen)
+            canvas.drawCircle(0f, 0f, 61f, pen)
             pen.style = Paint.Style.FILL
             pen.color = if (active) accent else color(2)
-            canvas.drawCircle(0f,0f,53f,pen)
+            canvas.drawCircle(0f, 0f, 53f, pen)
             pen.color = if (active) color(0) else accent
             pen.strokeWidth = 4.5f
             pen.strokeCap = Paint.Cap.ROUND
             pen.style = Paint.Style.STROKE
-            canvas.drawArc(-20f,-18f,20f,22f,-55f,290f,false,pen)
-            canvas.drawLine(0f,-23f,0f,-1f,pen)
+            canvas.drawArc(-20f, -18f, 20f, 22f, -55f, 290f, false, pen)
+            canvas.drawLine(0f, -23f, 0f, -1f, pen)
         }
     }
 }

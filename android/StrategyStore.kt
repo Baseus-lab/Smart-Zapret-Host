@@ -1,0 +1,240 @@
+// Smart Zapret Host, Android edition. GPL-3.0.
+package io.github.dovecoteescapee.byedpi
+
+import android.content.Context
+import java.io.File
+
+data class AltPreset(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val args: String,
+    val isCustom: Boolean = false
+)
+
+enum class HostFilterMode(val prefValue: String, val label: String) {
+    ALL("all", "Все сайты"),
+    WHITELIST("whitelist", "Только список"),
+    BLACKLIST("blacklist", "Исключить список");
+
+    companion object {
+        fun fromPref(value: String?): HostFilterMode =
+            values().firstOrNull { it.prefValue == value } ?: ALL
+    }
+}
+
+object StrategyStore {
+    private const val PREFS = "strategy"
+    private const val KEY_ALT = "selected_alt"
+    private const val KEY_CUSTOM_ARGS = "custom_args"
+    private const val KEY_HOSTS_MODE = "hosts_mode"
+    private const val KEY_USER_HOSTS = "user_hosts"
+
+    const val CUSTOM_ID = "custom"
+    const val DEFAULT_CUSTOM_ARGS = "-Kt,h -d1 -r1+s -Mh,d"
+
+    val builtInPresets: List<AltPreset> = listOf(
+        AltPreset(
+            id = "alt1_auto",
+            name = "ALT1 · Авто-обход (Универсальный)",
+            subtitle = "Многоступенчатый авто-подбор ByeDPI (Split + OOB + Fake + TLSRec)",
+            args = "-Kt,h -s1 -o1 -Ar -o1 -At -f-1 -r1+s -As -s1 -o1+s -s-1 -An"
+        ),
+        AltPreset(
+            id = "alt2_disorder",
+            name = "ALT2 · Disorder + TLSRec",
+            subtitle = "Перестановка пакетов + разбиение TLS-записи по SNI",
+            args = "-Kt,h -d1 -r1+s -Mh,d"
+        ),
+        AltPreset(
+            id = "alt3_split_oob",
+            name = "ALT3 · Split + OOB (Быстрый)",
+            subtitle = "Разбиение ClientHello + OOB-байт на SNI",
+            args = "-Kt,h -s1 -o1+s -Mh,r"
+        ),
+        AltPreset(
+            id = "alt4_fake_ttl",
+            name = "ALT4 · Fake TTL + Disorder",
+            subtitle = "Ложный пакет (TTL 3) + Disorder + TLSRec",
+            args = "-Kt,h -f-1 -t3 -n www.iana.org -d1 -r1+s"
+        ),
+        AltPreset(
+            id = "alt5_disoob",
+            name = "ALT5 · DisOOB + Drop SACK",
+            subtitle = "Обратный OOB + отброс SACK + автопереключение",
+            args = "-Kt,h -q1 -Y -Ar,t,s -d1+s -r1+s"
+        ),
+        AltPreset(
+            id = "alt6_fake_md5",
+            name = "ALT6 · Fake MD5 + MultiSplit",
+            subtitle = "Фейк с TCP MD5-подписью + множественное разбиение",
+            args = "-Kt,h -f-1 -S -t5 -s1 -s5+s -r1+s"
+        ),
+        AltPreset(
+            id = "alt7_media_quic",
+            name = "ALT7 · YouTube / Media + QUIC",
+            subtitle = "Disorder + TLSRec + фейки UDP/QUIC для видео и голоса",
+            args = "-Kt,h,u -d1 -r1+s -a3 -Y"
+        )
+    )
+
+    // Core domains adapted from Smart-Zapret-Host lists/list-general.txt & list-google.txt
+    val defaultWhitelistDomains: List<String> = listOf(
+        "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com",
+        "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com",
+        "youtube-nocookie.com", "youtubekids.com", "youtubei.googleapis.com",
+        "jnn-pa.googleapis.com", "discord.com", "discord.gg", "discordapp.com",
+        "discordapp.net", "discordcdn.com", "discord.media", "discord.app",
+        "discord.co", "discord.dev", "discord.gift", "discord.gifts",
+        "discord.new", "discord.store", "discord.status", "discordstatus.com",
+        "dis.gd", "discord-activities.com", "discordactivities.com",
+        "twitch.tv", "live-video.net", "ttvnw.net", "jtvnw.net",
+        "betterttv.net", "frankerfacez.com", "7tv.app", "7tv.io",
+        "tr.rbxcdn.com", "rbxcdn.com", "api.findtheisle.com", "genoma-evrima.ru",
+        "modrinth.com", "curseforge.com", "edge.forgecdn.net",
+        "cloudflare-ech.com", "encryptedsni.com", "cloudfront.net",
+        "instagram.com", "cdninstagram.com", "fbcdn.net", "x.com", "twitter.com", "twimg.com"
+    )
+
+    // Core exclusions adapted from Smart-Zapret-Host lists/list-exclude.txt
+    val defaultBlacklistDomains: List<String> = listOf(
+        "gosuslugi.ru", "gov.ru", "vk.com", "yandex.ru", "ya.ru", "yandex.net",
+        "yandex.com", "yastatic.net", "mail.ru", "mts.ru", "habr.com",
+        "dns-shop.ru", "citilink.ru", "boosty.to", "donationalerts.com",
+        "2ip.ru", "3dnews.ru", "reg.ru", "lesta.ru", "tanki.su",
+        "steampowered.com", "steamusercontent.com", "epicgames.com",
+        "epicgames.dev", "unrealengine.com", "riotgames.com", "microsoft.com",
+        "live.com", "msftconnecttest.com", "msftncsi.com", "nvidia.com"
+    )
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun allPresets(context: Context): List<AltPreset> {
+        val customArgs = getCustomArgs(context)
+        return builtInPresets + AltPreset(
+            id = CUSTOM_ID,
+            name = "Свой профиль (Custom)",
+            subtitle = customArgs.ifBlank { DEFAULT_CUSTOM_ARGS },
+            args = customArgs.ifBlank { DEFAULT_CUSTOM_ARGS },
+            isCustom = true
+        )
+    }
+
+    fun getSelectedPresetId(context: Context): String =
+        prefs(context).getString(KEY_ALT, builtInPresets.first().id) ?: builtInPresets.first().id
+
+    fun setSelectedPresetId(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_ALT, id).apply()
+    }
+
+    fun getSelectedPreset(context: Context): AltPreset {
+        val id = getSelectedPresetId(context)
+        return allPresets(context).firstOrNull { it.id == id } ?: builtInPresets.first()
+    }
+
+    fun getCustomArgs(context: Context): String =
+        prefs(context).getString(KEY_CUSTOM_ARGS, DEFAULT_CUSTOM_ARGS) ?: DEFAULT_CUSTOM_ARGS
+
+    fun setCustomArgs(context: Context, args: String) {
+        val cleaned = args.trim().replace("\n", " ").replace("\r", " ")
+        prefs(context).edit().putString(KEY_CUSTOM_ARGS, cleaned.ifBlank { DEFAULT_CUSTOM_ARGS }).apply()
+    }
+
+    fun getHostFilterMode(context: Context): HostFilterMode =
+        HostFilterMode.fromPref(prefs(context).getString(KEY_HOSTS_MODE, HostFilterMode.ALL.prefValue))
+
+    fun setHostFilterMode(context: Context, mode: HostFilterMode) {
+        prefs(context).edit().putString(KEY_HOSTS_MODE, mode.prefValue).apply()
+    }
+
+    fun getUserHostsRaw(context: Context): String =
+        prefs(context).getString(KEY_USER_HOSTS, "") ?: ""
+
+    fun setUserHostsRaw(context: Context, raw: String) {
+        prefs(context).edit().putString(KEY_USER_HOSTS, raw.trim()).apply()
+    }
+
+    fun parseCleanHosts(raw: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (line in raw.lines()) {
+            val noComment = line.substringBefore('#').trim()
+            if (noComment.isEmpty()) continue
+            for (token in noComment.split(Regex("\\s+"))) {
+                var host = token.trim().lowercase()
+                host = host.removePrefix("https://").removePrefix("http://")
+                host = host.substringBefore('/').substringBefore(':')
+                host = host.trimStart('^', '.', '*')
+                if (host.length >= 3 && host.contains('.') && host.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '.' }) {
+                    out.add(host)
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    fun getEffectiveHosts(context: Context, mode: HostFilterMode = getHostFilterMode(context)): List<String> {
+        val user = parseCleanHosts(getUserHostsRaw(context))
+        return when (mode) {
+            HostFilterMode.ALL -> emptyList()
+            HostFilterMode.WHITELIST -> (defaultWhitelistDomains + user).distinct()
+            HostFilterMode.BLACKLIST -> (defaultBlacklistDomains + user).distinct()
+        }
+    }
+
+    fun hostsSummary(context: Context): String {
+        val mode = getHostFilterMode(context)
+        return when (mode) {
+            HostFilterMode.ALL -> "Все сайты"
+            HostFilterMode.WHITELIST -> "Список (${getEffectiveHosts(context, mode).size})"
+            HostFilterMode.BLACKLIST -> "Исключения (${getEffectiveHosts(context, mode).size})"
+        }
+    }
+
+    fun buildCommandLine(
+        context: Context,
+        port: Int,
+        overrideArgs: String? = null,
+        applyHostFilter: Boolean = true
+    ): String {
+        val strategyArgs = (overrideArgs ?: getSelectedPreset(context).args).trim()
+            .ifBlank { builtInPresets.first().args }
+        val base = "-i 127.0.0.1 -p $port"
+        if (!applyHostFilter) return "$base $strategyArgs"
+
+        val mode = getHostFilterMode(context)
+        if (mode == HostFilterMode.ALL) return "$base $strategyArgs"
+
+        val hosts = getEffectiveHosts(context, mode)
+        if (hosts.isEmpty()) return "$base $strategyArgs"
+
+        val hostsFile = File(context.cacheDir, "smart-hosts-${mode.prefValue}.txt")
+        hostsFile.writeText(hosts.joinToString("\n") + "\n")
+        val hPath = hostsFile.absolutePath
+
+        return when (mode) {
+            HostFilterMode.BLACKLIST -> "$base -H $hPath -An $strategyArgs"
+            HostFilterMode.WHITELIST -> {
+                // Inject -H <file> into each desync group so multi-group (-A...) presets stay scoped.
+                val tokens = strategyArgs.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                val hasExplicitHosts = tokens.any { it == "-H" || it.startsWith("-H") || it == "--hosts" }
+                if (hasExplicitHosts) {
+                    "$base $strategyArgs"
+                } else {
+                    val rebuilt = ArrayList<String>(tokens.size + 8)
+                    rebuilt.add("-H")
+                    rebuilt.add(hPath)
+                    for (t in tokens) {
+                        rebuilt.add(t)
+                        if (t.startsWith("-A") && t.length > 2) {
+                            rebuilt.add("-H")
+                            rebuilt.add(hPath)
+                        }
+                    }
+                    "$base ${rebuilt.joinToString(" ")}"
+                }
+            }
+            HostFilterMode.ALL -> "$base $strategyArgs"
+        }
+    }
+}

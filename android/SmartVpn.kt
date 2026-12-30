@@ -20,14 +20,22 @@ class SmartVpn : VpnService() {
             private set
         @Volatile var since = 0L
             private set
+        @Volatile var activePort = 0
+            private set
+        @Volatile var activePresetName = ""
+            private set
+        @Volatile var lastError = ""
+            private set
         const val STOP = "io.github.baseuslab.smartzapret.STOP"
+        const val RESTART = "io.github.baseuslab.smartzapret.RESTART"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var stop = CompletableDeferred<Unit>()
     private var live: Job? = null
+    @Volatile private var pendingRestart = false
 
-    private fun notification() : Notification {
+    private fun notification(subtitle: String = "Локальный VPN · ByeDPI"): Notification {
         val channel = "smart_connection"
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(channel, "Подключение", NotificationManager.IMPORTANCE_LOW))
@@ -35,27 +43,46 @@ class SmartVpn : VpnService() {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
         val quit = PendingIntent.getService(this, 2, Intent(this, SmartVpn::class.java).setAction(STOP), flags)
         return Notification.Builder(this, channel).setSmallIcon(R.drawable.shield)
-            .setContentTitle("Smart Zapret Host").setContentText("Локальный VPN · ByeDPI")
+            .setContentTitle("Smart Zapret Host").setContentText(subtitle)
             .setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Отключить", quit).build()).build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP || intent == null) {
+        if (intent == null || intent.action == STOP) {
+            pendingRestart = false
             stop.complete(Unit)
             if (live == null) stopSelf()
+        } else if (intent.action == RESTART) {
+            if (live != null) {
+                pendingRestart = true
+                stop.complete(Unit)
+            } else {
+                beginSession()
+            }
         } else if (live == null) {
-            startForeground(1, notification())
-            state = State.STARTING
-            stop = CompletableDeferred()
-            live = scope.launch { runSession() }
+            beginSession()
         }
         return START_NOT_STICKY
     }
 
-    override fun onRevoke() { stop.complete(Unit) }
+    private fun beginSession() {
+        val preset = StrategyStore.getSelectedPreset(this)
+        activePresetName = preset.name
+        lastError = ""
+        startForeground(1, notification("Локальный VPN · ${preset.name}"))
+        state = State.STARTING
+        stop = CompletableDeferred()
+        live = scope.launch { runSession() }
+    }
+
+    override fun onRevoke() {
+        pendingRestart = false
+        stop.complete(Unit)
+    }
 
     override fun onDestroy() {
+        pendingRestart = false
         stop.complete(Unit)
         if (live == null) scope.cancel()
         super.onDestroy()
@@ -72,10 +99,11 @@ class SmartVpn : VpnService() {
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
             val port = ServerSocket(0, 1, loopback).use { it.localPort }
-            val prefs = getSharedPreferences("engine", MODE_PRIVATE)
-            prefs.edit().clear().putString("byedpi_proxy_ip", loopback.hostAddress)
-                .putString("byedpi_proxy_port", port.toString()).apply()
-            val options = ByeDpiProxyPreferences.fromSharedPreferences(prefs)
+            val preset = StrategyStore.getSelectedPreset(this)
+            activePresetName = preset.name
+            val cmd = StrategyStore.buildCommandLine(this, port)
+            Log.i("SmartVPN", "Starting ByeDPI preset=${preset.id} mode=${StrategyStore.getHostFilterMode(this)}")
+            val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()
             proxy = engine
             worker = scope.launch(Dispatchers.IO) {
@@ -90,6 +118,7 @@ class SmartVpn : VpnService() {
             }
             withTimeout(7000) { ready.await() }
             if (stop.isCompleted) return stop.await()
+            activePort = port
             config.writeText("""
                 misc:
                   task-stack-size: 81920
@@ -111,16 +140,19 @@ class SmartVpn : VpnService() {
             started = true
             since = SystemClock.elapsedRealtime()
             state = State.ON
-            Log.i("SmartVPN", "Local tunnel running")
+            Log.i("SmartVPN", "Local tunnel running on port $port")
             stop.await()
         } catch (e: Exception) {
             Log.e("SmartVPN", "Connection failed", e)
+            lastError = e.message ?: "Ошибка запуска ByeDPI"
             failed = true
         } catch (e: LinkageError) {
             Log.e("SmartVPN", "Native library unavailable", e)
+            lastError = "Нативная библиотека недоступна"
             failed = true
         } finally {
             state = State.STOPPING
+            activePort = 0
             stop.complete(Unit)
             withContext(NonCancellable + Dispatchers.IO) {
                 if (started) runCatching { TProxyService.TProxyStopService() }
@@ -129,11 +161,18 @@ class SmartVpn : VpnService() {
                 withTimeoutOrNull(4000) { worker?.join() }
                 config.delete()
             }
-            state = if (failed) State.ERROR else State.OFF
+            val shouldRestart = pendingRestart && !failed
+            pendingRestart = false
             live = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            Log.i("SmartVPN", "Session ended: " + state)
+            if (shouldRestart) {
+                Log.i("SmartVPN", "Restarting session with updated strategy")
+                beginSession()
+            } else {
+                state = if (failed) State.ERROR else State.OFF
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                Log.i("SmartVPN", "Session ended: " + state)
+            }
         }
     }
 }
