@@ -2,6 +2,22 @@
 
 All notable changes to Smart-Zapret-Host are recorded here.
 
+## 2.9.7
+
+### Windows
+- Fixed auto-updater ZIP selection to skip Android, Linux, and source archives.
+- Replaced `timeout` with `ping` in the hidden `apply_update.cmd` wait loop to avoid console redirection spin.
+- Guarded tray actions (`Start`, `Stop`, `Switch profile`) against concurrent races and stopped `TgWsProxy_windows.exe` on tray exit.
+- Observed faulted UDP `ReceiveAsync` tasks on timeout in `PingDnsAsync` and `QueryDnsARecordsAsync`, and guarded `_showEv.WaitOne()` against `ObjectDisposedException` on shutdown.
+
+### Android (`2.9.7-android.1`)
+- Added **Diagnostics** tab with parallel 6-service HTTPS checks through local ByeDPI SOCKS5, "What's wrong?" checks, and automated ByeDPI strategy auto-pick.
+- Added 7 built-in ByeDPI strategies (`ALT1`–`ALT7`), editable Custom profile, and Host filter lists (`All`, `Whitelist`, `Blacklist`) with user domain editor.
+
+### Linux (`v2.9.7-linux`)
+- Added one-shot `install.sh` installer (auto-installs dependencies, enables `NFQWS2_ENABLE=1`, installs desktop entry and scoped polkit rule).
+- Added passwordless `zapret2`/`zapret` service control via polkit rule and built-in official `TgWsProxy_linux_amd64` (`v1.12.0`, SHA-256 verified).
+
 ## 2.9.6
 
 ### Appearance and layout
