@@ -11,7 +11,7 @@ env:
   SOURCE: Smart-Zapret-Host-v2.9.6-android-source.tar.gz
 jobs:
   emulator:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -29,19 +29,32 @@ jobs:
           echo 'a5596268602f17a6b77e69f469f119b66cec9992f862ce2f8ddbd1db59e6aa45  Smart-Zapret-Host-v2.9.6-android.apk' | sha256sum -c -
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           "$signer" verify --verbose --print-certs "$APK"
-      - name: Enable hardware acceleration on hosted runner
+      - name: Boot an isolated Android 15 phone with the SDK
+        timeout-minutes: 12
         run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo chown "$(id -un)" /dev/kvm
-      - name: Android 15 application checks
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_6
-          target: google_apis
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
-          script: python3 android-check/emulator.py
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --name test35 --package "$image" --device pixel_6 --force
+          adb start-server
+          emulator -avd test35 -port 5554 -accel on -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$RUNNER_TEMP/phone.log" 2>&1 &
+          pid=$!
+          trap 'tail -40 "$RUNNER_TEMP/phone.log"; adb -s emulator-5554 emu kill || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep '^1'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 android-check/emulator.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,7 +72,7 @@ jobs:
 
   attach:
     needs: emulator
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.ref == 'refs/heads/android/v2.9.6' && github.event.head_commit.message == 'Test and publish the signed Android edition of v2.9.6'
     permissions:
       contents: write
