@@ -9,7 +9,7 @@ permissions:
 
 env:
   PACKAGE: Smart-Zapret-Host-v2.9.6-linux-r2
-  EXPECTED: dc3a0f3c22d44675e286ebf2526bee5266154bc3da42b1ac44df5f800a68b381
+  EXPECTED: 265771311f8cbb1b8ec29fc7310d64033cf2c23cad8798756af5182dbff338d4
 
 jobs:
   verify:

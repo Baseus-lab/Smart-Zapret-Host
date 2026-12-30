@@ -48,6 +48,8 @@ class Panel:
         self.palette, self.timer = self.colors(), None
         self.service = ("—", "—", "unknown", "")
         self.net = ([], [], None)
+        self.tg_on = False
+        self.polkit_ok = False
         self.os_name = core.metadata()
         self.updated, self.notice, self.busy = "—", "", ""
         self.results = queue.Queue()
@@ -146,6 +148,10 @@ class Panel:
                 msg = None
                 if action == "dns":
                     msg = core.check_dns()[1]
+                elif action == "tg_toggle":
+                    ok, msg = core.stop_tg_proxy() if core.tg_proxy_running() else core.start_tg_proxy()
+                elif action == "polkit_toggle":
+                    ok, msg = core.remove_polkit_rule(gui=True) if core.polkit_rule_installed() else core.install_polkit_rule(gui=True)
                 elif action == "unlock":
                     ok, msg = self.access.unlock(name)
                 elif action and self.access.process:
@@ -156,14 +162,14 @@ class Panel:
                     msg = name + " · " + info
                 service = core.detect(pref)
                 journal = core.logs(service[0]) if log else None
-                self.results.put((service, core.network(), msg, journal))
+                self.results.put((service, core.network(), core.tg_proxy_running(), core.polkit_rule_installed(), msg, journal))
             except Exception as exc:
-                self.results.put((None, None, str(exc), "Ошибка чтения данных"))
+                self.results.put((None, None, None, None, str(exc), "Ошибка чтения данных"))
         threading.Thread(target=work, daemon=True).start()
 
     def poll(self):
         try:
-            service, net, msg, journal = self.results.get_nowait()
+            service, net, tg_on, polkit_ok, msg, journal = self.results.get_nowait()
         except queue.Empty:
             pass
         else:
@@ -171,6 +177,8 @@ class Panel:
             self.busy = ""
             if service:
                 self.service, self.net, self.updated = service, net, core.stamp()
+                self.tg_on = bool(tg_on)
+                self.polkit_ok = bool(polkit_ok)
                 if self.access.process and (service[1] != "systemd" or
                                             service[2] == "missing" or
                                             not self.access.remaining(service[0])):
@@ -299,7 +307,7 @@ class Panel:
         self.circle(27, h-33, 4, dot)
         self.label(41, h-33, core.STATE[state], 12, DIM, limit=157)
         self.label(239, 42, PAGES[self.page], 25, WHITE, True)
-        if self.page == 0 and manager == "systemd" and state not in ("missing", "unknown") and session.available():
+        if self.page == 0 and manager == "systemd" and state not in ("missing", "unknown") and session.available() and not self.polkit_ok:
             left = self.access.remaining(name)
             title = "Закрыть доступ  %02d:%02d" % divmod(left, 60) if left else "Доступ на 15 мин"
             self.button(w-397, 24, 215, title, self.lock if left else lambda: self.refresh("unlock"),
@@ -338,9 +346,11 @@ class Panel:
         if state == "missing":
             subtitle = "Нужна установленная служба " + ("zapret2 или zapret" if self.preferred()=="auto" else name)
         self.label(264, 166, detail or subtitle, 14, DIM, limit=w-480)
-        self.button(264, 200, 185, "Выбрать службу", lambda: self.navigate(3))
+        self.button(264, 200, 155, "Выбрать службу", lambda: self.navigate(3))
+        tg_label = "TG Proxy: Вкл" if self.tg_on else "TG Proxy: Выкл"
+        self.button(429, 200, 165, tg_label, lambda: self.refresh("tg_toggle"), not self.busy, self.tg_on)
         if on:
-            self.button(462, 200, 157, "Перезапустить", lambda: self.refresh("restart"), not self.busy)
+            self.button(604, 200, 145, "Перезапустить", lambda: self.refresh("restart"), not self.busy)
         x, y = w-126, 158
         available = state in ("active", "inactive", "failed") and not self.busy
         fill, ink = (self.accent, self.bg) if available else (self.raised, DIM)
@@ -353,14 +363,16 @@ class Panel:
                    13, WHITE if available else DIM, True, "center")
         if available:
             self.target(x-61, y-49, 122, 128, lambda: self.refresh("stop" if on else "start"))
-        self.label(239, 306, "Состояние системы", 17, WHITE, True)
+        self.label(239, 298, "Состояние системы", 17, WHITE, True)
         dev, dns, hosts = self.net
+        tg_state = "Работает (127.0.0.1:1080)" if self.tg_on else "Выключен"
         for i, (key, value) in enumerate((("Система", self.os_name), ("Интерфейсы", ", ".join(dev)),
-                                           ("DNS", ", ".join(dns)), ("Записей в hosts", len(hosts) if hosts is not None else "—"))):
-            y = 353 + i*46
+                                           ("DNS", ", ".join(dns)), ("Telegram Proxy", tg_state),
+                                           ("Записей в hosts", len(hosts) if hosts is not None else "—"))):
+            y = 338 + i*38
             self.label(240, y, key, 14, DIM)
             self.label(w-29, y, str(value) or "—", 14, WHITE, False, "e", w-430)
-            self.rect(239, y+22, w-267, 1, self.raised, 0)
+            self.rect(239, y+18, w-267, 1, self.raised, 0)
 
     def preferences(self, w):
         self.label(w-449, 43, "Масштаб", 14, DIM)
@@ -395,7 +407,9 @@ class Panel:
             else:
                 self.circle(x, 357, 17, color)
             self.target(x-23, 334, 46, 46, lambda value=key: self.choose("accent", value))
-        self.label(239, 427, "Служба Linux", 16, WHITE, True)
+        self.label(239, 427, "Служба Linux и доступ", 16, WHITE, True)
         for i, key in enumerate(("auto",) + core.NAMES):
             self.button(239+153*i, 455, 143, "Авто" if i==0 else key,
                         lambda value=key: self.choose("service", value), not self.busy, self.preferred()==key)
+        pk_label = "Без пароля: Вкл" if self.polkit_ok else "Без пароля (polkit)"
+        self.button(698, 455, 230, pk_label, lambda: self.refresh("polkit_toggle"), not self.busy, self.polkit_ok)

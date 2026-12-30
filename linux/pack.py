@@ -7,7 +7,7 @@ import sys
 import tarfile
 
 SOURCE = Path(__file__).resolve().parent / "app"
-FILES = ("smart-zapret-host", "main.py", "core.py", "ui.py", "session.py", "README.md")
+FILES = ("smart-zapret-host", "install.sh", "main.py", "core.py", "ui.py", "session.py", "README.md")
 NAME = "Smart-Zapret-Host-v2.9.6-linux-r2"
 
 
@@ -19,7 +19,7 @@ def build(dest):
             for filename in FILES:
                 data = (SOURCE / filename).read_text(encoding="utf-8").encode("utf-8")
                 info = tarfile.TarInfo(NAME + "/" + filename)
-                info.mode = 0o755 if filename == FILES[0] else 0o644
+                info.mode = 0o755 if filename in ("smart-zapret-host", "install.sh") else 0o644
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
     print(hashlib.sha256(path.read_bytes()).hexdigest(), path)

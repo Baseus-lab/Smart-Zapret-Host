@@ -12,7 +12,10 @@ def main():
     parser = argparse.ArgumentParser(description="Smart Zapret Host для Linux")
     parser.add_argument("--version", action="version", version="Smart Zapret Host " + core.VERSION + " Linux r2")
     parser.add_argument("--service", choices=("auto",) + core.NAMES, help="служба для этого запуска")
-    parser.add_argument("command", nargs="?", choices=("gui", "status", "doctor", "dns", "logs") + core.ACTIONS)
+    parser.add_argument("command", nargs="?", choices=(
+        "gui", "status", "doctor", "dns", "logs",
+        "tg-start", "tg-stop", "tg-status", "install-polkit", "remove-polkit"
+    ) + core.ACTIONS)
     args = parser.parse_args()
     settings = core.load()
     selected = args.service or settings["service"]
@@ -38,6 +41,26 @@ def main():
         return 0
     if cmd == "dns":
         ok, message = core.check_dns()
+        print(message)
+        return int(not ok)
+    if cmd == "tg-start":
+        ok, message = core.start_tg_proxy()
+        print(message)
+        return int(not ok)
+    if cmd == "tg-stop":
+        ok, message = core.stop_tg_proxy()
+        print(message)
+        return int(not ok)
+    if cmd == "tg-status":
+        running = core.tg_proxy_running()
+        print("TG WS Proxy: " + ("работает (127.0.0.1:1080)" if running else "выключен"))
+        return 0 if running else 3
+    if cmd == "install-polkit":
+        ok, message = core.install_polkit_rule(gui=False)
+        print(message)
+        return int(not ok)
+    if cmd == "remove-polkit":
+        ok, message = core.remove_polkit_rule(gui=False)
         print(message)
         return int(not ok)
     name, manager, state, detail = core.detect(selected)

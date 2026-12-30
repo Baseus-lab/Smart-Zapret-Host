@@ -1,18 +1,37 @@
 """Linux service adapter. No shell command strings or user-supplied service paths."""
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from datetime import datetime
 
 VERSION = "2.9.6"
 NAMES = ("zapret2", "zapret")
 ACTIONS = ("start", "stop", "restart")
+POLKIT_RULE_PATH = Path("/etc/polkit-1/rules.d/50-smart-zapret-host.rules")
+POLKIT_RULE_TEXT = """// Smart Zapret Host: allow passwordless start/stop/restart for zapret services only.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        (action.lookup("unit") == "zapret2.service" || action.lookup("unit") == "zapret.service") &&
+        (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+});
+"""
+TG_PROXY_TAG = "v1.12.0"
+TG_PROXY_ASSET = "TgWsProxy_linux_amd64"
+TG_PROXY_URL = "https://github.com/Flowseal/tg-ws-proxy/releases/download/v1.12.0/TgWsProxy_linux_amd64"
+TG_PROXY_SIZE = 57387040
+TG_PROXY_SHA256 = "abbd37b12cf0acadeacc893a2d5b2612545b6aa4637863f2008c8503dda29e87"
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin"
 THEMES = {
     "Графит": ("#101113", "#191b1e", "#292c32"),
@@ -226,3 +245,218 @@ def check_dns():
 
 def stamp():
     return datetime.now().strftime("%H:%M:%S")
+
+
+def polkit_rule_installed():
+    return POLKIT_RULE_PATH.is_file()
+
+
+def install_polkit_rule(gui=False):
+    if not Path("/run/systemd/system").is_dir():
+        return False, "Правило polkit поддерживается только на системах с systemd."
+    elevator = None if os.geteuid() == 0 else binary("pkexec" if gui else "sudo")
+    install_bin = binary("install")
+    if not install_bin:
+        return False, "Утилита install не найдена."
+    if os.geteuid() != 0 and (not elevator or (not gui and not sys.stdin.isatty())):
+        return False, "Нужны права администратора (pkexec или sudo)."
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as tmp:
+            tmp.write(POLKIT_RULE_TEXT)
+            tmp_path = tmp.name
+        os.chmod(tmp_path, 0o644)
+        cmd = [install_bin, "-D", "-m", "644", tmp_path, str(POLKIT_RULE_PATH)]
+        if elevator:
+            cmd.insert(0, elevator)
+        code, out, err = run(cmd, timeout=90)
+        if code:
+            return False, err or out or "Не удалось установить правило polkit."
+        return True, "Правило polkit установлено: пароль для zapret больше не требуется."
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def remove_polkit_rule(gui=False):
+    if not polkit_rule_installed():
+        return True, "Правило polkit уже удалено."
+    elevator = None if os.geteuid() == 0 else binary("pkexec" if gui else "sudo")
+    rm_bin = binary("rm")
+    if not rm_bin:
+        return False, "Утилита rm не найдена."
+    if os.geteuid() != 0 and (not elevator or (not gui and not sys.stdin.isatty())):
+        return False, "Нужны права администратора (pkexec или sudo)."
+    cmd = [rm_bin, "-f", str(POLKIT_RULE_PATH)]
+    if elevator:
+        cmd.insert(0, elevator)
+    code, out, err = run(cmd, timeout=90)
+    if code:
+        return False, err or out or "Не удалось удалить правило polkit."
+    return True, "Правило polkit удалено."
+
+
+def data_dir():
+    root = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    if not root.is_absolute():
+        root = Path.home() / ".local" / "share"
+    return root / "smart-zapret-host"
+
+
+def tg_proxy_path():
+    return data_dir() / TG_PROXY_ASSET
+
+
+def tg_proxy_pid_path():
+    return data_dir() / "tgwsproxy.pid"
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest().lower()
+
+
+def _verify_tg_proxy_file(path):
+    if not path.is_file():
+        return False, "Файл TgWsProxy_linux_amd64 не найден."
+    if path.stat().st_size != TG_PROXY_SIZE:
+        return False, "Размер файла не совпадает с официальным релизом " + TG_PROXY_TAG
+    with open(path, "rb") as handle:
+        if handle.read(4) != b"\x7fELF":
+            return False, "Файл не является корректным Linux ELF-бинарником."
+    if _file_sha256(path) != TG_PROXY_SHA256:
+        return False, "SHA-256 файла не совпадает с официальным релизом " + TG_PROXY_TAG
+    return True, ""
+
+
+def _pid_is_tg_proxy(pid):
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        return TG_PROXY_ASSET.encode("utf-8") in cmdline
+    except OSError:
+        return False
+
+
+def tg_proxy_pid():
+    pid_file = tg_proxy_pid_path()
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if pid > 0 and _pid_is_tg_proxy(pid):
+            return pid
+    except (OSError, ValueError):
+        pass
+    try:
+        for entry in os.listdir("/proc"):
+            if entry.isdigit() and _pid_is_tg_proxy(int(entry)):
+                return int(entry)
+    except OSError:
+        pass
+    return None
+
+
+def tg_proxy_running():
+    return tg_proxy_pid() is not None
+
+
+def download_tg_proxy():
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return False, "Официальный TgWsProxy для Linux собран только под x86_64."
+    target = tg_proxy_path()
+    if target.is_file():
+        ok, _ = _verify_tg_proxy_file(target)
+        if ok:
+            os.chmod(target, 0o755)
+            return True, "TgWsProxy " + TG_PROXY_TAG + " уже проверен (SHA-256 OK)."
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp_path = target.with_suffix(".download")
+    try:
+        req = urllib.request.Request(
+            TG_PROXY_URL,
+            headers={"User-Agent": "Smart-Zapret-Host-Linux/" + VERSION},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp, open(tmp_path, "wb") as out:
+            total = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > TG_PROXY_SIZE:
+                    raise ValueError("Загружаемый файл превышает ожидаемый размер.")
+                out.write(chunk)
+        ok, err = _verify_tg_proxy_file(tmp_path)
+        if not ok:
+            raise ValueError(err)
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, target)
+        return True, "TgWsProxy " + TG_PROXY_TAG + " загружен и проверен по SHA-256."
+    except Exception as exc:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        return False, "Не удалось скачать TgWsProxy: " + str(exc)
+
+
+def start_tg_proxy():
+    if tg_proxy_running():
+        return True, "TG WS Proxy уже запущен (127.0.0.1:1080)."
+    target = tg_proxy_path()
+    ok, err = _verify_tg_proxy_file(target)
+    if not ok:
+        ok, msg = download_tg_proxy()
+        if not ok:
+            return False, msg
+    try:
+        os.chmod(target, 0o755)
+        proc = subprocess.Popen(
+            [str(target)],
+            cwd=str(target.parent),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+        time.sleep(0.5)
+        if proc.poll() is not None:
+            return False, "TgWsProxy завершился сразу (код " + str(proc.returncode) + ")."
+        tg_proxy_pid_path().write_text(str(proc.pid), encoding="utf-8")
+        return True, "TG WS Proxy запущен (PID " + str(proc.pid) + ", порт 1080)."
+    except OSError as exc:
+        return False, "Ошибка запуска TgWsProxy: " + str(exc)
+
+
+def stop_tg_proxy():
+    pid = tg_proxy_pid()
+    if pid is None:
+        try:
+            tg_proxy_pid_path().unlink()
+        except OSError:
+            pass
+        return True, "TG WS Proxy не был запущен."
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(25):
+            time.sleep(0.1)
+            if not _pid_is_tg_proxy(pid):
+                break
+        if _pid_is_tg_proxy(pid):
+            os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        tg_proxy_pid_path().unlink()
+    except OSError:
+        pass
+    return True, "TG WS Proxy остановлен."
