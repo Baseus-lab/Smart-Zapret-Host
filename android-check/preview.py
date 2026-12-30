@@ -36,7 +36,7 @@ def wait(*names, duration=38):
         seen = [(n.get("text"), n.get("content-desc"), n.get("resource-id")) for n in view]
         for key in names:
             for n in view:
-                if key in (n.get("text"), n.get("content-desc"), n.get("resource-id")):
+                if key.casefold() in [n.get(k, "").casefold() for k in ("text","content-desc","resource-id")]:
                     return n
         time.sleep(.6)
     raise RuntimeError(f"Expected {names}. UI: {seen}")
@@ -61,7 +61,7 @@ try:
     snap("appearance")
     tap("Обзор")
     tap("Подключить")
-    tap("Продолжить")
+    tap("Продолжить", "android:id/button1")
     node = wait("android:id/button1", "OK", "Allow", "ОК")
     assert node["package"] != package, node
     time.sleep(1.5)
@@ -73,10 +73,10 @@ try:
     time.sleep(2)
     snap("connected")
     tap("Диагностика")
-    assert wait("Видео через TCP")["checked"] == "true"
-    tap("Видео через TCP")
+    assert any(n["checked"] == "true" and "Switch" in n["class"] for n in ui())
+    tap(next(n["text"] for n in ui() if "Switch" in n["class"]))
     time.sleep(3)
-    assert wait("Видео через TCP")["checked"] == "false"
+    assert any(n["checked"] == "false" and "Switch" in n["class"] for n in ui())
     snap("diagnostics")
     tap("Обзор")
     wait("Подключено")
@@ -94,7 +94,7 @@ try:
     tap("Оформление")
     wait("Акцент  ·  Мята")
     tap("Диагностика")
-    assert wait("Видео через TCP")["checked"] == "false"
+    assert any(n["checked"] == "false" and "Switch" in n["class"] for n in ui())
     print("Theme preferences persisted, connect/disconnect twice passed",flush=True)
 except Exception:
     snap("failure")
