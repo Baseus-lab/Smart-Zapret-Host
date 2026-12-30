@@ -48,8 +48,8 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090602')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.6-android.2"')
+replace(build, 'versionCode = 10', 'versionCode = 2090701')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.1"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
 replace(dst / "build.gradle.kts", 'version "8.3.0"', 'version "8.7.3"')
 replace(dst / "gradle/wrapper/gradle-wrapper.properties", "gradle-8.4-bin.zip",
@@ -57,7 +57,7 @@ replace(dst / "gradle/wrapper/gradle-wrapper.properties", "gradle-8.4-bin.zip",
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)
-with zipfile.ZipFile(dst.parent / "Smart-Zapret-Host-v2.9.6-android-source.zip","w",zipfile.ZIP_DEFLATED) as z:
+with zipfile.ZipFile(dst.parent / "Smart-Zapret-Host-v2.9.7-android-source.zip","w",zipfile.ZIP_DEFLATED) as z:
     for path in sorted(dst.rglob("*")):
         rel = path.relative_to(dst)
         if path.is_file() and ".git" not in rel.parts and ".github" not in rel.parts:

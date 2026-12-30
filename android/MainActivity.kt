@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.6", 13, dim))
+        header.add(text("v2.9.7", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -631,7 +631,7 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.6")
+                appendLine("Smart Zapret Host Android · v2.9.7")
                 appendLine("Профиль: ${StrategyStore.getSelectedPreset(this@MainActivity).name}")
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
@@ -856,11 +856,11 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Baseus-lab/Smart-Zapret-Host/releases/tag/v2.9.6"))) }
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Baseus-lab/Smart-Zapret-Host/releases/tag/v2.9.7"))) }
             }
         }, 6, 48)
     }
