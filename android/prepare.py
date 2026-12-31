@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090708')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.8"')
+replace(build, 'versionCode = 10', 'versionCode = 2090709')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.9"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview8"\n            resValue("string", "app_name", "Smart Zapret A8")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview9"\n            resValue("string", "app_name", "Smart Zapret A9")')
 native = main / "cpp/byedpi"
 shutil.copyfile(HERE / "media.h", native / "media.h")
 shutil.copyfile(HERE / "hello.h", native / "hello.h")
@@ -94,6 +94,39 @@ replace(build, '        release {', '        release {\n            resValue("st
 replace(dst / "build.gradle.kts", 'version "8.3.0"', 'version "8.7.3"')
 replace(dst / "gradle/wrapper/gradle-wrapper.properties", "gradle-8.4-bin.zip",
         "gradle-8.9-bin.zip\ndistributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab")
+hev = main / "jni/hev-socks5-tunnel"
+udp = hev / "third-part/lwip/src/core/udp.c"
+jni = hev / "src/hev-jni.c"
+replace(udp, "void\nudp_input(", """int smart_youtube_only;
+unsigned smart_rejected;
+void
+udp_input(""")
+replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && LWIP_ICMP6
+    /* Only the dedicated YouTube VPN session opts into fast UDP failure. */
+    if (smart_youtube_only && dest == 443 && !broadcast &&
+        !ip_addr_ismulticast(ip_current_dest_addr()) &&
+        !pbuf_header_force(p, (s16_t)ip_current_header_tot_len())) {
+      __atomic_fetch_add(&smart_rejected, 1, __ATOMIC_RELAXED);
+      icmp_port_unreach(ip_current_is_v6(), p);
+      pbuf_free(p);
+      return;
+    }
+#else
+#error Missing ICMP support
+#endif
+    if (pbuf_remove_header(p, UDP_HLEN)) {""")
+replace(jni, "#include <jni.h>", """#include <jni.h>
+extern int smart_youtube_only;
+extern unsigned smart_rejected;""")
+replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
+    smart_youtube_only = name && strcmp(name, "/youtube-tcp.yml") == 0;
+    __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
+    hev_socks5_tunnel_main (tdata->path, tdata->fd);""")
+replace(jni, "jlong array[4];", "jlong array[5];")
+replace(jni, "array[3] = rx_bytes;", """array[3] = rx_bytes;
+    array[4] = __atomic_load_n(&smart_rejected, __ATOMIC_RELAXED);""")
+replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 5)")
+replace(jni, "res, 0, 4, array", "res, 0, 5, array")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

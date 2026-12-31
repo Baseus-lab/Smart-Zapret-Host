@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.8")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.9")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {

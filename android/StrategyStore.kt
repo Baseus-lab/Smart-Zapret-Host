@@ -127,6 +127,8 @@ object StrategyStore {
         prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
     }
 
+    fun isolated(context: Context) = prefs(context).getBoolean("ytOnly_" + networkKey(context), false)
+    fun isolate(context: Context, on: Boolean) = prefs(context).edit().putBoolean("ytOnly_" + networkKey(context), on).apply()
     fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
@@ -210,7 +212,7 @@ object StrategyStore {
     }
 
     private fun failureKey(context: Context, key: String) =
-        ProfileSafety.failureKey(key, mediaTcp(context), ipv4Only(context))
+        ProfileSafety.failureKey(key, mediaTcp(context), ipv4Only(context)) + if (isolated(context)) "_yt" else ""
 
     fun videoFailures(context: Context): Set<String> =
         prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()

@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/recovery-2.9.7-8]
+    branches: [android/video-2.9.7-9]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

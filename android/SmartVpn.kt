@@ -19,9 +19,12 @@ class SmartVpn : VpnService() {
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile private var readMedia: ((Int) -> Long)? = null
+        @Volatile private var isolatedSession = false
         fun mediaReport(): String {
             val read = readMedia ?: return "VPN выключен"
-            return "Googlevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}"
+            val stats = TProxyService.TProxyGetStats()
+            val scope = if (isolatedSession) "Только YouTube · TCP" else "Все приложения"
+            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}"
         }
         @Volatile var state = State.OFF
             private set
@@ -79,7 +82,7 @@ class SmartVpn : VpnService() {
         val preset = StrategyStore.getSelectedPreset(this)
         activePresetName = preset.name
         lastError = ""
-        startForeground(1, notification("Локальный VPN · ${preset.name}"))
+        startForeground(1, notification(if (StrategyStore.isolated(this)) "Только YouTube · TCP" else "Локальный VPN · ${preset.name}"))
         state = State.STARTING
         stop = CompletableDeferred()
         live = scope.launch { runSession() }
@@ -103,7 +106,8 @@ class SmartVpn : VpnService() {
         var worker: Job? = null
         var started = false
         var failed = false
-        val config = File(cacheDir, "local-tunnel.yml")
+        val only = StrategyStore.isolated(this)
+        val config = File(cacheDir, if (only) "youtube-tcp.yml" else "local-tunnel.yml")
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
@@ -151,7 +155,12 @@ class SmartVpn : VpnService() {
                 .setConfigureIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .addAddress("10.10.10.10", 32).addRoute("0.0.0.0", 0)
-                .addDisallowedApplication(packageName)
+            if (only) {
+                try { builder.addAllowedApplication("com.google.android.youtube") }
+                catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                    error("Приложение YouTube не найдено. Выключите режим «Только YouTube».")
+                }
+            } else builder.addDisallowedApplication(packageName)
             if (!StrategyStore.ipv4Only(this)) {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
@@ -161,6 +170,7 @@ class SmartVpn : VpnService() {
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true
             since = SystemClock.elapsedRealtime()
+            isolatedSession = only
             readMedia = { mediaValue(it) }
             state = State.ON
             Log.i("SmartVPN", "Local tunnel running on port $port")
