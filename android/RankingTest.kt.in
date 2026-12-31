@@ -80,6 +80,15 @@ class RankingTest {
         assertTrue(b.since(a).contains("UDP/443 всего: 3"))
         assertTrue(a.since(b).contains("перезапущены"))
     }
+    @Test fun includeFastUdpInTrialOnlyOnce() {
+        val before = MediaPhases(quick = List(9) { 2L })
+        val after = MediaPhases(List(15) { if (it == 12) 1L else 0L },
+            listOf(4L, 3L, 2L, 4L, 2L, 3L, 2L, 4L, 2050L))
+        val r = after.since(before)
+        assertTrue(r.contains("UDP/443 всего: 3 / 0 / 1"))
+        assertTrue(r.contains("новых сеансов 2 · первых ответов 2 · 2 КБ · возврат к SOCKS 1"))
+        assertTrue(before.since(after).contains("сброшены"))
+    }
     @Test fun startupCountsOnlyThisTrial() {
         val before = MediaPhases(List(15){ 4L })
         val after = MediaPhases(List(15){ if (it==11 || it==2) 5L else 4L })

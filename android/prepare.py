@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090716')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.16"')
+replace(build, 'versionCode = 10', 'versionCode = 2090717')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.17"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview16"\n            resValue("string", "app_name", "Smart Zapret A16")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview17"\n            resValue("string", "app_name", "Smart Zapret A17")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -419,6 +419,47 @@ replace(proxy, "            ns = udp_hook(val->pair,", """            if (val->p
             ns = udp_hook(val->pair,""")
 replace(proxy, "            memset(buffer, 0, S_SIZE_I6);", """            if (val->in6.sin6_port == htons(443)) burst_in(val,n,smart_clock(),3);
             memset(buffer, 0, S_SIZE_I6);""")
+# A17. A plain QUIC flow in the local ALT10 profile never needs a SOCKS session.
+shutil.copyfile(HERE / "initial.h", hev / "src/smart-initial.h")
+shutil.copyfile(HERE / "fast_udp.h", hev / "src/fast_udp.h")
+code = session.read_text()
+begin = code.index("    if (self->pcb->local_port == 443 && self->startup_bytes")
+finish = code.index("    res = sock_to_lwip_addr",begin)
+record = code[begin:finish]
+code = code[:begin] + "    smart_udp_received (self, res);\n\n" + code[finish:]
+session.write_text(code)
+replace(session, "static int\nhev_socks5_session_udp_fwd_f (", """
+static void
+smart_udp_received (HevSocks5SessionUDP *self, unsigned res)
+{
+""" + record + """}
+#include "fast_udp.h"
+static int
+hev_socks5_session_udp_fwd_f (""")
+tunnel = hev / "src/hev-socks5-tunnel.c"
+replace(tunnel, "    hev_socks5_session_run (s);", """    extern int smart_run_quic (HevSocks5SessionUDP *);
+    if (HEV_OBJECT_GET_CLASS (s) != HEV_SOCKS5_SESSION_UDP_TYPE ||
+        !smart_run_quic (HEV_SOCKS5_SESSION_UDP (s)))
+        hev_socks5_session_run (s);""")
+# Keep pbuf lengths consistent when Android delivers a short packet.
+replace(tunnel, "        stat_tx_packets++;", """        pbuf_realloc (buf, (u16_t)s);
+        stat_tx_packets++;""")
+replace(jni, "extern int smart_udp_mode;", """#include <stdint.h>
+extern int smart_fast_enabled;
+extern uint64_t smart_fast_bytes;
+extern unsigned smart_fast[8];
+extern int smart_udp_mode;""")
+replace(jni, "    smart_udp_mode = name", """    smart_fast_enabled = name && !strcmp(name, "/alt10-fast.yml");
+    for (unsigned i=0;i<8;i++) __atomic_store_n(&smart_fast[i],0,__ATOMIC_RELAXED);
+    __atomic_store_n(&smart_fast_bytes,0,__ATOMIC_RELAXED);
+    smart_udp_mode = name""")
+replace(jni, "jlong array[13];", "jlong array[22];")
+replace(jni, "array[12] = __atomic_load_n(&smart_max_bulk_udp, __ATOMIC_RELAXED);",
+        """array[12] = __atomic_load_n(&smart_max_bulk_udp, __ATOMIC_RELAXED);
+    for (unsigned i=0;i<8;i++) array[13+i] = __atomic_load_n(&smart_fast[i],__ATOMIC_RELAXED);
+    array[21] = __atomic_load_n(&smart_fast_bytes,__ATOMIC_RELAXED);""")
+replace(jni, "NewLongArray (env, 13)", "NewLongArray (env, 22)")
+replace(jni, "res, 0, 13, array", "res, 0, 22, array")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

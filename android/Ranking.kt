@@ -71,18 +71,22 @@ object SessionPolicy {
 data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
 
-class MediaPhases(private val counts: List<Long> = List(15) { 0L }) {
-    init { require(counts.size == 15) }
+class MediaPhases(private val counts: List<Long> = List(15) { 0L },
+                  private val quick: List<Long> = List(9) { 0L }) {
+    init { require(counts.size == 15 && quick.size == 9) }
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
-        if (d.any { it < 0 }) return "Замеры запуска сброшены"
-        fun buckets(i: Int) = if (d[i]+d[i+1]+d[i+2] == 0L) "нет замеров"
-            else "${d[i]} / ${d[i+1]} / ${d[i+2]}"
+        val q = quick.indices.map { quick[it] - start.quick[it] }
+        if (q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
+        val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
+        fun buckets(i: Int) = if (merged[i]+merged[i+1]+merged[i+2] == 0L) "нет замеров"
+            else "${merged[i]} / ${merged[i+1]} / ${merged[i+2]}"
         return "Googlevideo TCP · новых адресов в кэше ${d[0]} · повторных попаданий ${d[1]}" +
             "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +
-            "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}"
+            "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}" +
+            "\nБыстрый UDP · новых сеансов ${q[0]} · первых ответов ${q[7]} · ${q[8]/1024} КБ · возврат к SOCKS ${q[1]} · пропущено ${q[2]} · до отправки ≥10 мс ${q[6]}"
     }
 }
 

@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A16", 13, dim))
+        header.add(text("v2.9.7 · A17", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -627,6 +627,25 @@ class MainActivity : Activity() {
         }, 8, 46)
         ctrl.add(text("На время проверки отключает IPv6 для всех приложений в VPN. Верните переключатель назад, если сеть работает хуже. На IPv6-only сетях не включайте.", 12, dim), 4)
 
+        if (StrategyStore.getSelectedPresetId(this) == "alt10_tls") {
+            ctrl.add(Switch(this).apply {
+                text = "Быстрый UDP · ALT10"
+                isChecked = StrategyStore.fastPref(this@MainActivity)
+                setTextColor(white)
+                setOnCheckedChangeListener { button, enabled ->
+                    if (autoPickRunning || diagRunning) {
+                        button.isChecked = StrategyStore.fastPref(this@MainActivity)
+                    } else {
+                        val wasActive = StrategyStore.fastUdp(this@MainActivity)
+                        StrategyStore.setFastPref(this@MainActivity, enabled)
+                        if (wasActive != StrategyStore.fastUdp(this@MainActivity))
+                            restartVpnIfRunning("Изменён режим UDP")
+                    }
+                }
+            }, 8, 46)
+            ctrl.add(text("Для QUIC на порту 443 VPN пропускает локальный SOCKS. Действует для всех приложений в режиме «Все сайты», когда «Видео через TCP» выключено. Выключите, если запуск стал медленнее.", 12, dim), 4)
+        }
+
         val rowBtns = line()
         rowBtns.add(text("Проверить 12 узлов", 13, white, true).apply {
             gravity = Gravity.CENTER
@@ -939,13 +958,14 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.16")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.17")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
+                if (port != null) appendLine("Быстрый UDP · ALT10: ${SmartVpn.activeFast}")
                 appendLine(SmartVpn.mediaReport(detail = true))
                 if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
                     appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
@@ -1184,7 +1204,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A16", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A17", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
