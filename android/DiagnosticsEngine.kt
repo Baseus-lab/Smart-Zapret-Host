@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.7")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.8")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -260,7 +260,7 @@ object DiagnosticsEngine {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val focus = StrategyStore.priority(context)
-        val presets = StrategyStore.builtInPresets
+        val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY }
         val core = targets.take(5)
         val checked = core + targets.filter { it.label.startsWith("Telegram") || it.label == "Discord" }
         val qualified = mutableListOf<Rating>()
@@ -372,6 +372,8 @@ object DiagnosticsEngine {
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
+            ranking.isEmpty() && Rating.ranked(focus, qualified).isNotEmpty() ->
+                "Все подходящие профили уже отклонены в этом режиме. Смените режим «Видео через TCP» или сбросьте исключения."
             chosen == null || best == null -> "${focus.title} · нет профиля с двумя успешными попытками. Настройки сохранены."
             else -> "${focus.title} · HTTPS ${best.passed}/3 · ${chosen.name}\nМедиана ${best.median} мс · максимум ${best.worst} мс" +
                 if (best.passed == 2) "\nВозможны перебои." else ""

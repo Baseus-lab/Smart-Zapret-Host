@@ -21,4 +21,12 @@ class RankingTest {
     @Test fun avoidsStalls() = assertEquals("1",best(Focus.VIDEO,listOf(video,video,video.copy(delayMs=3000)), List(3){all}))
     @Test fun fullPagePreferred() = assertEquals("1",best(Focus.VIDEO,List(3){video.copy(page=false)},List(3){all}))
     @Test fun noResults() = assertNull(best(Focus.CHAT))
+
+    private val pool = setOf("first","second", ProfileSafety.MANUAL_ONLY)
+    @Test fun noBlindBackup() = assertNull(ProfileSafety.backup(emptyList(), "first", emptySet(), pool))
+    @Test fun skipsMd5() = assertEquals("second",ProfileSafety.backup(listOf(ProfileSafety.MANUAL_ONLY,"second"), "first",emptySet(),pool))
+    @Test fun exhausted() = assertNull(ProfileSafety.backup(pool.toList(),"first",setOf("second"),pool))
+    @Test fun reportedFailure() = assertTrue(ProfileSafety.tlsOutage(true,0,9))
+    @Test fun partialSuccess() = assertFalse(ProfileSafety.tlsOutage(true,9,3))
+    @Test fun separateModes() = assertNotEquals(ProfileSafety.failureKey("a",true,false),ProfileSafety.failureKey("a",false,false))
 }

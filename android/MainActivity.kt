@@ -175,7 +175,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A7", 13, dim))
+        header.add(text("v2.9.7 · A8", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -482,10 +482,10 @@ class MainActivity : Activity() {
             } else {
                 val next = StrategyStore.rejectVideo(this)
                 if (next != null) selectAltPreset(next.id, scroll.scrollY)
-                else Toast.makeText(this, "Варианты исчерпаны. Проверьте сеть или сбросьте исключения", Toast.LENGTH_LONG).show()
+                else noBackupDialog()
             }
         }
-        ctrl.add(text("Исключает текущий профиль для YouTube и баланса в этой сети и пробует другой. Счётчики ниже сбрасываются при переподключении.", 12, dim), 8)
+        ctrl.add(text("Исключает профиль в этом режиме. Следующий берётся только из результатов подбора. Счётчики ниже сбрасываются при переподключении.", 12, dim), 8)
         mediaStats = text(SmartVpn.mediaReport(), 13, accent, true)
         ctrl.add(mediaStats!!, 8)
         ctrl.add(text("Считаются зашифрованные ответы TCP при видимом имени Googlevideo. Ноль возможен при QUIC или скрытом имени. Это не счётчик воспроизведения.", 12, dim), 6)
@@ -663,6 +663,25 @@ class MainActivity : Activity() {
         updateDiagStatus()
     }
 
+    private fun noBackupDialog() {
+        val oldKey = StrategyStore.networkKey(this)
+        val tcp = StrategyStore.mediaTcp(this)
+        val label = if (tcp) "Разрешить QUIC" else "Попробовать TCP"
+        AlertDialog.Builder(this).setTitle("Проверенных замен нет")
+            .setMessage("Профиль не изменён. Можно сменить режим для всех приложений в VPN и повторить подбор. Исключения для каждого режима хранятся отдельно.")
+            .setPositiveButton(label) { _, _ ->
+                if (oldKey == StrategyStore.networkKey(this) && SmartVpn.state == State.ON) {
+                    StrategyStore.setMediaTcp(this, !tcp)
+                    restartVpnIfRunning("Режим изменён")
+                    page(false)
+                }
+            }
+            .setNeutralButton("Отключить VPN") { _, _ ->
+                if (SmartVpn.state == State.ON) startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
+            }
+            .setNegativeButton("Закрыть", null).show()
+    }
+
     private fun updateDiagStatus() {
         mediaStats?.text = SmartVpn.mediaReport()
         val vpnOn = SmartVpn.state == State.ON && SmartVpn.activePort > 0
@@ -766,6 +785,8 @@ class MainActivity : Activity() {
         if (diagRunning || autoPickRunning) return
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
+        val checkedSince = SmartVpn.since
+        val checkedKey = StrategyStore.networkKey(this)
         val checkedProfile = if (port != null) SmartVpn.activePresetName else "не используется"
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
         diagSummaryLabel?.text = "Проверка 12 адресов ($modeNote)…"
@@ -792,8 +813,11 @@ class MainActivity : Activity() {
                 }
             }
             val okCount = results.count { it.ok }
+            val outage = ProfileSafety.tlsOutage(port != null, results.count { it.statusCode in 100..599 },
+                results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.7")
+                if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.8")
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
@@ -809,7 +833,23 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 diagRunning = false
+                if (checkedKey != StrategyStore.networkKey(this) || (port != null &&
+                    (SmartVpn.state != State.ON || checkedSince != SmartVpn.since))) {
+                    latestResults.clear()
+                    lastReport = ""
+                    if (!isDestroyed && tab == 1) page(false)
+                    return@runOnUiThread
+                }
                 lastReport = report
+                if (outage && !isDestroyed && !isFinishing && hasWindowFocus()) {
+                    AlertDialog.Builder(this).setTitle("Нет ответов HTTPS")
+                        .setMessage("Несколько соединений прервались при установлении TLS. Можно отключить VPN или запустить новый подбор. Во время подбора сеть работает без VPN.")
+                        .setPositiveButton("Новый подбор") { _, _ -> startAutoPickFlow() }
+                        .setNeutralButton("Отключить VPN") { _, _ ->
+                            if (SmartVpn.state == State.ON && checkedSince == SmartVpn.since)
+                                startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
+                        }.setNegativeButton("Закрыть", null).show()
+                }
                 if (!isDestroyed && tab == 1) {
                     diagSummaryLabel?.text = "Проверку прошли $okCount из ${results.size} ($modeNote)"
                 }
@@ -861,7 +901,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим 12 профилей по 8 адресам до трёх раз. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
+            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим 11 профилей по 8 адресам до трёх раз. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
@@ -998,7 +1038,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A7", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A8", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -38,3 +38,13 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
         }
     }
 }
+
+object ProfileSafety {
+    const val MANUAL_ONLY = "alt6_fake_md5"
+    fun backup(ranked: List<String>, current: String, rejected: Set<String>, available: Set<String>) =
+        ranked.firstOrNull { it in available && it != MANUAL_ONLY && it != current && it !in rejected }
+    fun failureKey(key: String, tcp: Boolean, ipv4: Boolean) =
+        "failed_" + key + "_" + (if (tcp) "tcp" else "auto") + (if (ipv4) "4" else "dual")
+    fun tlsOutage(throughProxy: Boolean, httpResponses: Int, handshakeFailures: Int) =
+        throughProxy && httpResponses == 0 && handshakeFailures >= 3
+}

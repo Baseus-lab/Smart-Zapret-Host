@@ -78,7 +78,7 @@ object StrategyStore {
         ),
         AltPreset(
             id = "alt6_fake_md5",
-            name = "ALT6 · Fake MD5 + MultiSplit",
+            name = "ALT6 · Fake MD5 (только вручную)",
             subtitle = "Фейк с TCP MD5-подписью + множественное разбиение",
             args = "-Kt,h -f-1 -S -t5 -s1 -s5+s -r1+s"
         ),
@@ -127,7 +127,7 @@ object StrategyStore {
         prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
     }
 
-    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), true)
+    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
     }
@@ -176,6 +176,7 @@ object StrategyStore {
         val edit = store.edit()
         val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
         for (old in list.drop(11)) {
+            for (tcp in listOf(false, true)) for (ip in listOf(false, true)) edit.remove(ProfileSafety.failureKey(old, tcp, ip))
             for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_", "failed_"))
                 edit.remove(prefix + old)
         }
@@ -195,7 +196,7 @@ object StrategyStore {
         if (key != networkKey(context) || preset.isCustom) return
         val value = listOf(preset.id, mediaTcp(context), ipv4Only(context)).joinToString(",")
         prefs(context).edit().putString("good_" + key, value)
-            .putStringSet("failed_" + key, videoFailures(context) - preset.id).apply()
+            .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
     }
 
     fun restore(context: Context): Boolean {
@@ -208,22 +209,24 @@ object StrategyStore {
         return true
     }
 
+    private fun failureKey(context: Context, key: String) =
+        ProfileSafety.failureKey(key, mediaTcp(context), ipv4Only(context))
+
     fun videoFailures(context: Context): Set<String> =
-        prefs(context).getStringSet("failed_" + networkKey(context), emptySet()).orEmpty().toSet()
+        prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()
 
     fun clearFailures(context: Context) {
-        prefs(context).edit().remove("failed_" + networkKey(context)).apply()
+        prefs(context).edit().remove(failureKey(context, networkKey(context))).apply()
     }
 
     fun rejectVideo(context: Context): AltPreset? {
         val key = networkKey(context)
         val current = getSelectedPresetId(context)
         val failed = videoFailures(context) + current
-        val ids = prefs(context).getString("rank_" + key, "").orEmpty().split(",") +
-            listOf("alt11_youtube", "alt12_compat", "alt7_media_quic") + builtInPresets.map { it.id }
-        val next = ids.firstOrNull { id -> id !in failed && builtInPresets.any { it.id == id } }
+        val ids = prefs(context).getString("rank_" + key, "").orEmpty().split(",")
+        val next = ProfileSafety.backup(ids, current, failed, builtInPresets.map { it.id }.toSet())
         if (key != networkKey(context)) return null
-        prefs(context).edit().putStringSet("failed_" + key, failed).apply()
+        prefs(context).edit().putStringSet(failureKey(context, key), failed).apply()
         return builtInPresets.firstOrNull { it.id == next }
     }
 
@@ -232,7 +235,7 @@ object StrategyStore {
             .split(",").filter { it.isNotEmpty() }
         val current = getSelectedPresetId(context)
         val rejected = videoFailures(context)
-        val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected } ?: return null
+        val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected && it != ProfileSafety.MANUAL_ONLY } ?: return null
         return builtInPresets.firstOrNull { it.id == next }
     }
 
@@ -263,13 +266,22 @@ object StrategyStore {
         HostFilterMode.fromPref(prefs(context).getString(KEY_HOSTS_MODE, HostFilterMode.ALL.prefValue))
 
     fun setHostFilterMode(context: Context, mode: HostFilterMode) {
+        clearRanks(context)
         prefs(context).edit().putString(KEY_HOSTS_MODE, mode.prefValue).apply()
     }
 
     fun getUserHostsRaw(context: Context): String =
         prefs(context).getString(KEY_USER_HOSTS, "") ?: ""
 
+    private fun clearRanks(context: Context) {
+        val store = prefs(context)
+        val edit = store.edit()
+        store.all.keys.filter { it.startsWith("rank_") }.forEach { edit.remove(it) }
+        edit.apply()
+    }
+
     fun setUserHostsRaw(context: Context, raw: String) {
+        clearRanks(context)
         prefs(context).edit().putString(KEY_USER_HOSTS, raw.trim()).apply()
     }
 
