@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/quick-fallback-2.9.7-14]
+    branches: [android/startup-timing-2.9.7-15]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -28,6 +28,11 @@ jobs:
           test_file="$PWD/android/send_test.c"
           cd mobile/app/src/main/cpp/byedpi
           gcc -O2 -I. "$test_file" desync.c packets.c -Wl,--wrap=send,--wrap=nanosleep,--wrap=getsockopt -o /tmp/send_test && /tmp/send_test
+      - name: Check first response forwarding and media counters
+        run: |
+          test_file="$PWD/android/startup_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -I. -ffunction-sections -fdata-sections "$test_file" proxy.c -Wl,--gc-sections,--wrap=send,--wrap=recv -o /tmp/startup_test && /tmp/startup_test
       - name: Test UDP endpoint routing for IPv4 and IPv6
         run: |
           test_file="$PWD/android/udp_test.c"

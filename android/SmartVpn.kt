@@ -27,9 +27,11 @@ class SmartVpn : VpnService() {
         fun bytesIn(): Long = if (state == State.ON) TProxyService.TProxyGetStats()[3] else 0L
         fun mediaSnapshot(): MediaSnapshot {
             val read = readMedia ?: return MediaSnapshot(0,0,0,0,0)
-            return MediaSnapshot(read(0),read(4),read(5),read(1),read(7),TProxyService.TProxyGetStats()[4])
+            val stats = TProxyService.TProxyGetStats()
+            return MediaSnapshot(read(0),read(4),read(5),read(1),read(7),stats[4],
+                read(8),read(9),read(10),read(12),read(13),read(15),stats[10],stats[11])
         }
-        fun mediaReport(): String {
+        fun mediaReport(detail: Boolean = false): String {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
             val scope = activeScope.label
@@ -37,7 +39,12 @@ class SmartVpn : VpnService() {
                 "\nGooglevideo TCP · первых ответов ${read(4)} из ${read(0)} · ≥1 с: ${read(5)} · максимум ${read(6)} мс" +
                 "\nЛимит ожидания очереди TCP · ${read(7)} раз (все сайты)" +
                 "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум среди ответивших ${stats[8]} мс · пока без ответа ${SessionPolicy.noReply(stats[5], stats[6])}" +
-                "\nUDP/443 · новых направлений с общего порта: ${stats[9]}"
+                "\nUDP/443 · новых направлений с общего порта: ${stats[9]}" + if (!detail) "" else (
+                    "\nСоединения TCP/443 · попыток с результатом ${read(8)} · ошибок ${read(9)} · ≥1 с: ${read(10)} · максимум ${read(11)} мс" +
+                    "\nTCP · первых ответов в очереди (все порты) ${read(15)}" +
+                    "\nGooglevideo TCP до 64 КБ · ${read(12)} соединений · ≥1 с: ${read(13)} · максимум ${read(14)} мс" +
+                    "\nUDP/443 до 64 КБ · ${stats[10]} сеансов · ≥1 с: ${stats[11]} · максимум ${stats[12]} мс" +
+                    "\n64 КБ считаются с открытия соединения, включая паузы. Это не время до первого кадра. Ноль сеансов означает отсутствие замера.")
         }
         @Volatile var state = State.OFF
             private set

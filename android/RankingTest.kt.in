@@ -72,4 +72,12 @@ class RankingTest {
         assertTrue(b.since(a).contains("за тест: 4"))
         assertTrue(a.since(b).contains("перезапущены"))
     }
+    @Test fun startupCountersPerTrial() {
+        val a = MediaSnapshot(1,1,0,65536,0,dials=2,bulk=1,udpBulk=2)
+        val b = a.copy(dials=6, failures=1, bulk=3, slowBulk=1, udpBulk=5)
+        assertTrue(b.since(a).contains("попыток 4 · ошибок 1"))
+        assertTrue(b.since(a).contains("Googlevideo TCP: 2 (≥1 с: 1)"))
+        assertTrue(b.since(a).contains("UDP/443 всего: 3"))
+        assertTrue(a.since(b).contains("перезапущены"))
+    }
 }

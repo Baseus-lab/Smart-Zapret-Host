@@ -72,11 +72,18 @@ data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
 
 data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
-                         val bytes: Long, val caps: Long, val refused: Long = 0) {
+                         val bytes: Long, val caps: Long, val refused: Long = 0,
+                         val dials: Long = 0, val failures: Long = 0, val late: Long = 0,
+                         val bulk: Long = 0, val slowBulk: Long = 0, val buffered: Long = 0,
+                         val udpBulk: Long = 0, val lateUdp: Long = 0) {
     fun since(start: MediaSnapshot): String {
         if (opened < start.opened || answers < start.answers || bytes < start.bytes ||
-            slow < start.slow || caps < start.caps || refused < start.refused) return "Счётчики перезапущены"
-        return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}"
+            slow < start.slow || caps < start.caps || refused < start.refused ||
+            dials < start.dials || failures < start.failures || late < start.late || bulk < start.bulk ||
+            slowBulk < start.slowBulk || buffered < start.buffered || udpBulk < start.udpBulk || lateUdp < start.lateUdp) return "Счётчики перезапущены"
+        return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}" +
+            "\nTCP/443 · завершённых попыток ${dials-start.dials} · ошибок ${failures-start.failures} · ≥1 с: ${late-start.late} · первых ответов в очереди (все порты) ${buffered-start.buffered}" +
+            "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})"
     }
 }
 

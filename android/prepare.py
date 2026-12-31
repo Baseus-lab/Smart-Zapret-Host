@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090714')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.14"')
+replace(build, 'versionCode = 10', 'versionCode = 2090715')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.15"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview14"\n            resValue("string", "app_name", "Smart Zapret A14")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview15"\n            resValue("string", "app_name", "Smart Zapret A15")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -143,7 +143,7 @@ replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && L
     if (pbuf_remove_header(p, UDP_HLEN)) {""")
 replace(jni, "#include <jni.h>", """#include <jni.h>
 extern int smart_udp_mode;
-extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared;""")
+extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared, smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
     smart_udp_mode = name && !strcmp(name, "/all-quic-tcp.yml") ? 3 :
                      name && !strcmp(name, "/youtube-auto.yml") ? 2 :
@@ -153,18 +153,24 @@ replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    cons
     __atomic_store_n(&smart_answers, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_max_ms, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_bulk_udp, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_late_udp, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_max_bulk_udp, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_shared, 0, __ATOMIC_RELAXED);
     hev_socks5_tunnel_main (tdata->path, tdata->fd);""")
-replace(jni, "jlong array[4];", "jlong array[10];")
+replace(jni, "jlong array[4];", "jlong array[13];")
 replace(jni, "array[3] = rx_bytes;", """array[3] = rx_bytes;
     array[4] = __atomic_load_n(&smart_rejected, __ATOMIC_RELAXED);
     array[5] = __atomic_load_n(&smart_flows, __ATOMIC_RELAXED);
     array[6] = __atomic_load_n(&smart_answers, __ATOMIC_RELAXED);
     array[7] = __atomic_load_n(&smart_slow, __ATOMIC_RELAXED);
     array[8] = __atomic_load_n(&smart_max_ms, __ATOMIC_RELAXED);
-    array[9] = __atomic_load_n(&smart_shared, __ATOMIC_RELAXED);""")
-replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 10)")
-replace(jni, "res, 0, 4, array", "res, 0, 10, array")
+    array[9] = __atomic_load_n(&smart_shared, __ATOMIC_RELAXED);
+    array[10] = __atomic_load_n(&smart_bulk_udp, __ATOMIC_RELAXED);
+    array[11] = __atomic_load_n(&smart_late_udp, __ATOMIC_RELAXED);
+    array[12] = __atomic_load_n(&smart_max_bulk_udp, __ATOMIC_RELAXED);""")
+replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 13)")
+replace(jni, "res, 0, 4, array", "res, 0, 13, array")
 core = udp.parent
 replace(core / "ipv4/icmp.c", "    ip4_output_if(q, NULL, &iphdr_src,", """    /* The virtual interface has only a loopback address. */
     extern int smart_udp_mode;
@@ -205,11 +211,12 @@ replace(native / "proxy.c", """    if (getsockname(val->fd, &addr.sa, &sz)) {
 # Per-session aggregate only. No endpoint names, addresses or payloads.
 session = hev / "src/hev-socks5-session-udp.c"
 replace(session.with_suffix(".h"), "    int frames;", """    int frames;
-    unsigned first_ms;
+    unsigned first_ms, startup_bytes;
     int waiting_443;""")
 replace(session, "#include <lwip/udp.h>", """#include <lwip/udp.h>
 #include <time.h>
 unsigned smart_flows, smart_answers, smart_slow, smart_max_ms;
+unsigned smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;
 static unsigned smart_now_ms (void)
 {
     struct timespec ts = {0};
@@ -223,6 +230,17 @@ replace(session, "    self->pcb = pcb;", """    self->pcb = pcb;
         __atomic_fetch_add (&smart_flows, 1, __ATOMIC_RELAXED);
     }""")
 replace(session, "    buf->tot_len = res;", """    buf->tot_len = res;
+    if (self->pcb->local_port == 443 && self->startup_bytes < 65536u) {
+        self->startup_bytes += (unsigned)res;
+        if (self->startup_bytes >= 65536u) {
+            unsigned elapsed = smart_now_ms () - self->first_ms;
+            __atomic_fetch_add (&smart_bulk_udp, 1, __ATOMIC_RELAXED);
+            if (elapsed >= 1000)
+                __atomic_fetch_add (&smart_late_udp, 1, __ATOMIC_RELAXED);
+            if (elapsed > __atomic_load_n (&smart_max_bulk_udp, __ATOMIC_RELAXED))
+                __atomic_store_n (&smart_max_bulk_udp, elapsed, __ATOMIC_RELAXED);
+        }
+    }
     if (self->waiting_443) {
         unsigned elapsed = smart_now_ms () - self->first_ms;
         self->waiting_443 = 0;
@@ -297,6 +315,45 @@ replace(extend, "    if (val->smart_video) smart_received(n);", """    if (val->
         if (ms >= 1000) ADD(smart_slow, 1);
         if (ms > READ(smart_max)) __atomic_store_n(&smart_max, ms, __ATOMIC_RELAXED);
     }""")
+# A15. Measure the parts on either side of the previous TLS-only timer.
+shutil.copyfile(HERE / "startup.h", native / "startup.h")
+proxy = native / "proxy.c"
+replace(native / "conev.h", "    unsigned smart_started;",
+        "    unsigned smart_started, smart_dial;")
+replace(proxy, 'extern void smart_received(size_t bytes);', '')
+replace(proxy, '#include "proxy.h"', """#include "proxy.h"
+#include "startup.h"
+extern void smart_received(struct eval *val, size_t bytes);
+extern void smart_connected(unsigned elapsed, int failed);""")
+replace(proxy, "    int status = connect(sfd, &addr.sa, SA_SIZE(&addr));",
+        """    unsigned began = smart_clock();
+    int status = connect(sfd, &addr.sa, SA_SIZE(&addr));""")
+replace(proxy, """        uniperror("connect");
+        close(sfd);""", """        if (next == EV_CONNECT && ntohs(addr.in6.sin6_port) == 443)
+            smart_connected(smart_clock() - began, 1);
+        uniperror("connect");
+        close(sfd);""")
+replace(proxy, "    pair->flag = FLAG_CONN;\n    val->type = EV_IGNORE;",
+        "    pair->flag = FLAG_CONN;\n    pair->smart_dial = began;\n    val->type = EV_IGNORE;")
+replace(proxy, "    if (resp_error(val->pair->fd,", """    if (ntohs(val->in6.sin6_port) == 443)
+        smart_connected(smart_clock() - val->smart_dial, e != 0);
+    if (resp_error(val->pair->fd,""")
+for src in (proxy, extend):
+    replace(src, "smart_received(n);", "smart_received(val, n);")
+replace(extend, """    ssize_t sn = send(pair->fd, buffer, n, 0);
+    if (n != sn) {
+        uniperror("send");
+        return -1;
+    }
+    to_tunnel(pair);""", """    to_tunnel(pair);
+    int queued = smart_first_write(pool, val, buffer, (size_t)n);
+    if (queued < 0) return -1;
+    if (queued > 0) ADD(first_queued, 1);""")
+replace(extend, "    if (n < 1) {\n        if (n) uniperror(\"recv\");",
+        "    if (n < 0 && (get_e() == EAGAIN || get_e() == EINTR)) return 0;\n    if (n < 1) {\n        if (n) uniperror(\"recv\");")
+# Don't hold up short local HTTPS replies while waiting for Android ACKs.
+replace(hev / "src/hev-socks5-session-tcp.c", "    tcp_arg (pcb, self);",
+        "    if (pcb->local_port == 443) tcp_nagle_disable (pcb);\n    tcp_arg (pcb, self);")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

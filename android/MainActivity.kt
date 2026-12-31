@@ -86,7 +86,7 @@ class MainActivity : Activity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Проверить видео")
-            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим трафик и время до первого ответа Googlevideo по TCP. Время до первого кадра оцениваете вы. Если отметите зависание, приложение попробует сменить профиль.\n\n" +
+            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим трафик, соединения и получение первых 64 КБ. Время до первого кадра оцениваете вы. Если отметите зависание, приложение попробует сменить профиль.\n\n" +
                 if (SmartVpn.activeScope == VpnScope.ALL) "В этом режиме учитывается трафик всех приложений." else "В VPN сейчас только YouTube.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Открыть YouTube") { _, _ ->
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A14", 13, dim))
+        header.add(text("v2.9.7 · A15", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -939,14 +939,14 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.14")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.15")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
-                appendLine(SmartVpn.mediaReport())
+                appendLine(SmartVpn.mediaReport(detail = true))
                 if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
                     appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
                 appendLine("Тест видео · " + (videoResult ?: "нет оценки в этом сеансе"))
@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A14", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A15", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
