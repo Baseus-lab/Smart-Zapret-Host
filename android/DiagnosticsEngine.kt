@@ -47,7 +47,8 @@ data class AutoPickResult(
     val okCount: Int,
     val totalServices: Int,
     val verdict: String,
-    val details: List<String>
+    val details: List<String>,
+    val ranked: List<String> = emptyList()
 )
 
 object DiagnosticsEngine {
@@ -56,6 +57,7 @@ object DiagnosticsEngine {
         ServiceTarget("YouTube API", "https://youtubei.googleapis.com/", 3),
         ServiceTarget("YouTube · обложки", "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg", 3),
         ServiceTarget("Googlevideo · HTTPS", "https://redirector.googlevideo.com/report_mapping", 3),
+        ServiceTarget("YouTube · страница", "https://www.youtube.com/", 6),
         ServiceTarget("Telegram Web", "https://web.telegram.org/k/", 3),
         ServiceTarget("Telegram · ссылки", "https://t.me/telegram", 1),
         ServiceTarget("Discord", "https://discord.com", 2),
@@ -83,24 +85,34 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.4")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.5")
             conn.setRequestProperty("Connection", "close")
+            val homepage = target.label == "YouTube · страница"
+            if (homepage) {
+                conn.setRequestProperty("Accept", "text/html")
+            }
             val code = conn.responseCode
             val thumbnail = target.label == "YouTube · обложки"
             var bytes = 0
-            if (thumbnail && code == 200) {
+            val limit = if (homepage) 98304 else 65536
+            val page = java.io.ByteArrayOutputStream()
+            if ((homepage || thumbnail) && code == 200) {
                 val buffer = ByteArray(4096)
                 conn.inputStream.use { stream ->
-                    while (bytes < 65536) {
+                    while (bytes < limit) {
                         if (SystemClock.elapsedRealtime() - start > timeoutMs) throw java.net.SocketTimeoutException()
-                        val n = stream.read(buffer)
+                        val n = stream.read(buffer, 0, minOf(buffer.size, limit - bytes))
                         if (n < 0) break
+                        if (homepage) page.write(buffer, 0, n)
                         bytes += n
                     }
                 }
             }
             val ms = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
             val reachable = when (target.label) {
+                "YouTube · страница" -> code == 200 && bytes >= 32768 &&
+                    conn.contentType.orEmpty().startsWith("text/html") &&
+                    page.toString("UTF-8").contains("youtube", ignoreCase = true)
                 "YouTube" -> code == 204
                 "YouTube · обложки" -> code == 200 && bytes >= 2048 &&
                     (conn.contentLength <= 0 || bytes >= minOf(65536, conn.contentLength)) &&
@@ -111,6 +123,7 @@ object DiagnosticsEngine {
                 else -> code in 200..399 || code in listOf(400, 401, 403, 404, 405)
             }
             val note = when {
+                homepage -> " · ${bytes / 1024} КБ" + if (reachable) " HTML" else " · содержимое не подтверждено"
                 thumbnail && reachable -> " · ${bytes / 1024} КБ"
                 target.label == "YouTube API" && code == 405 -> " (HTTPS отвечает, GET не поддерживается)"
                 code == 404 -> " (HTTPS отвечает, путь не найден)"
@@ -241,9 +254,11 @@ object DiagnosticsEngine {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val presets = StrategyStore.builtInPresets
-        val core = targets.take(4)
+        val core = targets.take(5)
+        data class Candidate(val id: String, val passes: Int, val quality: Int, val latency: Long)
+        val qualified = mutableListOf<Candidate>()
         // Never substitute an API status for the media host or a complete thumbnail.
-        fun passes(row: List<ServiceResult>) = row[2].ok && row[3].ok && (row[0].ok || row[1].ok)
+        fun passes(row: List<ServiceResult>) = row[4].ok && row[2].ok && row[3].ok && row[0].ok && row[1].ok
         val telegram = targets.filter { it.label.startsWith("Telegram") }
         var bestPasses = 0
         var bestExtras = -1
@@ -307,7 +322,7 @@ object DiagnosticsEngine {
                 )
 
                 val results = withContext(Dispatchers.IO) {
-                    diagnoseAll(proxyPort = port, timeoutMs = 3500, retries = 0)
+                    diagnoseAll(proxyPort = port, timeoutMs = 5000, retries = 0)
                 }
                 val samples = mutableListOf(results.take(core.size))
                 val tgSamples = mutableListOf(results.filter { it.label.startsWith("Telegram") })
@@ -330,9 +345,10 @@ object DiagnosticsEngine {
                 val links = tgSamples.count { row -> row.last().ok }
                 val failures = samples.flatten().filterNot { it.ok }.map { it.label }.distinct()
                 val suffix = if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
-                breakdown.add("${preset.name} · YouTube ${passed.size}/${samples.size} · TG Web $tg/${tgSamples.size} · t.me $links/${tgSamples.size}$suffix")
+                breakdown.add("${preset.name} · HTTPS ${passed.size}/${samples.size} · TG Web $tg/${tgSamples.size} · t.me $links/${tgSamples.size}$suffix")
                 Log.i("SmartDiag", preset.id + " " + samples.first().joinToString { it.label + "=" + it.statusCode + "/" + it.ok })
                 val quality = coverage * 256 + tg * 48 + links * 12 + extras
+                if (passed.size >= 2) qualified.add(Candidate(preset.id, passed.size, quality, worst))
                 // Rank reliability before extra services, then worst successful request time.
                 if (passed.size >= 2 && (passed.size > bestPasses ||
                         (passed.size == bestPasses && (quality > bestExtras ||
@@ -359,9 +375,9 @@ object DiagnosticsEngine {
             changed -> "Сеть изменилась или недоступна. Повторите подбор. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен пользователем."
             bestPreset != null && bestPasses == 3 ->
-                "YouTube 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} адресов прошли проверку)."
+                "HTTPS 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} адресов прошли проверку)."
             bestPreset != null && bestPasses == 2 ->
-                "YouTube 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
+                "HTTPS 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
             else ->
                 "Нет двух успешных проверок YouTube у одного профиля. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
         }
@@ -373,7 +389,8 @@ object DiagnosticsEngine {
             okCount = bestOkCount,
             totalServices = targets.size,
             verdict = verdict,
-            details = breakdown
+            details = breakdown,
+            ranked = qualified.sortedWith(compareByDescending<Candidate> { it.passes }.thenByDescending { it.quality }.thenBy { it.latency }).map { it.id }
         )
     }
 }

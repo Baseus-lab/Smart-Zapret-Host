@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A4", 13, dim))
+        header.add(text("v2.9.7 · A5", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -281,7 +281,7 @@ class MainActivity : Activity() {
         hostsInfo = info("Фильтр хостов")
         root.add(card, 10)
 
-        root.add(text("Проверить 11 адресов", 14, accent, true).apply {
+        root.add(text("Проверить 12 адресов", 14, accent, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(2), 15)
             setOnClickListener {
@@ -376,7 +376,7 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("11 адресов · до 3 проверок YouTube и Telegram на профиль. HTTP 404/405 подтверждает связь. Видео и чаты не проверяются.", 12, dim)
+        val summaryLbl = text("12 адресов · до 3 проверок YouTube и Telegram на профиль. HTTP 404/405 подтверждает связь. Видео и чаты не проверяются.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
         ctrl.add(Switch(this).apply {
@@ -415,6 +415,50 @@ class MainActivity : Activity() {
         }
         autoPickProgress = progLbl
         ctrl.add(progLbl, 8)
+        ctrl.add(text("Открыть YouTube", 14, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 14)
+            setOnClickListener {
+                if (SmartVpn.state != State.ON || autoPickRunning) {
+                    Toast.makeText(this@MainActivity, "Сначала включите VPN и дождитесь подключения", Toast.LENGTH_SHORT).show()
+                } else {
+                    val link = Uri.parse("https://www.youtube.com/")
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, link).setPackage("com.google.android.youtube")) }
+                        .onFailure { Toast.makeText(this@MainActivity, "Откройте YouTube вручную", Toast.LENGTH_SHORT).show() }
+                }
+            }
+        }, 10, 46)
+        ctrl.add(text("Лента не грузится", 14, white, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 14)
+            setOnClickListener {
+                if (autoPickRunning || diagRunning || SmartVpn.state != State.ON) {
+                    Toast.makeText(this@MainActivity, "Дождитесь подключения и завершения проверок", Toast.LENGTH_SHORT).show()
+                } else {
+                    val next = StrategyStore.nextProfile(this@MainActivity)
+                    if (next == null) {
+                        Toast.makeText(this@MainActivity, "Нет запасных профилей. Запустите автоподбор.", Toast.LENGTH_LONG).show()
+                    } else {
+                        selectAltPreset(next.id, scroll.scrollY)
+                    }
+                }
+            }
+        }, 8, 46)
+        ctrl.add(text("Переключает на следующий профиль из последнего автоподбора. После подключения заново откройте YouTube.", 12, dim), 6)
+        ctrl.add(Switch(this).apply {
+            text = "Только IPv4"
+            isChecked = StrategyStore.ipv4Only(this@MainActivity)
+            setTextColor(white)
+            setOnCheckedChangeListener { button, enabled ->
+                if (autoPickRunning || diagRunning) {
+                    button.isChecked = StrategyStore.ipv4Only(this@MainActivity)
+                } else {
+                    StrategyStore.setIpv4Only(this@MainActivity, enabled)
+                    restartVpnIfRunning("Режим IP изменён")
+                }
+            }
+        }, 8, 46)
+        ctrl.add(text("На время проверки отключает IPv6 для всех приложений в VPN. Верните переключатель назад, если сеть работает хуже. На IPv6-only сетях не включайте.", 12, dim), 4)
 
         val rowBtns = line()
         rowBtns.add(text("Проверить 6 узлов", 13, white, true).apply {
@@ -651,7 +695,7 @@ class MainActivity : Activity() {
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val checkedProfile = if (port != null) SmartVpn.activePresetName else "не используется"
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
-        diagSummaryLabel?.text = "Проверка 11 адресов ($modeNote)…"
+        diagSummaryLabel?.text = "Проверка 12 адресов ($modeNote)…"
         DiagnosticsEngine.targets.forEach { t ->
             serviceBadges[t.label]?.apply { text = "Проверка…"; setTextColor(accent) }
             serviceDetails[t.label]?.text = "Выполняется HTTPS-запрос…"
@@ -676,14 +720,15 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.4")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.5")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
+                appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
                 appendLine("Проверку прошли: $okCount из ${results.size}")
-                appendLine("Ответы 404/405 подтверждают только связь. Видеопоток и чаты не проверялись.")
+                appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проходит весь путь приложения через VPN. Видео и чаты не проверялись.")
                 results.forEach { appendLine("${it.label}: ${it.summary}") }
             }
             runOnUiThread {
@@ -726,7 +771,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приложение по очереди проверит 10 стратегий на 11 адресах. Для YouTube — до трёх попыток. Возможен расход мобильного трафика. Профиль сохраняется отдельно для Wi-Fi и мобильной сети. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
+            .setMessage("Приложение по очереди проверит 12 стратегий на 12 адресах. Для YouTube — до трёх попыток. Проверка загружает части веб-страниц и обложки. Возможен расход мобильного трафика. Профиль сохраняется отдельно для Wi-Fi и мобильной сети. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
@@ -775,6 +820,7 @@ class MainActivity : Activity() {
 
             val chosen = result.bestPreset
             if (chosen != null) {
+                StrategyStore.saveAlternatives(applicationContext, result.ranked)
                 StrategyStore.setSelectedPresetId(applicationContext, chosen.id)
             }
 
@@ -793,7 +839,7 @@ class MainActivity : Activity() {
                 val details = if (result.details.isNotEmpty()) "\n\n" + result.details.joinToString("\n") else ""
                 val dialog = AlertDialog.Builder(this)
                     .setTitle("Результат автоподбора")
-                    .setMessage(result.verdict + details)
+                    .setMessage(result.verdict + "\nПроверьте ленту в приложении. Если она пустая, откройте «Диагностика» и нажмите «Лента не грузится»." + details)
                     .setPositiveButton("ОК", null)
                 if (!wasVpnRunning && chosen != null) {
                     dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
@@ -910,7 +956,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A4", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A5", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

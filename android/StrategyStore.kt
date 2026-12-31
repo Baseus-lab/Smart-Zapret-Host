@@ -34,6 +34,10 @@ object StrategyStore {
     const val DEFAULT_CUSTOM_ARGS = "-Kt,h -d1 -r1+s -Mh,d"
 
     val builtInPresets: List<AltPreset> = listOf(
+        AltPreset("alt11_youtube", "ALT11 · YouTube TCP",
+            "Два разбиения TLS без OOB, первая попытка для Wi-Fi", "-Kt,h -s1 -s3+s -r1+s"),
+        AltPreset("alt12_compat", "ALT12 · Совместимость",
+            "Разделение TLS-записи без подмены TTL и OOB", "-Kt,h -r1+s"),
         AltPreset("alt8_moscow", "ALT8 · МГТС / МТС",
             "Проверить в Москве · дробление SNI на несколько частей",
             "-Kt,h -o1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s"),
@@ -118,6 +122,11 @@ object StrategyStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + networkKey(context), false)
+    fun setIpv4Only(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
+    }
+
     fun mediaTcp(context: Context) = prefs(context).getBoolean("media_tcp", true)
     fun setMediaTcp(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("media_tcp", enabled).apply()
@@ -144,9 +153,21 @@ object StrategyStore {
         }
     }
 
+    fun saveAlternatives(context: Context, ids: List<String>) {
+        prefs(context).edit().putString("rank_" + networkKey(context), ids.joinToString(",")).apply()
+    }
+
+    fun nextProfile(context: Context): AltPreset? {
+        val ids = prefs(context).getString("rank_" + networkKey(context), "").orEmpty()
+            .split(",").filter { it.isNotEmpty() }
+        val current = getSelectedPresetId(context)
+        val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current } ?: return null
+        return builtInPresets.firstOrNull { it.id == next }
+    }
+
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
-        val fallback = if (key == "cell") "alt9_mobile" else "alt1_auto"
+        val fallback = if (key == "cell") "alt9_mobile" else "alt11_youtube"
         return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
     }
 

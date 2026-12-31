@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview4"
+package = "io.github.baseuslab.smartzapret.preview5"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -86,7 +86,7 @@ try:
     assert any(n["checked"] == "true" and "Switch" in n["class"] for n in ui())
     tap(next(n["text"] for n in ui() if "Switch" in n["class"]))
     time.sleep(3)
-    assert any(n["checked"] == "false" and "Switch" in n["class"] for n in ui())
+    assert wait("Видео через TCP")["checked"] == "false"
     snap("diagnostics")
     tap("Обзор")
     wait("Подключено")
@@ -100,8 +100,14 @@ try:
     print("Autopick result",report[:1650],flush=True)
     assert "Автоподбор прерван" not in report and "ALT8" in report, report
     assert "TG Web" in report and "t.me" in report, report
+    assert "HTTPS 3/3" in report or "HTTPS 2/3" in report, report
     snap("autopick")
     tap("ОК","OK","android:id/button1")
+    time.sleep(3)
+    if report.count("HTTPS 3/3") >= 3:
+        tap("Лента не грузится")
+        time.sleep(3)
+        print("Switched to backup",flush=True)
     shell("input","swipe","540","500","540","2000","250")
     time.sleep(1)
     tap("Обзор")

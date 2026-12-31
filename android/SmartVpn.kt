@@ -142,8 +142,10 @@ class SmartVpn : VpnService() {
                 .setConfigureIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .addAddress("10.10.10.10", 32).addRoute("0.0.0.0", 0)
-                .addAddress("fd00::1", 128).addRoute("::", 0)
                 .addDisallowedApplication(packageName)
+            if (!StrategyStore.ipv4Only(this)) {
+                builder.addAddress("fd00::1", 128).addRoute("::", 0)
+            }
             // Omitting addDnsServer keeps the default network's resolvers.
             tunnel = builder.establish() ?: error("VPN permission revoked")
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
