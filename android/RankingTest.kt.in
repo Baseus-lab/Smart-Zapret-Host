@@ -53,6 +53,19 @@ class RankingTest {
         assertTrue(MediaPhases(causes=listOf(2L,0L,0L,0L,0L,0L),paced=4L)
             .since(MediaPhases(paced=1L)).contains("пауз до 120 мс: 3"))
     }
+    @Test fun finalRoundAndRecovery() {
+        assertNull(best(Focus.JOINT,listOf(all,all,video)))
+        assertNull(best(Focus.JOINT,listOf(all,all)))
+        assertEquals("1",best(Focus.JOINT,listOf(all,all,tg),listOf(video,all,all)))
+        assertEquals("Telegram Web, t.me",SessionPolicy.postCheck(true,false,false))
+        assertEquals("",SessionPolicy.postCheck(true,true,true))
+        assertTrue(SessionPolicy.canRollback("wifi1","wifi1","a","a","b"))
+        assertFalse(SessionPolicy.canRollback("wifi2","wifi1","a","a","b"))
+        assertFalse(SessionPolicy.canRollback("wifi1","wifi1","c","a","b"))
+        val report = MediaPhases(families=listOf(9L,5L,2L,3L,4L,2L,0L,2L)).since(MediaPhases(families=listOf(5L,2L,0L,2L,1L,1L,0L,1L)))
+        assertTrue(report.contains("IPv4 · попыток 4 · ошибок 3"))
+        assertTrue(report.contains("IPv6 · попыток 3 · ошибок 1"))
+    }
     @Test fun jointNeedsSameRounds() {
         assertNull(best(Focus.JOINT,listOf(video,tg,all)))
         assertNull(best(Focus.JOINT,List(3){all.copy(links=false)}))

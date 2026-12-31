@@ -23,7 +23,7 @@ data class Round(val youtube: Boolean, val page: Boolean, val telegram: Boolean,
 }
 
 data class Rating(val id: String, val passed: Int, val fullPages: Int, val coverage: Int,
-                  val worst: Long, val median: Long, val joint: Int) {
+                  val worst: Long, val median: Long, val joint: Int, val jointFinal: Boolean = false) {
     companion object {
         fun evaluate(id: String, focus: Focus, rows: List<Round>): Rating {
             val good = rows.filter { it.matches(focus) }
@@ -35,7 +35,8 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
             }
             return Rating(id, good.size, pages, coverage, times.lastOrNull() ?: Long.MAX_VALUE,
                 when (times.size) { 0 -> Long.MAX_VALUE; 2 -> times.average().toLong(); else -> times[times.size / 2] },
-                good.count { it.youtube && it.telegram && it.links })
+                good.count { it.youtube && it.telegram && it.links },
+                rows.size == 3 && rows.last().matches(Focus.JOINT))
         }
         fun ranked(focus: Focus, entries: List<Rating>): List<Rating> {
             val byQuality = compareByDescending<Rating> { focus == Focus.VIDEO && it.joint >= 2 }
@@ -44,7 +45,7 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
                 .thenByDescending { if (focus == Focus.BALANCED) it.coverage else it.fullPages }
                 .thenByDescending { it.fullPages }
                 .thenBy { it.worst }.thenBy { it.median }.thenByDescending { it.coverage }
-            return entries.filter { it.passed >= 2 && (focus != Focus.JOINT || it.joint >= 2) }.sortedWith(byQuality)
+            return entries.filter { it.passed >= 2 && (focus != Focus.JOINT || (it.joint >= 2 && it.jointFinal)) }.sortedWith(byQuality)
         }
     }
 }
@@ -92,6 +93,11 @@ object ProfileSafety {
 
 // A persistent transport preference must never stand in for a live test.
 object SessionPolicy {
+    fun postCheck(yt: Boolean, web: Boolean, links: Boolean): String =
+        listOfNotNull(if (!yt) "YouTube" else null, if (!web) "Telegram Web" else null,
+            if (!links) "t.me" else null).joinToString(", ")
+    fun canRollback(network: String, saved: String?, current: String, winner: String?, previous: String?) =
+        network != "offline" && network == saved && current == winner && !previous.isNullOrBlank() && current != previous
     fun freshRanking(saved: Long, now: Long) = saved > 0L && now >= saved && now - saved < 30L * 60 * 1000
     fun group(key: String) = key.substringBefore('_')
     fun noReply(opened: Long, answered: Long) = (opened - answered).coerceAtLeast(0)
@@ -118,14 +124,18 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val setup: List<Long> = List(9) { 0L },
                   private val early: Long = 0L,
                   private val causes: List<Long> = List(6) { 0L },
-                  private val paced: Long = 0L) {
-    init { require(causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
+                  private val paced: Long = 0L,
+                  private val families: List<Long> = List(8) { 0L }) {
+    init { require(families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
         val q = quick.indices.map { quick[it] - start.quick[it] }
         val w = setup.indices.map { setup[it] - start.setup[it] }
         fun waits(i: Int) = w.subList(i, i + 3).joinToString(" / ")
         val c = causes.indices.map { causes[it] - start.causes[it] }
+        val f = families.indices.map { families[it] - start.families[it] }
+        fun family(i: Int) = "попыток ${f[i]} · ошибок ${f[i+1]} · таймаутов ${f[i+2]} · сеть недоступна ${f[i+3]}"
+        if (f.any { it < 0 }) return "Замеры адресов сброшены"
         if (paced < start.paced || c.any { it < 0 }) return "Замеры ошибок сброшены"
         if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
@@ -135,6 +145,7 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
             "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
             "\nTCP/443 в VPN · данные ждали подключения (<1 / 1–<3 / ≥3 с) · подключено: ${waits(0)} · сбой: ${waits(3)} · отмена: ${waits(6)}" +
             "\nTCP/443 · отказ ${c[0]} · сброс/закрытие ${c[1]} · таймаут ОС ${c[2]} · сеть недоступна ${c[3]} · локальные ошибки ${c[4]} · прочие ${c[5]}" +
+            "\nTCP/443 IPv4 · ${family(0)}\nTCP/443 IPv6 · ${family(4)}" +
             "\nСерии быстрых сбоев на одном адресе · пауз до 120 мс: ${paced-start.paced}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +

@@ -224,12 +224,22 @@ object StrategyStore {
                 }
             }
             edit.remove("rankmode_" + old).remove("rankTime_" + old)
-            for (prefix in listOf("rank_", "last_", "failed_", "good_", "goodMode_", "a1_", KEY_ALT + "_"))
+            for (prefix in listOf("pickInfo_", "revert_", "winner_", "rank_", "last_", "failed_", "good_", "goodMode_", "a1_", KEY_ALT + "_"))
                 edit.remove(prefix + old)
         }
         edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
         edit.putString("last_" + key, result.verdict + "\n\n" + result.details.joinToString("\n"))
+        val current = getSelectedPresetId(context)
+        val chosen = result.bestPreset
+        val label = chosen?.let { "выбран ${it.name}" } ?: "победителя нет, оставлен ${getSelectedPreset(context).name}"
+        val time = android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis())
+        edit.putString("pickInfo_" + key, "$time · ${priority(context).title} · $label")
+        if (key != networkKey(context)) return
         if (result.bestPreset != null) {
+            if (chosen != null && current != chosen.id) {
+                edit.putString("revert_" + key, current)
+                edit.putString("winner_" + key, chosen.id)
+            }
             edit.putString("rankmode_" + key, mode(context, key))
             edit.putLong("rankTime_" + key, android.os.SystemClock.elapsedRealtime())
             edit.putString("rank_" + key, result.ranked.joinToString(","))
@@ -238,6 +248,15 @@ object StrategyStore {
         edit.apply()
     }
 
+    fun pickInfo(context: Context) = prefs(context).getString("pickInfo_" + networkKey(context), null)
+    fun previousPick(context: Context): AltPreset? {
+        val key = networkKey(context)
+        val store = prefs(context)
+        val previous = store.getString("revert_" + key, null)
+        if (!SessionPolicy.canRollback(networkKey(context),key,getSelectedPresetId(context),
+                store.getString("winner_" + key,null),previous)) return null
+        return builtInPresets.firstOrNull { it.id == previous }
+    }
     fun lastReport(context: Context) = prefs(context).getString("last_" + networkKey(context), null)
 
     private fun mode(context: Context, key: String) = failureKey(context, key) + priority(context).name
@@ -396,7 +415,7 @@ object StrategyStore {
         val store = prefs(context)
         val edit = store.edit()
         edit.putLong("revision", store.getLong("revision", 0L) + 1L)
-        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("tgBad_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
+        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("revert_") || it.startsWith("winner_") || it.startsWith("tgBad_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
         edit.apply()
     }
 

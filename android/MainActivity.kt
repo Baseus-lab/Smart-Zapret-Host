@@ -108,7 +108,7 @@ class MainActivity : Activity() {
             return
         }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A22 · тест видео\n$text"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A23 · тест видео\n$text"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A22", 13, dim))
+        header.add(text("v2.9.7 · A23", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -483,7 +483,7 @@ class MainActivity : Activity() {
         val preset = StrategyStore.getSelectedPreset(this)
         activeAltTitle?.text = if (state == State.ON) SmartVpn.activePresetName else preset.name
         activeAltSub?.text = if (state == State.ON && (!SmartVpn.matches(this)))
-            "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else StrategyStore.grades(this)[preset.id]?.let { "Ваша оценка запуска · " + Playback.label(it) } ?: preset.subtitle
+            "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else if (jointMessage().isNotBlank()) jointMessage() else StrategyStore.grades(this)[preset.id]?.let { "Ваша оценка запуска · " + Playback.label(it) } ?: preset.subtitle
         hostsInfo?.text = StrategyStore.hostsSummary(this)
 
         val cm = getSystemService(ConnectivityManager::class.java)
@@ -643,6 +643,17 @@ class MainActivity : Activity() {
                     .setNegativeButton("Не работает") { _, _ -> telegramMark(snapshot,current.id,true) }
                     .setNeutralButton("Отмена",null).show()
             }
+        }
+        option("Вернуться к профилю до подбора") {
+            val previous = StrategyStore.previousPick(this)
+            val snapshot = stamp()
+            if (previous == null) Toast.makeText(this, "В этой сети нет предыдущего встроенного профиля для возврата", Toast.LENGTH_LONG).show()
+            else AlertDialog.Builder(this).setTitle("Вернуть ${previous.name}?")
+                .setMessage("Изменится только профиль. Активный VPN перезапустится.")
+                .setPositiveButton("Вернуть") { _, _ ->
+                    if (snapshot == stamp() && StrategyStore.previousPick(this)?.id == previous.id)
+                        selectAltPreset(previous.id,scroll.scrollY)
+                }.setNegativeButton("Отмена",null).show()
         }
         option("Последний подбор") {
             AlertDialog.Builder(this).setTitle("Результаты · текущее подключение")
@@ -883,6 +894,8 @@ class MainActivity : Activity() {
             .setNegativeButton("Закрыть", null).show()
     }
 
+    private fun jointMessage() = if (SmartVpn.matches(this) && StrategyStore.priority(this) == Focus.JOINT)
+        SmartVpn.jointStatus else ""
     private fun updateDiagStatus() {
         val wanted = StrategyStore.vpnScope(this)
         scopeView?.text = when (SmartVpn.state) {
@@ -893,7 +906,7 @@ class MainActivity : Activity() {
         }
         val feedback = if (SmartVpn.matches(this)) VideoPolicy.label(StrategyStore.getSelectedPresetId(this),
             StrategyStore.slow(this), StrategyStore.videoFailures(this)) else ""
-        mediaStats?.text = listOf(feedback, SmartVpn.mediaReport()).filter { it.isNotBlank() }.joinToString("\n")
+        mediaStats?.text = listOf(feedback, jointMessage(), SmartVpn.mediaReport()).filter { it.isNotBlank() }.joinToString("\n")
         val vpnOn = SmartVpn.state == State.ON && SmartVpn.activePort > 0
         diagModeLabel?.text = if (vpnOn) "Через ByeDPI" else "Напрямую"
         diagModeLabel?.setTextColor(if (vpnOn) okGreen else dim)
@@ -1044,7 +1057,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.22")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.23")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Исключения Telegram на этом подключении · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
@@ -1052,6 +1065,8 @@ class MainActivity : Activity() {
                 appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
+                appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
+                jointMessage().takeIf { it.isNotBlank() }?.let { appendLine(it) }
                 if (port != null) appendLine("Быстрый UDP: ${SmartVpn.activeFast}")
                 if (port != null) appendLine("Ранний резерв TCP · ALT10: ${SmartVpn.activeEarly}")
                 appendLine(SmartVpn.mediaReport(detail = true))
@@ -1170,7 +1185,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два раунда, в которых одновременно отвечают YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
+            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два успешных раунда из трёх, включая последний. После подключения повторим HTTPS-проверку YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
             .setPositiveButton("Начать") { _, _ ->
                 if (original == stamp()) launchAutoPickWorker()
                 else Toast.makeText(this, "Подключение изменилось. Начните подбор снова", Toast.LENGTH_LONG).show()
@@ -1320,7 +1335,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A22", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A23", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090722')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.22"')
+replace(build, 'versionCode = 10', 'versionCode = 2090723')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.23"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview22"\n            resValue("string", "app_name", "Smart Zapret A22")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview23"\n            resValue("string", "app_name", "Smart Zapret A23")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -324,19 +324,19 @@ replace(proxy, 'extern void smart_received(size_t bytes);', '')
 replace(proxy, '#include "proxy.h"', """#include "proxy.h"
 #include "startup.h"
 extern void smart_received(struct eval *val, size_t bytes);
-extern void smart_connected(unsigned elapsed, int failed);""")
+extern void smart_connected(unsigned elapsed, int failed, const struct sockaddr_in6 *peer);""")
 replace(proxy, "    int status = connect(sfd, &addr.sa, SA_SIZE(&addr));",
         """    unsigned began = smart_clock();
     int status = connect(sfd, &addr.sa, SA_SIZE(&addr));""")
 replace(proxy, """        uniperror("connect");
         close(sfd);""", """        if (next == EV_CONNECT && ntohs(addr.in6.sin6_port) == 443)
-            smart_connected(smart_clock() - began, get_e());
+            smart_connected(smart_clock() - began, get_e(), &dst->in6);
         uniperror("connect");
         close(sfd);""")
 replace(proxy, "    pair->flag = FLAG_CONN;\n    val->type = EV_IGNORE;",
         "    pair->flag = FLAG_CONN;\n    pair->smart_dial = began;\n    val->type = EV_IGNORE;")
 replace(proxy, "    if (resp_error(val->pair->fd,", """    if (ntohs(val->in6.sin6_port) == 443)
-        smart_connected(smart_clock() - val->smart_dial, error);
+        smart_connected(smart_clock() - val->smart_dial, error, &val->in6);
     if (resp_error(val->pair->fd,""")
 for src in (proxy, extend):
     replace(src, "smart_received(n);", "smart_received(val, n);")

@@ -237,6 +237,12 @@ object DiagnosticsEngine {
         finally { pool.shutdownNow() }
     }
 
+    fun jointFailures(port: Int): String {
+        require(port > 0)
+        val rows = diagnoseAll(port, 4000, 0, checks = listOf(0,2,3,4,5,6).map { targets[it] })
+        return SessionPolicy.postCheck(rows.take(4).all { it.ok }, rows[4].ok, rows[5].ok)
+    }
+
     fun diagnoseAll(
         proxyPort: Int?,
         timeoutMs: Int = 5500,
@@ -417,6 +423,11 @@ object DiagnosticsEngine {
                 qualified.add(rating)
                 val total = samples.size
                 val note = if (samples.any { it.youtube && !it.page }) " · HTML плеера" else ""
+                val finalNote = if (focus == Focus.JOINT) when {
+                    samples.size < 3 -> " · два сбоя, остановлен"
+                    rating.jointFinal -> " · финал пройден"
+                    else -> " · сбой в финале"
+                } else ""
                 val tail = if (errors.isEmpty()) "" else "\nСбои: " + errors.joinToString()
                 val timing = if (rating.passed == 0) "" else " · до ${rating.worst} мс"
                 val points = mutableListOf<String>()
@@ -426,7 +437,7 @@ object DiagnosticsEngine {
                     points.add("t.me ${samples.count { it.links }}/$total")
                 }
                 if (focus == Focus.CHAT || focus == Focus.BALANCED) points.add("Discord ${samples.count { it.discord }}/$total")
-                breakdown.add("${preset.name}$timing\n${points.joinToString(" · ")}$note$tail")
+                breakdown.add("${preset.name}$timing\n${points.joinToString(" · ")}$note$finalNote$tail")
                 if (cm.activeNetwork != network) break
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -451,7 +462,7 @@ object DiagnosticsEngine {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
             ranking.isEmpty() && focus == Focus.JOINT ->
-                "Нет профиля с двумя совместными успехами YouTube и Telegram Web. Текущий профиль сохранён. Проверьте исключения и результаты ниже."
+                "Ни один профиль не прошёл два совместных раунда, включая последний. Оставлен ${StrategyStore.getSelectedPreset(context).name}. Проверьте исключения и результаты ниже."
             ranking.isEmpty() && rejected.isNotEmpty() ->
                 "Замены нет. Отмеченные профили пропущены. Активный профиль оставлен без изменений."
             chosen == null || best == null -> "${focus.title} · нет профиля с двумя успешными попытками. Настройки сохранены."
