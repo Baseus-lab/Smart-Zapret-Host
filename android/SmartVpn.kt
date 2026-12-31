@@ -15,7 +15,7 @@ import java.net.ServerSocket
 
 class SmartVpn : VpnService() {
     private external fun mediaValue(index: Int): Long
-    private external fun setMediaTcp(on: Boolean)
+    private external fun resetMediaStats()
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile private var readMedia: ((Int) -> Long)? = null
@@ -27,13 +27,13 @@ class SmartVpn : VpnService() {
         fun bytesIn(): Long = if (state == State.ON) TProxyService.TProxyGetStats()[3] else 0L
         fun mediaSnapshot(): MediaSnapshot {
             val read = readMedia ?: return MediaSnapshot(0,0,0,0,0)
-            return MediaSnapshot(read(0),read(4),read(5),read(1),read(7))
+            return MediaSnapshot(read(0),read(4),read(5),read(1),read(7),TProxyService.TProxyGetStats()[4])
         }
         fun mediaReport(): String {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
             val scope = activeScope.label
-            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}" +
+            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · локальных отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)}" +
                 "\nGooglevideo TCP · первых ответов ${read(4)} из ${read(0)} · ≥1 с: ${read(5)} · максимум ${read(6)} мс" +
                 "\nЛимит ожидания очереди TCP · ${read(7)} раз (все сайты)" +
                 "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум среди ответивших ${stats[8]} мс · пока без ответа ${SessionPolicy.noReply(stats[5], stats[6])}" +
@@ -123,7 +123,7 @@ class SmartVpn : VpnService() {
         val optionsAtStart = StrategyStore.settings(this)
         val sessionScope = StrategyStore.vpnScope(this)
         val only = sessionScope != VpnScope.ALL
-        val config = File(cacheDir, sessionScope.config)
+        val config = File(cacheDir, if (!only && StrategyStore.mediaTcp(this)) "all-quic-tcp.yml" else sessionScope.config)
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
@@ -143,7 +143,7 @@ class SmartVpn : VpnService() {
             val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()
             proxy = engine
-            setMediaTcp(!only && StrategyStore.mediaTcp(this))
+            resetMediaStats()
             worker = scope.launch(Dispatchers.IO) {
                 try {
                     engine.startProxy(options) { ready.complete(Unit) }

@@ -66,4 +66,10 @@ class RankingTest {
         assertTrue(b.since(a).contains("2 КБ"))
         assertTrue(a.since(b).contains("перезапущены"))
     }
+    @Test fun refusalsOnlyDuringTrial() {
+        val a = MediaSnapshot(0,0,0,0,0,99)
+        val b = a.copy(refused=103)
+        assertTrue(b.since(a).contains("за тест: 4"))
+        assertTrue(a.since(b).contains("перезапущены"))
+    }
 }

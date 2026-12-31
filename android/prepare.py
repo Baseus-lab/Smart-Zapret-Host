@@ -51,12 +51,12 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090713')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.13"')
+replace(build, 'versionCode = 10', 'versionCode = 2090714')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.14"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview13"\n            resValue("string", "app_name", "Smart Zapret A13")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview14"\n            resValue("string", "app_name", "Smart Zapret A14")')
 native = main / "cpp/byedpi"
-shutil.copyfile(HERE / "initial.h", native / "initial.h")
+
 shutil.copyfile(HERE / "media.h", native / "media.h")
 shutil.copyfile(HERE / "hello.h", native / "hello.h")
 replace(native / "conev.h", "    ssize_t recv_count;", "    ssize_t recv_count;\n    unsigned char smart_video, smart_pending;")
@@ -82,15 +82,6 @@ replace(native / "extend.c", copied, copied + """
             ADD(sessions, 1);
         }
     }""")
-replace(native / "extend.c", "struct sockaddr_ina *dst)\n{\n    if (val->recv_count)",
-        """struct sockaddr_ina *dst)
-{
-    if (__atomic_load_n(&smart_tcp, __ATOMIC_RELAXED) &&
-        smart_initial((const unsigned char *)buffer, n, ntohs(dst->in6.sin6_port))) {
-        ADD(initials, 1);
-        return n;
-    }
-    if (val->recv_count)""")
 replace(build, '        release {', '        release {\n            resValue("string", "app_name", "Smart Zapret Host")')
 replace(dst / "build.gradle.kts", 'version "8.3.0"', 'version "8.7.3"')
 replace(dst / "gradle/wrapper/gradle-wrapper.properties", "gradle-8.4-bin.zip",
@@ -106,11 +97,16 @@ replace(udp, "  err = udp_send(pcb, p);", """  err = udp_send(pcb, p);
   if (err == ERR_OK) pcb->smart_answered = 1;""")
 replace(udp, "void\nudp_input(", """#include "initial.h"
 #include <time.h>
-int smart_youtube_only;
+/* 0 normal, 1 YouTube TCP, 2 YouTube Auto, 3 QUIC Initial only. */
+int smart_udp_mode;
+static int smart_quic_start(const struct pbuf *p) {
+  unsigned char header[5];
+  if (p->tot_len < UDP_HLEN + 1200 ||
+      pbuf_copy_partial(p, header, sizeof header, UDP_HLEN) != sizeof header) return 0;
+  return smart_initial(header, p->tot_len - UDP_HLEN, 443);
+}
 static int smart_stalled(struct udp_pcb *pcb, const struct pbuf *p) {
-  if (!pcb || pcb->smart_answered || p->len < UDP_HLEN+5 ||
-      !smart_initial((const unsigned char *)p->payload + UDP_HLEN,
-                     p->tot_len - UDP_HLEN, 443)) return 0;
+  if (!pcb || pcb->smart_answered || !smart_quic_start(p)) return 0;
   struct timespec ts;
   if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0;
   u32_t now = (u32_t)ts.tv_sec * 1000u + (u32_t)(ts.tv_nsec / 1000000);
@@ -125,11 +121,16 @@ static int smart_stalled(struct udp_pcb *pcb, const struct pbuf *p) {
 unsigned smart_rejected, smart_shared;
 void
 udp_input(""")
+# Handle immediate refusal before allocating a relay, preserving checksum checks.
+replace(udp, "  u8_t for_us = 0;", "  u8_t for_us = 0;\n  int reject_now;")
+replace(udp, "  udp_debug_print(udphdr);", """  udp_debug_print(udphdr);
+  reject_now = dest == 443 && !broadcast && !ip_addr_ismulticast(ip_current_dest_addr()) &&
+      (smart_udp_mode == 1 || (smart_udp_mode == 3 &&
+       lwip_ntohs(udphdr->len) == p->tot_len && smart_quic_start(p)));""")
+replace(udp, "  if (for_us) {", "  if (for_us || reject_now) {")
 replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && LWIP_ICMP6
-    /* Only the dedicated YouTube VPN session opts into fast UDP failure. */
-    if (smart_youtube_only && dest == 443 && !broadcast &&
-        !ip_addr_ismulticast(ip_current_dest_addr()) &&
-        (smart_youtube_only == 1 || smart_stalled(pcb, p)) &&
+    if ((reject_now || (smart_udp_mode == 2 && dest == 443 && !broadcast &&
+        !ip_addr_ismulticast(ip_current_dest_addr()) && smart_stalled(pcb, p))) &&
         !pbuf_header_force(p, (s16_t)ip_current_header_tot_len())) {
       __atomic_fetch_add(&smart_rejected, 1, __ATOMIC_RELAXED);
       icmp_port_unreach(ip_current_is_v6(), p);
@@ -141,10 +142,11 @@ replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && L
 #endif
     if (pbuf_remove_header(p, UDP_HLEN)) {""")
 replace(jni, "#include <jni.h>", """#include <jni.h>
-extern int smart_youtube_only;
+extern int smart_udp_mode;
 extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
-    smart_youtube_only = name && !strcmp(name, "/youtube-auto.yml") ? 2 :
+    smart_udp_mode = name && !strcmp(name, "/all-quic-tcp.yml") ? 3 :
+                     name && !strcmp(name, "/youtube-auto.yml") ? 2 :
                          (name && !strcmp(name, "/youtube-tcp.yml"));
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_flows, 0, __ATOMIC_RELAXED);
@@ -165,12 +167,12 @@ replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 10)")
 replace(jni, "res, 0, 4, array", "res, 0, 10, array")
 core = udp.parent
 replace(core / "ipv4/icmp.c", "    ip4_output_if(q, NULL, &iphdr_src,", """    /* The virtual interface has only a loopback address. */
-    extern int smart_youtube_only;
+    extern int smart_udp_mode;
     ip4_addr_t peer;
     ip4_addr_copy(peer, iphdr->dest);
-    ip4_output_if(q, (smart_youtube_only && type == ICMP_DUR && code == ICMP_DUR_PORT) ? &peer : NULL, &iphdr_src,""")
-replace(core / "ipv6/icmp6.c", "  reply_src = ip_2_ip6(ip6_select_source_address(netif, reply_dest));", """  extern int smart_youtube_only;
-  reply_src = (smart_youtube_only && type == ICMP6_TYPE_DUR && code == ICMP6_DUR_PORT)
+    ip4_output_if(q, (smart_udp_mode && type == ICMP_DUR && code == ICMP_DUR_PORT) ? &peer : NULL, &iphdr_src,""")
+replace(core / "ipv6/icmp6.c", "  reply_src = ip_2_ip6(ip6_select_source_address(netif, reply_dest));", """  extern int smart_udp_mode;
+  reply_src = (smart_udp_mode && type == ICMP6_TYPE_DUR && code == ICMP6_DUR_PORT)
       ? ip6_current_dest_addr() : ip_2_ip6(ip6_select_source_address(netif, reply_dest));""")
 # One local SOCKS UDP association is connected to one destination. Keep
 # remote endpoints separate even when Android reuses a UDP source port.
@@ -240,7 +242,7 @@ replace(udp, """          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {
           pcb->remote_port == src && ip_addr_cmp(&pcb->remote_ip, ip_current_src_addr()))
         shared_source = 1;""")
 replace(udp, "          npcb->local_port = dest;", """          npcb->local_port = dest;
-          if (shared_source && smart_youtube_only != 1)
+          if (shared_source && smart_udp_mode != 1)
             __atomic_fetch_add(&smart_shared, 1, __ATOMIC_RELAXED);""")
 # Native write progress is absolute, including any added TLS record headers.
 desync = native / "desync.c"

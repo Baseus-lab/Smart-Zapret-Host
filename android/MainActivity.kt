@@ -111,7 +111,7 @@ class MainActivity : Activity() {
             return
         }
         val summary = "${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
-        val labels = arrayOf("Быстро, без остановок", "Задержка 3–5 с", "Другая задержка", "Зависают Shorts", "Не запускается или зависает")
+        val labels = arrayOf("Быстро, без остановок", "Задержка 1–2 с", "Задержка 3–5 с", "Дольше 5 с", "Задержка меняется", "Зависают Shorts", "Не запускается или зависает")
         AlertDialog.Builder(this).setTitle("Как прошло воспроизведение?")
             .setItems(labels) { _, i ->
                 if (ready() && stamp() == t.stamp) {
@@ -129,7 +129,7 @@ class MainActivity : Activity() {
                             if (end > t.bytes) StrategyStore.confirm(this, key)
                             Toast.makeText(this, if (end > t.bytes) "Профиль подтверждён" else "Нет трафика. Профиль не подтверждён", Toast.LENGTH_LONG).show()
                         }
-                        1, 2 -> {
+                        in 1..4 -> {
                             StrategyStore.markSlow(this)
                             val next = StrategyStore.videoBackup(this)
                             if (next == null) noBackupDialog()
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A13", 13, dim))
+        header.add(text("v2.9.7 · A14", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -529,7 +529,7 @@ class MainActivity : Activity() {
                 }
             }
         }, 12, 48)
-        ctrl.add(text("Ограничивает запуск QUIC на UDP/443 для всех приложений в VPN. Если связь ухудшилась, отключите режим. Проверка HTTPS не тестирует воспроизведение.", 12, dim), 4)
+        ctrl.add(text("В режиме «Все приложения» VPN сразу возвращает ошибку для начальных пакетов QUIC на UDP/443. Это влияет на все приложения в VPN. Если стало хуже, выключите этот режим.", 12, dim), 4)
 
         val pickBtn = text(if (autoPickRunning) "Остановить автоподбор" else "Подобрать стратегию (Авто)", 14, color(0), true).apply {
             gravity = Gravity.CENTER
@@ -939,7 +939,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.13")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.14")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
@@ -947,6 +947,8 @@ class MainActivity : Activity() {
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
                 appendLine(SmartVpn.mediaReport())
+                if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
+                    appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
                 appendLine("Тест видео · " + (videoResult ?: "нет оценки в этом сеансе"))
                 if (videoResult == null && previous != null)
                     appendLine("Прошлый тест на этом типе сети (архив) · $previous")
@@ -1182,7 +1184,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A13", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A14", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

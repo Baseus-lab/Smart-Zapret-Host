@@ -6,7 +6,7 @@
 #include "lwip/ip.h"
 #include "lwip/udp.h"
 
-extern int smart_youtube_only;
+extern int smart_udp_mode;
 extern unsigned smart_rejected, smart_shared;
 static struct netif tunnel;
 static struct udp_pcb *sessions[16];
@@ -91,7 +91,7 @@ int main(void) {
     udp_recv(listener, receive, NULL);
     for (int v=0; v<=1; v++) {
         unsigned base = opened;
-        smart_youtube_only = 0;
+        smart_udp_mode = 0;
         packet(v, 10, 443, 44000, base);
         packet(v, 11, 443, 44000, base+1);
         packet(v, 10, 53, 44000, base+2);
@@ -100,13 +100,13 @@ int main(void) {
             packet(v, 10, 443, 44000, base);
             packet(v, 11, 443, 44000, base+1);
         }
-        smart_youtube_only = 1;
+        smart_udp_mode = 1;
         packet(v, 10, 443, 44000, 99);
         packet(v, 10, 53, 44000, base+2);
     }
     assert(smart_shared == 2);
     assert(opened == 8 && received == 210 && errors == 2 && smart_rejected == 2);
-    smart_youtube_only = 2;
+    smart_udp_mode = 2;
     for (int v=0; v<=1; v++) {
         unsigned base = opened;
         initial = 1;
@@ -125,6 +125,22 @@ int main(void) {
         packet(v, 21, 443, 45000, base+1);
     }
     assert(opened == 12 && received == 222 && errors == 4 && smart_rejected == 4);
-    puts("UDP flow test passed: IPv4 + IPv6, QUIC v1 and v2 retries, answered and expired sessions");
+    smart_udp_mode = 3;
+    for (int v=0; v<=1; v++) {
+        unsigned base = opened;
+        initial = 1;
+        for (int i=0; i<10; i++) packet(v, 42, 443, 45500+i, 99);
+        assert(opened == base); /* no relay for a refused Initial */
+        initial = 0;
+        packet(v, 42, 443, 45500, base);
+        initial = 1;
+        packet(v, 42, 443, 45500, 99);
+        packet(v, 42, 8443, 45501, base+1);
+        smart_udp_mode = 0;
+        packet(v, 42, 443, 45500, base);
+        smart_udp_mode = 3;
+    }
+    assert(opened == 16 && received == 228 && errors == 26 && smart_rejected == 26);
+    puts("UDP flow test passed: immediate ICMP, relay isolation, normal forwarding, IPv4 + IPv6, QUIC v1 and v2 retries, answered and expired sessions");
     return 0;
 }

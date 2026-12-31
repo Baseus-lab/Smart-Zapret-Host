@@ -72,11 +72,11 @@ data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
 
 data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
-                         val bytes: Long, val caps: Long) {
+                         val bytes: Long, val caps: Long, val refused: Long = 0) {
     fun since(start: MediaSnapshot): String {
         if (opened < start.opened || answers < start.answers || bytes < start.bytes ||
-            slow < start.slow || caps < start.caps) return "Счётчики перезапущены"
-        return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}"
+            slow < start.slow || caps < start.caps || refused < start.refused) return "Счётчики перезапущены"
+        return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}"
     }
 }
 
