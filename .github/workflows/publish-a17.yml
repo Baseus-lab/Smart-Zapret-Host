@@ -1,0 +1,38 @@
+name: Publish Android A17
+on:
+  push:
+    branches: [publish/android-a17]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and verify tested build, publish and check assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.9.7-android.17
+          gh run download 52995202104 -n android-build
+          mv Smart-Zapret-Preview.apk Smart-Zapret-A17.apk
+          mv Smart-Zapret-Host-v2.9.7-android-source.zip Smart-Zapret-A17-source.zip
+          echo 'a1c3a9bc9b736faad046fcb4a65d20a4a52fcce5d03552aebb45a95f4f7a1941  Smart-Zapret-A17.apk
+          53c82cb265e25b79ce4c479cfbddd3cc24cae99c740793b374a8cf0e33ed2fa8  Smart-Zapret-A17-source.zip' | sha256sum -c -
+          zip -q Smart-Zapret-A17.zip Smart-Zapret-A17.apk
+          sha256sum Smart-Zapret-A17* > SHA256SUMS.txt
+          cat > notes.md <<'END'
+          **Android A17** · Для установки скачайте Smart-Zapret-A17.apk. В Smart-Zapret-A17.zip лежит тот же APK. Тестовая сборка подписана отладочным ключом и устанавливается отдельно от A16.
+
+          В профиле ALT10 появился переключатель «Быстрый UDP». Для QUIC v1/v2 на UDP/443 туннель пропускает локальный этап SOCKS5. При сбое до первой отправки используется прежний путь. Добавлены счётчики сеансов и задержек.
+
+          Режим включён по умолчанию для ALT10 при выборе «Все приложения» и «Все сайты», если выключено «Видео через TCP». Он затрагивает все приложения в VPN. Если загрузка ухудшилась, отключите «Быстрый UDP» в диагностике.
+
+          Проверены передача данных по IPv4 и IPv6 на локальном стенде и работа интерфейса VPN на эмуляторе Android 15. Время запуска видео зависит от сети.
+          END
+          gh release create "$tag" --target 696ebf532a24cb15735d4b7a1a2eba421047d8de --latest=false --title 'Smart Zapret Host Android A17 — Быстрый UDP для ALT10' --notes-file notes.md Smart-Zapret-A17* SHA256SUMS.txt
+          gh release download "$tag" -D verify
+          cd verify
+          sha256sum -c ../SHA256SUMS.txt
