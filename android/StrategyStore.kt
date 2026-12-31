@@ -38,8 +38,8 @@ object StrategyStore {
             "Два разбиения TLS без OOB, первая попытка для Wi-Fi", "-Kt,h -s1 -s3+s -r1+s"),
         AltPreset("alt12_compat", "ALT12 · Совместимость",
             "Разделение TLS-записи без подмены TTL и OOB", "-Kt,h -r1+s"),
-        AltPreset("alt8_moscow", "ALT8 · МГТС / МТС",
-            "Проверить в Москве · дробление SNI на несколько частей",
+        AltPreset("alt8_moscow", "ALT8 · MultiSplit",
+            "Дробление SNI на несколько частей",
             "-Kt,h -o1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s"),
         AltPreset("alt9_mobile", "ALT9 · Мобильный",
             "Кандидат для мобильных сетей · DisOOB и Split",
@@ -127,9 +127,9 @@ object StrategyStore {
         prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
     }
 
-    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_tcp", true)
+    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), true)
     fun setMediaTcp(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("media_tcp", enabled).apply()
+        prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
     }
 
     fun allPresets(context: Context): List<AltPreset> {
@@ -143,18 +143,68 @@ object StrategyStore {
         )
     }
 
+    private val processId = java.util.UUID.randomUUID().toString()
+    private val boot by lazy { java.util.concurrent.atomic.AtomicReference<String>() }
     fun networkKey(context: Context): String {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "other"
-        return when {
+        val net = cm.activeNetwork ?: return "offline"
+        val caps = cm.getNetworkCapabilities(net) ?: return "offline"
+        val kind = when {
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
             else -> "other"
         }
+        if (boot.get() == null) boot.compareAndSet(null, runCatching {
+            android.provider.Settings.Global.getInt(context.contentResolver, "boot_count").toString()
+        }.getOrDefault(processId))
+        return kind + "_" + boot.get() + "_" + net.networkHandle
     }
 
-    fun saveAlternatives(context: Context, ids: List<String>) {
-        prefs(context).edit().putString("rank_" + networkKey(context), ids.joinToString(",")).apply()
+    fun priority(context: Context) = Focus.values().firstOrNull {
+        it.name == prefs(context).getString("focus_" + networkKey(context), null)
+    } ?: Focus.BALANCED
+
+    fun setPriority(context: Context, focus: Focus) {
+        val key = networkKey(context)
+        prefs(context).edit().putString("focus_" + key, focus.name).remove("rank_" + key).apply()
+    }
+
+    fun saveResult(context: Context, key: String, result: AutoPickResult) {
+        if (key == "offline" || key != networkKey(context)) return
+        val store = prefs(context)
+        val edit = store.edit()
+        val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
+        for (old in list.drop(11)) {
+            for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_"))
+                edit.remove(prefix + old)
+        }
+        edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
+        edit.putString("last_" + key, result.verdict + "\n\n" + result.details.joinToString("\n"))
+        if (result.bestPreset != null) {
+            edit.putString("rank_" + key, result.ranked.joinToString(","))
+            edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
+        } else edit.remove("rank_" + key)
+        edit.apply()
+    }
+
+    fun lastReport(context: Context) = prefs(context).getString("last_" + networkKey(context), null)
+
+    fun confirm(context: Context, key: String) {
+        val preset = getSelectedPreset(context)
+        if (key != networkKey(context) || preset.isCustom) return
+        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context)).joinToString(",")
+        prefs(context).edit().putString("good_" + key, value).apply()
+    }
+
+    fun restore(context: Context): Boolean {
+        val key = networkKey(context)
+        val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
+        if (fields.size != 3 || builtInPresets.none { it.id == fields[0] }) return false
+        prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
+            .putBoolean("media_" + key, fields[1].toBoolean())
+            .putBoolean("ipv4_" + key, fields[2].toBoolean()).apply()
+        return true
     }
 
     fun nextProfile(context: Context): AltPreset? {
@@ -167,7 +217,7 @@ object StrategyStore {
 
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
-        val fallback = if (key == "cell") "alt9_mobile" else "alt11_youtube"
+        val fallback = if (key.startsWith("cell_")) "alt9_mobile" else "alt11_youtube"
         return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
     }
 

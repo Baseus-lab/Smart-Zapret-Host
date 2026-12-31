@@ -42,10 +42,6 @@ data class AutoPickProgress(
 
 data class AutoPickResult(
     val bestPreset: AltPreset?,
-    val bestScore: Int,
-    val maxScore: Int,
-    val okCount: Int,
-    val totalServices: Int,
     val verdict: String,
     val details: List<String>,
     val ranked: List<String> = emptyList()
@@ -85,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.5")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.6")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -262,23 +258,28 @@ object DiagnosticsEngine {
     ): AutoPickResult = runBlocking {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
+        val focus = StrategyStore.priority(context)
         val presets = StrategyStore.builtInPresets
         val core = targets.take(5)
-        data class Candidate(val id: String, val passes: Int, val quality: Int, val latency: Long)
-        val qualified = mutableListOf<Candidate>()
-        // Never substitute an API status for the media host or a complete thumbnail.
-        fun passes(row: List<ServiceResult>) = row[4].ok && row[2].ok && row[3].ok && row[0].ok && row[1].ok
-        val telegram = targets.filter { it.label.startsWith("Telegram") }
-        var bestPasses = 0
-        var bestExtras = -1
-        var bestPreset: AltPreset? = null
-        var bestScore = -1
-        var bestOkCount = 0
-        var bestLatency = Long.MAX_VALUE
+        val checked = core + targets.filter { it.label.startsWith("Telegram") || it.label == "Discord" }
+        val qualified = mutableListOf<Rating>()
+        fun measure(row: List<ServiceResult>): Round {
+            val yt = row.take(core.size).all { it.ok }
+            val tg = row[5].ok && row[6].ok
+            val dc = row[7].ok && row[7].statusCode in 200..399
+            val timing = when (focus) {
+                Focus.VIDEO -> row.take(5)
+                Focus.MESSENGER -> row.slice(5..6)
+                Focus.CHAT -> listOf(row[7])
+                Focus.BALANCED -> row.filterIndexed { i, _ -> if (i < 5) yt else if (i < 7) tg else dc }
+            }
+            return Round(yt, !row[4].url.contains("/embed/"), row[5].ok, row[6].ok, dc,
+                timing.maxOfOrNull { it.elapsedMs } ?: Long.MAX_VALUE)
+        }
         val breakdown = ArrayList<String>()
 
         for ((index, preset) in presets.withIndex()) {
-            if (isCancelled()) break
+            if (isCancelled() || network == null || cm.activeNetwork != network) break
             onProgress(
                 AutoPickProgress(
                     index = index + 1,
@@ -330,46 +331,26 @@ object DiagnosticsEngine {
                     )
                 )
 
-                val results = withContext(Dispatchers.IO) {
-                    diagnoseAll(proxyPort = port, timeoutMs = 5000, retries = 0)
-                }
-                val samples = mutableListOf(results.take(core.size))
-                val tgSamples = mutableListOf(results.filter { it.label.startsWith("Telegram") })
-                for (round in 2..3) {
+                val samples = mutableListOf<Round>()
+                val errors = linkedSetOf<String>()
+                for (round in 1..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
-                    if (samples.count { !passes(it) } >= 2) break
-                    onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "YouTube · попытка $round/3"))
-                    delay(300)
-                    val next = withContext(Dispatchers.IO) {
-                        diagnoseAll(port, 3500, 0, checks = core + telegram)
+                    if (samples.count { !it.matches(focus) } >= 2) break
+                    onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "${focus.title} · попытка $round/3"))
+                    if (round > 1) delay(350)
+                    val row = withContext(Dispatchers.IO) {
+                        diagnoseAll(port, 5000, 0, checks = checked)
                     }
-                    samples.add(next.take(core.size))
-                    tgSamples.add(next.drop(core.size))
+                    samples.add(measure(row))
+                    errors.addAll(row.filterNot { it.ok }.map { it.label })
                 }
-                val passed = samples.filter { passes(it) }
-                val coverage = passed.sumOf { row -> row.count { it.ok } }
-                val extras = results.drop(core.size).zip(targets.drop(core.size)).sumOf { (r,t) -> if (r.ok) t.weight else 0 }
-                val worst = passed.maxOfOrNull { row -> row.maxOf { it.elapsedMs } } ?: Long.MAX_VALUE
-                val tg = tgSamples.count { row -> row.first().ok }
-                val links = tgSamples.count { row -> row.last().ok }
-                val failures = samples.flatten().filterNot { it.ok }.map { it.label }.distinct()
-                val redirected = samples.any { it.last().url.contains("/embed/") }
-                val suffix = (if (redirected) " · HTML плеера" else "") + if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
-                breakdown.add("${preset.name} · HTTPS ${passed.size}/${samples.size} · TG Web $tg/${tgSamples.size} · t.me $links/${tgSamples.size}$suffix")
-                Log.i("SmartDiag", preset.id + " " + samples.first().joinToString { it.label + "=" + it.statusCode + "/" + it.ok })
-                val quality = (if (redirected) 0 else 4096) + coverage * 256 + tg * 48 + links * 12 + extras
-                if (passed.size >= 2) qualified.add(Candidate(preset.id, passed.size, quality, worst))
-                // Rank reliability before extra services, then worst successful request time.
-                if (passed.size >= 2 && (passed.size > bestPasses ||
-                        (passed.size == bestPasses && (quality > bestExtras ||
-                            (quality == bestExtras && worst < bestLatency))))) {
-                    bestPasses = passed.size
-                    bestExtras = quality
-                    bestScore = passed.first().zip(core).sumOf { (r,t) -> if (r.ok) t.weight else 0 } + extras
-                    bestOkCount = passed.first().count { it.ok } + results.drop(core.size).count { it.ok }
-                    bestLatency = worst
-                    bestPreset = preset
-                }
+                val rating = Rating.evaluate(preset.id, focus, samples)
+                qualified.add(rating)
+                val total = samples.size
+                val note = if (samples.any { !it.page }) " · HTML плеера" else ""
+                val tail = if (errors.isEmpty()) "" else "\nСбои: " + errors.joinToString()
+                val timing = if (rating.passed == 0) "" else " · до ${rating.worst} мс"
+                breakdown.add("${preset.name}$timing\nYT ${samples.count { it.youtube }}/$total · TG Web ${samples.count { it.telegram }}/$total · t.me ${samples.count { it.links }}/$total · Discord ${samples.count { it.discord }}/$total$note$tail")
                 if (cm.activeNetwork != network) break
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -381,26 +362,21 @@ object DiagnosticsEngine {
         }
 
         val changed = cm.activeNetwork != network || network == null
+        val ranking = Rating.ranked(focus, qualified)
+        val best = ranking.firstOrNull()
+        val chosen = presets.firstOrNull { it.id == best?.id }
         val verdict = when {
-            changed -> "Сеть изменилась или недоступна. Повторите подбор. Профиль не изменён."
-            isCancelled() -> "Автоподбор остановлен пользователем."
-            bestPreset != null && bestPasses == 3 ->
-                "HTTPS 3/3 · «${bestPreset.name}» ($bestOkCount из ${targets.size} адресов прошли проверку)."
-            bestPreset != null && bestPasses == 2 ->
-                "HTTPS 2/3, возможны перебои · «${bestPreset.name}» открывает только часть сервисов ($bestOkCount из ${targets.size})."
-            else ->
-                "Нет двух успешных проверок YouTube у одного профиля. Профиль сохранён без изменений. Проверьте сеть, DNS или «Что не так?»."
+            changed -> "Сеть изменилась. Профиль не изменён."
+            isCancelled() -> "Автоподбор остановлен."
+            chosen == null || best == null -> "${focus.title} · нет профиля с двумя успешными попытками. Настройки сохранены."
+            else -> "${focus.title} · HTTPS ${best.passed}/3 · ${chosen.name}\nМедиана ${best.median} мс · максимум ${best.worst} мс" +
+                if (best.passed == 2) "\nВозможны перебои." else ""
         }
-
         AutoPickResult(
-            bestPreset = if (!changed && bestPasses >= 2 && !isCancelled()) bestPreset else null,
-            bestScore = bestScore.coerceAtLeast(0),
-            maxScore = maxScore,
-            okCount = bestOkCount,
-            totalServices = targets.size,
+            bestPreset = if (!changed && !isCancelled()) chosen else null,
             verdict = verdict,
             details = breakdown,
-            ranked = qualified.sortedWith(compareByDescending<Candidate> { it.passes }.thenByDescending { it.quality }.thenBy { it.latency }).map { it.id }
+            ranked = ranking.map { it.id }
         )
     }
 }

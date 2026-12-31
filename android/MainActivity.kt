@@ -67,13 +67,30 @@ class MainActivity : Activity() {
     private val latestResults = LinkedHashMap<String, ServiceResult>()
     private var lastReport = ""
     @Volatile private var diagRunning = false
-    @Volatile private var autoPickRunning = false
-    private val autoPickCancel = AtomicBoolean(false)
-    private var autoPickStatusText = ""
+    private val autoPickRunning get() = PickerService.busy.get()
+    private val autoPickCancel = PickerService.cancel
+    private val autoPickStatusText get() = PickerService.status
+    private var visibleNetwork = ""
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
+            val key = StrategyStore.networkKey(this@MainActivity)
+            if (key != visibleNetwork && !autoPickRunning) {
+                visibleNetwork = key
+                latestResults.clear()
+                lastReport = ""
+                if (tab == 1) page(false)
+            }
+            if (!autoPickRunning && PickerService.result != null && !isFinishing && !isDestroyed) {
+                val result = PickerService.result
+                PickerService.result = null
+                if (result != null) finishPicker(result)
+            }
+            if (autoPickRunning && tab == 1) autoPickProgress?.apply {
+                text = autoPickStatusText
+                visibility = View.VISIBLE
+            }
             if (tab == 0) updateOverview()
             else if (tab == 1) updateDiagStatus()
             handler.postDelayed(this, 750)
@@ -136,10 +153,6 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    override fun onDestroy() {
-        autoPickCancel.set(true)
-        super.onDestroy()
-    }
 
     private fun page(animate: Boolean = false, offset: Int = 0) {
         val bg = color(0)
@@ -160,7 +173,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A5", 13, dim))
+        header.add(text("v2.9.7 · A6", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -343,7 +356,7 @@ class MainActivity : Activity() {
         }
         val preset = StrategyStore.getSelectedPreset(this)
         activeAltTitle?.text = if (state == State.ON) SmartVpn.activePresetName else preset.name
-        activeAltSub?.text = if (state == State.ON && SmartVpn.activePresetName != preset.name)
+        activeAltSub?.text = if (state == State.ON && (SmartVpn.activePresetName != preset.name || SmartVpn.activeKey != StrategyStore.networkKey(this)))
             "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else preset.subtitle
         hostsInfo?.text = StrategyStore.hostsSummary(this)
 
@@ -376,9 +389,16 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("12 адресов · до 3 проверок YouTube и Telegram на профиль. HTTP 404/405 подтверждает связь. Видео и чаты не проверяются.", 12, dim)
+        val summaryLbl = text("Баланс требует успеха двух из трёх сервисов. Проверяется HTTPS, без воспроизведения видео и входа в чаты.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
+        ctrl.add(text("Приоритет · " + StrategyStore.priority(this).title + "  ▾", 14, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2), 14)
+            setOnClickListener {
+                if (!autoPickRunning && !diagRunning) chooseFocus()
+            }
+        }, 8, 42)
         ctrl.add(Switch(this).apply {
             text = "Видео через TCP"
             setTextColor(white)
@@ -428,7 +448,7 @@ class MainActivity : Activity() {
                 }
             }
         }, 10, 46)
-        ctrl.add(text("Лента не грузится", 14, white, true).apply {
+        ctrl.add(text("Следующий профиль", 14, white, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(2), 14)
             setOnClickListener {
@@ -444,7 +464,33 @@ class MainActivity : Activity() {
                 }
             }
         }, 8, 46)
-        ctrl.add(text("Переключает на следующий профиль из последнего автоподбора. После подключения заново откройте YouTube.", 12, dim), 6)
+        ctrl.add(text("Если сервис не открылся, попробуйте следующий профиль. Если всё работает, сохраните настройки для возврата.", 12, dim), 6)
+        fun option(label: String, action: () -> Unit) {
+            ctrl.add(text(label, 14, accent, true).apply {
+                gravity = Gravity.CENTER
+                background = shape(color(2), 14)
+                setOnClickListener { if (!autoPickRunning && !diagRunning) action() }
+            }, 8, 42)
+        }
+        option("Запомнить рабочий профиль") {
+            val current = StrategyStore.getSelectedPreset(this)
+            val key = StrategyStore.networkKey(this)
+            val valid = SmartVpn.state == State.ON && SmartVpn.activeKey == key &&
+                !current.isCustom && current.name == SmartVpn.activePresetName
+            if (valid) StrategyStore.confirm(this, key)
+            Toast.makeText(this, if (valid) "Профиль сохранён для этого подключения" else "Подключите встроенный профиль в текущей сети", Toast.LENGTH_SHORT).show()
+        }
+        option("Вернуть рабочий профиль") {
+            if (StrategyStore.restore(this)) {
+                restartVpnIfRunning("Восстановлены профиль, TCP и IPv4")
+                page(false, scroll.scrollY)
+            } else Toast.makeText(this, "Для этого подключения нет подтверждённого профиля", Toast.LENGTH_SHORT).show()
+        }
+        option("Последний подбор") {
+            AlertDialog.Builder(this).setTitle("Результаты · текущее подключение")
+                .setMessage(StrategyStore.lastReport(this) ?: "В этой сети подбора ещё не было.")
+                .setPositiveButton("ОК", null).show()
+        }
         ctrl.add(Switch(this).apply {
             text = "Только IPv4"
             isChecked = StrategyStore.ipv4Only(this@MainActivity)
@@ -570,6 +616,7 @@ class MainActivity : Activity() {
                 if (sel) background = shape(color(2), 10)
                 setOnClickListener {
                     if (!sel) {
+                        if (autoPickRunning || diagRunning) return@setOnClickListener
                         StrategyStore.setHostFilterMode(this@MainActivity, mode)
                         restartVpnIfRunning("Фильтр хостов: ${mode.label}")
                         page(false, scroll.scrollY)
@@ -602,6 +649,7 @@ class MainActivity : Activity() {
     }
 
     private fun selectAltPreset(presetId: String, scrollY: Int = 0) {
+        if (autoPickRunning || diagRunning) return
         StrategyStore.setSelectedPresetId(this, presetId)
         val preset = StrategyStore.getSelectedPreset(this)
         restartVpnIfRunning("Выбран профиль: ${preset.name}")
@@ -622,6 +670,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAltPickerDialog() {
+        if (autoPickRunning || diagRunning) return
         val presets = StrategyStore.allPresets(this)
         val labels = presets.map { it.name }.toTypedArray()
         val currentIdx = presets.indexOfFirst { it.id == StrategyStore.getSelectedPresetId(this) }.coerceAtLeast(0)
@@ -642,6 +691,7 @@ class MainActivity : Activity() {
     }
 
     private fun showCustomArgsDialog(scrollY: Int) {
+        if (autoPickRunning || diagRunning) return
         val input = EditText(this).apply {
             setText(StrategyStore.getCustomArgs(this@MainActivity))
             hint = "-Kt,h -d1 -r1+s -Mh,d"
@@ -666,6 +716,7 @@ class MainActivity : Activity() {
     }
 
     private fun showUserHostsDialog(scrollY: Int) {
+        if (autoPickRunning || diagRunning) return
         val input = EditText(this).apply {
             setText(StrategyStore.getUserHostsRaw(this@MainActivity))
             hint = "example.com\nmy-site.org"
@@ -720,7 +771,8 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.5")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.6")
+                appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
@@ -763,95 +815,61 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun chooseFocus() {
+        val options = Focus.values()
+        AlertDialog.Builder(this).setTitle("Что важнее в этой сети?")
+            .setSingleChoiceItems(options.map { it.title }.toTypedArray(), StrategyStore.priority(this).ordinal) { dialog, i ->
+                dialog.dismiss()
+                if (options[i] != StrategyStore.priority(this)) StrategyStore.setPriority(this, options[i])
+                page(false)
+            }.show()
+    }
+
     private fun startAutoPickFlow() {
         if (autoPickRunning) return
+        if (StrategyStore.networkKey(this) == "offline" || SmartVpn.state == State.STARTING || SmartVpn.state == State.STOPPING) {
+            Toast.makeText(this, "Дождитесь стабильного подключения", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (diagRunning) {
             Toast.makeText(this, "Дождитесь завершения диагностики", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приложение по очереди проверит 12 стратегий на 12 адресах. Для YouTube — до трёх попыток. Проверка загружает части веб-страниц и обложки. Возможен расход мобильного трафика. Профиль сохраняется отдельно для Wi-Fi и мобильной сети. Если VPN сейчас включён, он временно остановится на время теста. Начать?")
+            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим 12 профилей по 8 адресам до трёх раз. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
     private fun launchAutoPickWorker() {
-        autoPickRunning = true
+        if (!PickerService.busy.compareAndSet(false, true)) return
         autoPickCancel.set(false)
-        autoPickStatusText = "Подготовка движка ByeDPI…"
-        autoPickBtn?.text = "Остановить автоподбор"
-        autoPickProgress?.apply { text = autoPickStatusText; visibility = View.VISIBLE }
-
-        val wasVpnRunning = SmartVpn.state == State.ON || SmartVpn.state == State.STARTING
-        if (wasVpnRunning) {
-            startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
+        PickerService.status = "Подготовка…"
+        try {
+            startForegroundService(Intent(this, PickerService::class.java))
+            page(false)
+        } catch (_: RuntimeException) {
+            PickerService.busy.set(false)
+            PickerService.status = ""
+            Toast.makeText(this, "Не удалось запустить подбор", Toast.LENGTH_SHORT).show()
         }
-
-        Thread {
-            // Wait for active SmartVpn to release native ByeDPI params before probing presets
-            if (wasVpnRunning) {
-                val deadline = SystemClock.elapsedRealtime() + 5000
-                while (SmartVpn.state != State.OFF && SmartVpn.state != State.ERROR && SystemClock.elapsedRealtime() < deadline) {
-                    try { Thread.sleep(120) } catch (_: InterruptedException) { break }
-                }
-            }
-
-            val result = try {
-                check(SmartVpn.state == State.OFF || SmartVpn.state == State.ERROR)
-                DiagnosticsEngine.runAutoPick(
-                context = applicationContext,
-                onProgress = { p ->
-                    val line = "[${p.index}/${p.total}] ${p.presetName} · ${p.detail}"
-                    autoPickStatusText = line
-                    runOnUiThread {
-                        if (!isDestroyed && tab == 1) {
-                            autoPickProgress?.apply { text = line; visibility = View.VISIBLE }
-                        }
-                    }
-                },
-                isCancelled = { autoPickCancel.get() || isDestroyed }
-                )
-            } catch (e: Exception) {
-                AutoPickResult(null, 0, DiagnosticsEngine.maxScore, 0, DiagnosticsEngine.targets.size,
-                    "Автоподбор прерван. Профиль не изменён.", listOf(e.javaClass.simpleName))
-            }
-
-            val chosen = result.bestPreset
-            if (chosen != null) {
-                StrategyStore.saveAlternatives(applicationContext, result.ranked)
-                StrategyStore.setSelectedPresetId(applicationContext, chosen.id)
-            }
-
-            runOnUiThread {
-                autoPickRunning = false
-                autoPickStatusText = ""
-                if (isDestroyed) return@runOnUiThread
-                autoPickBtn?.text = "Подобрать стратегию (Авто)"
-                autoPickProgress?.visibility = View.GONE
-                if (tab == 1) page(false) else updateOverview()
-
-                if (wasVpnRunning && SmartVpn.state == State.OFF) {
-                    prepareVpn()
-                }
-
-                val details = if (result.details.isNotEmpty()) "\n\n" + result.details.joinToString("\n") else ""
-                val dialog = AlertDialog.Builder(this)
-                    .setTitle("Результат автоподбора")
-                    .setMessage(result.verdict + "\nПроверьте ленту в приложении. Если она пустая, откройте «Диагностика» и нажмите «Лента не грузится»." + details)
-                    .setPositiveButton("ОК", null)
-                if (!wasVpnRunning && chosen != null) {
-                    dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
-                }
-                dialog.show()
-            }
-        }.start()
     }
 
-    // =========================================================================
-    // VPN CONNECTION FLOW
-    // =========================================================================
+    private fun finishPicker(result: AutoPickResult) {
+        val restore = PickerService.resumeVpn
+        PickerService.resumeVpn = false
+        if (restore && SmartVpn.state == State.OFF) prepareVpn()
+        if (tab == 1) page(false) else if (tab == 0) updateOverview()
+        val details = if (result.details.isEmpty()) "" else "\n\n" + result.details.joinToString("\n")
+        val dialog = AlertDialog.Builder(this).setTitle("Результат автоподбора")
+            .setMessage(result.verdict + details).setPositiveButton("ОК", null)
+        if (!restore && SmartVpn.state == State.OFF && result.bestPreset != null)
+            dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
+        dialog.show()
+    }
+
     private fun toggle() {
         if (autoPickRunning) {
             Toast.makeText(this, "Сначала завершите автоподбор", Toast.LENGTH_SHORT).show()
@@ -956,7 +974,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A5", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A6", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

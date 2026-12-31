@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/youtube-2.9.7-5]
+    branches: [android/adaptive-2.9.7-6]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
       - name: Build universal APK
         working-directory: mobile
-        run: bash gradlew --no-daemon --max-workers=3 :app:assembleRelease :app:assembleDebug
+        run: bash gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
       - name: Verify native libraries and APK alignment
         run: |
           cp mobile/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk

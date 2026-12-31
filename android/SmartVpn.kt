@@ -23,6 +23,8 @@ class SmartVpn : VpnService() {
             private set
         @Volatile var activePort = 0
             private set
+        @Volatile var activeKey = ""
+            private set
         @Volatile var activePresetName = ""
             private set
         @Volatile var lastError = ""
@@ -107,6 +109,7 @@ class SmartVpn : VpnService() {
                 ServerSocket(0, 1, loopback).use { it.localPort }
             }
             store.edit().putInt("port", port).apply()
+            activeKey = StrategyStore.networkKey(this)
             val preset = StrategyStore.getSelectedPreset(this)
             activePresetName = preset.name
             val cmd = StrategyStore.buildCommandLine(this, port, preset.args)
@@ -147,6 +150,7 @@ class SmartVpn : VpnService() {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
             // Omitting addDnsServer keeps the default network's resolvers.
+            check(activeKey == StrategyStore.networkKey(this)) { "Сеть сменилась при запуске. Повторите подключение." }
             tunnel = builder.establish() ?: error("VPN permission revoked")
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true

@@ -34,6 +34,9 @@ for name in ("NotificationUtils.kt", "ValidateUtils.kt"):
 for sub in (main / "res", app / "src/test", app / "src/androidTest"):
     shutil.rmtree(sub)
 (main / "res/drawable").mkdir(parents=True)
+tests = app / "src/test/java/io/github/dovecoteescapee/byedpi"
+tests.mkdir(parents=True)
+shutil.copyfile(HERE / "RankingTest.kt.in", tests / "RankingTest.kt")
 for path in HERE.glob("*.kt"):
     shutil.copyfile(path, k / path.name)
 shutil.copyfile(HERE / "AndroidManifest.xml", main / "AndroidManifest.xml")
@@ -48,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090705')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.5"')
+replace(build, 'versionCode = 10', 'versionCode = 2090706')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.6"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview5"\n            resValue("string", "app_name", "Smart Zapret A5")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview6"\n            resValue("string", "app_name", "Smart Zapret A6")')
 native = main / "cpp/byedpi"
 shutil.copyfile(HERE / "media.h", native / "media.h")
 replace(native / "extend.c", "ssize_t udp_hook(", '#include "media.h"\nssize_t udp_hook(')

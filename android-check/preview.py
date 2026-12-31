@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview5"
+package = "io.github.baseuslab.smartzapret.preview6"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -93,19 +93,24 @@ try:
     assert re.search(r"Transports:[^\n]*VPN|TRANSPORT_VPN|type: VPN", shell("dumpsys","connectivity"))
     print("VPN network registered",flush=True)
     tap("Диагностика")
+    tap("Приоритет · Баланс  ▾","Приоритет · Баланс ▾")
+    tap("YouTube")
     tap("Подобрать стратегию (Авто)")
     tap("Начать")
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(6)
+    shell("am","start","-W","--activity-single-top","-n",screen)
     wait("Результат автоподбора",duration=300)
     report = " ".join(n.get("text","") for n in ui())
     print("Autopick result",report[:1650],flush=True)
-    assert "Автоподбор прерван" not in report and "ALT8" in report, report
-    assert "TG Web" in report and "t.me" in report, report
+    assert "Автоподбор прерван" not in report and "ALT" in report, report
+    assert "TG Web" in report and "t.me" in report and "YouTube · HTTPS" in report, report
     assert "HTTPS 3/3" in report or "HTTPS 2/3" in report, report
     snap("autopick")
     tap("ОК","OK","android:id/button1")
     time.sleep(3)
-    if report.count("HTTPS 3/3") >= 3:
-        tap("Лента не грузится")
+    if "YT 3/3" in report:
+        tap("Следующий профиль")
         time.sleep(3)
         print("Switched to backup",flush=True)
     shell("input","swipe","540","500","540","2000","250")

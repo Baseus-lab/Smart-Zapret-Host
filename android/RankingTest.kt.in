@@ -1,0 +1,24 @@
+package io.github.dovecoteescapee.byedpi
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class RankingTest {
+    private val all = Round(true,true,true,true,true,400)
+    private val video = Round(true,true,false,false,false,100)
+    private val tg = Round(false,false,true,true,false,120)
+    private fun best(mode: Focus, vararg cases: List<Round>) = Rating.ranked(mode,
+        cases.mapIndexed { i, v -> Rating.evaluate(i.toString(), mode, v) }).firstOrNull()?.id
+    @Test fun youtubeOnly() = assertEquals("0",best(Focus.VIDEO,List(3){video}, List(3){tg}))
+    @Test fun telegramWithoutVideo() = assertEquals("1",best(Focus.MESSENGER,List(3){video}, List(3){tg}))
+    @Test fun telegramNeedsBoth() = assertNull(best(Focus.MESSENGER,List(3){tg.copy(links=false)}))
+    @Test fun discordWithoutVideo() = assertEquals("0",best(Focus.CHAT,List(3){tg.copy(discord=true)}))
+    @Test fun noFalseWinner() = assertNull(best(Focus.BALANCED,List(3){video}, List(3){tg}))
+    @Test fun balanceWithoutTelegram() = assertEquals("0",best(Focus.BALANCED,List(3){video.copy(discord=true)}))
+    @Test fun coverage() = assertEquals("1",best(Focus.BALANCED,List(3){video.copy(discord=true)},List(3){all}))
+    @Test fun stableBeforeFast() = assertEquals("1",best(Focus.VIDEO,listOf(video,video,tg),List(3){all}))
+    @Test fun onePassRejected() = assertNull(best(Focus.VIDEO,listOf(tg,video,tg)))
+    @Test fun avoidsStalls() = assertEquals("1",best(Focus.VIDEO,listOf(video,video,video.copy(delayMs=3000)), List(3){all}))
+    @Test fun fullPagePreferred() = assertEquals("1",best(Focus.VIDEO,List(3){video.copy(page=false)},List(3){all}))
+    @Test fun noResults() = assertNull(best(Focus.CHAT))
+}
