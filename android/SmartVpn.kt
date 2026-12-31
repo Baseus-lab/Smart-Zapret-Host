@@ -19,13 +19,13 @@ class SmartVpn : VpnService() {
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile private var readMedia: ((Int) -> Long)? = null
-        @Volatile private var isolatedSession = false
+        @Volatile private var activeScope = VpnScope.ALL
         fun mediaReport(): String {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
-            val scope = if (isolatedSession) "Только YouTube · TCP" else "Все приложения"
+            val scope = activeScope.label
             return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}" +
-                "\nUDP/443 · все приложения в VPN · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум ${stats[8]} мс" +
+                "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум ${stats[8]} мс" +
                 "\nUDP/443 · новых направлений с общего порта: ${stats[9]}"
         }
         @Volatile var state = State.OFF
@@ -84,7 +84,7 @@ class SmartVpn : VpnService() {
         val preset = StrategyStore.getSelectedPreset(this)
         activePresetName = preset.name
         lastError = ""
-        startForeground(1, notification(if (StrategyStore.isolated(this)) "Только YouTube · TCP" else "Локальный VPN · ${preset.name}"))
+        startForeground(1, notification(if (StrategyStore.isolated(this)) StrategyStore.vpnScope(this).label else "Локальный VPN · ${preset.name}"))
         state = State.STARTING
         stop = CompletableDeferred()
         live = scope.launch { runSession() }
@@ -108,8 +108,10 @@ class SmartVpn : VpnService() {
         var worker: Job? = null
         var started = false
         var failed = false
-        val only = StrategyStore.isolated(this)
-        val config = File(cacheDir, if (only) "youtube-tcp.yml" else "local-tunnel.yml")
+        val startKey = StrategyStore.networkKey(this)
+        val sessionScope = StrategyStore.vpnScope(this)
+        val only = sessionScope != VpnScope.ALL
+        val config = File(cacheDir, sessionScope.config)
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
@@ -121,7 +123,7 @@ class SmartVpn : VpnService() {
                 ServerSocket(0, 1, loopback).use { it.localPort }
             }
             store.edit().putInt("port", port).apply()
-            activeKey = StrategyStore.networkKey(this)
+            activeKey = startKey
             val preset = StrategyStore.getSelectedPreset(this)
             activePresetName = preset.name
             val cmd = StrategyStore.buildCommandLine(this, port, preset.args)
@@ -129,7 +131,7 @@ class SmartVpn : VpnService() {
             val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()
             proxy = engine
-            setMediaTcp(StrategyStore.mediaTcp(this))
+            setMediaTcp(!only && StrategyStore.mediaTcp(this))
             worker = scope.launch(Dispatchers.IO) {
                 try {
                     engine.startProxy(options) { ready.complete(Unit) }
@@ -167,12 +169,12 @@ class SmartVpn : VpnService() {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
             // Omitting addDnsServer keeps the default network's resolvers.
-            check(activeKey == StrategyStore.networkKey(this)) { "Сеть сменилась при запуске. Повторите подключение." }
+            check(activeKey == StrategyStore.networkKey(this) && sessionScope == StrategyStore.vpnScope(this)) { "Сеть сменилась при запуске. Повторите подключение." }
             tunnel = builder.establish() ?: error("VPN permission revoked")
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true
             since = SystemClock.elapsedRealtime()
-            isolatedSession = only
+            activeScope = sessionScope
             readMedia = { mediaValue(it) }
             state = State.ON
             Log.i("SmartVPN", "Local tunnel running on port $port")

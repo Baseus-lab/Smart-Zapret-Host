@@ -10,6 +10,7 @@ extern int smart_youtube_only;
 extern unsigned smart_rejected, smart_shared;
 static struct netif tunnel;
 static struct udp_pcb *sessions[16];
+static int initial;
 static unsigned opened, received, errors, expected;
 
 static err_t out4(struct netif *n, struct pbuf *p, const ip4_addr_t *a) {
@@ -59,6 +60,12 @@ static void packet(int v6, int server, int port, int source, unsigned slot) {
     }
     b[h]=source>>8; b[h+1]=source; b[h+2]=port>>8; b[h+3]=port;
     b[h+4]=4; b[h+5]=184;
+    if (initial) {
+        b[h+8] = v6 ? 0xd0 : 0xc0;
+        unsigned char version[] = {0x6b,0x33,0x43,0xcf};
+        if (v6) memcpy(&b[h+9], version, 4);
+        else b[h+12]=1;
+    }
     expected = slot;
     assert(tunnel.input(p, &tunnel) == ERR_OK);
 }
@@ -99,6 +106,25 @@ int main(void) {
     }
     assert(smart_shared == 2);
     assert(opened == 8 && received == 210 && errors == 2 && smart_rejected == 2);
-    puts("UDP flow test passed: IPv4 + IPv6, 8 flows, 210 delivered, 2 isolated");
+    smart_youtube_only = 2;
+    for (int v=0; v<=1; v++) {
+        unsigned base = opened;
+        initial = 1;
+        packet(v, 20, 443, 45000, base);
+        packet(v, 20, 443, 45000, base);
+        assert(sessions[base]->smart_waiting);
+        sessions[base]->smart_first_ms -= 1500;
+        initial = 0;
+        packet(v, 20, 443, 45000, base);
+        initial = 1;
+        packet(v, 20, 443, 45000, 99);
+        sessions[base]->smart_answered = 1;
+        packet(v, 20, 443, 45000, base);
+        packet(v, 21, 443, 45000, base+1);
+        sessions[base+1]->smart_first_ms -= 9000;
+        packet(v, 21, 443, 45000, base+1);
+    }
+    assert(opened == 12 && received == 222 && errors == 4 && smart_rejected == 4);
+    puts("UDP flow test passed: IPv4 + IPv6, QUIC v1 and v2 retries, answered and expired sessions");
     return 0;
 }

@@ -175,7 +175,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A10", 13, dim))
+        header.add(text("v2.9.7 · A11", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -405,10 +405,10 @@ class MainActivity : Activity() {
             text = "Видео через TCP"
             isEnabled = !StrategyStore.isolated(this@MainActivity)
             setTextColor(white)
-            isChecked = !isEnabled || StrategyStore.mediaTcp(this@MainActivity)
+            isChecked = StrategyStore.forceTcp(this@MainActivity)
             setOnCheckedChangeListener { button, enabled ->
                 if (autoPickRunning || diagRunning) {
-                    button.isChecked = StrategyStore.mediaTcp(this@MainActivity)
+                    button.isChecked = StrategyStore.forceTcp(this@MainActivity)
                     Toast.makeText(this@MainActivity, "Дождитесь окончания проверки", Toast.LENGTH_SHORT).show()
                 } else {
                     StrategyStore.setMediaTcp(this@MainActivity, enabled)
@@ -490,13 +490,16 @@ class MainActivity : Activity() {
         mediaStats = text(SmartVpn.mediaReport(), 13, accent, true)
         ctrl.add(mediaStats!!, 8)
         ctrl.add(text("Считаются зашифрованные ответы TCP при видимом имени Googlevideo. Ноль возможен при QUIC или скрытом имени. Это не счётчик воспроизведения.", 12, dim), 6)
-        val onlyYoutube = StrategyStore.isolated(this)
-        option(if (onlyYoutube) "Вернуть все приложения" else "Только YouTube · TCP") {
-            StrategyStore.isolate(this, !onlyYoutube)
-            restartVpnIfRunning("Заново откройте YouTube")
-            page(false, scroll.scrollY)
+        val currentScope = StrategyStore.vpnScope(this)
+        ctrl.add(text("Режим VPN · ${currentScope.label}", 14, white, true), 12)
+        ctrl.add(text("В обоих режимах «Только YouTube» остальные приложения идут напрямую. «Авто» разрешает QUIC и сообщает об ошибке при повторной попытке без ответа спустя 1,2 с. TCP сразу отклоняет UDP/443.", 12, dim), 6)
+        for (next in VpnScope.values().filter { it != currentScope }) {
+            option(if (next == VpnScope.ALL) "Вернуть все приложения" else next.label) {
+                StrategyStore.setScope(this, next)
+                restartVpnIfRunning("Заново откройте YouTube")
+                page(false, scroll.scrollY)
+            }
         }
-        ctrl.add(text("В режиме «Только YouTube» VPN обслуживает лишь официальное приложение и сразу отклоняет UDP/443. Остальные приложения идут напрямую.", 12, dim), 6)
         option("Сбросить исключения видео") {
             StrategyStore.clearFailures(this)
             Toast.makeText(this, "Все профили доступны", Toast.LENGTH_SHORT).show()
@@ -511,7 +514,7 @@ class MainActivity : Activity() {
         }
         option("Вернуть рабочий профиль") {
             if (StrategyStore.restore(this)) {
-                restartVpnIfRunning("Восстановлены профиль, TCP и IPv4")
+                restartVpnIfRunning("Восстановлены профиль и режим VPN")
                 page(false, scroll.scrollY)
             } else Toast.makeText(this, "Для этого подключения нет подтверждённого профиля", Toast.LENGTH_SHORT).show()
         }
@@ -673,13 +676,14 @@ class MainActivity : Activity() {
 
     private fun noBackupDialog() {
         val oldKey = StrategyStore.networkKey(this)
-        val tcp = StrategyStore.mediaTcp(this)
+        val tcp = StrategyStore.forceTcp(this)
         val label = if (tcp) "Разрешить QUIC" else "Попробовать TCP"
         AlertDialog.Builder(this).setTitle("Проверенных замен нет")
             .setMessage("Профиль не изменён. Можно сменить режим для всех приложений в VPN и повторить подбор. Исключения для каждого режима хранятся отдельно.")
             .setPositiveButton(label) { _, _ ->
                 if (oldKey == StrategyStore.networkKey(this) && SmartVpn.state == State.ON) {
-                    StrategyStore.setMediaTcp(this, !tcp)
+                    if (StrategyStore.isolated(this)) StrategyStore.setScope(this, if (tcp) VpnScope.AUTO else VpnScope.TCP)
+                    else StrategyStore.setMediaTcp(this, !tcp)
                     restartVpnIfRunning("Режим изменён")
                     page(false)
                 }
@@ -807,6 +811,7 @@ class MainActivity : Activity() {
             val results = DiagnosticsEngine.diagnoseAll(
                 proxyPort = port,
                 timeoutMs = 5500,
+                thumbnailBatch = true,
                 retries = 1
             ) { res ->
                 runOnUiThread {
@@ -825,9 +830,9 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.10")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.11")
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
-                appendLine("Видео через TCP: ${StrategyStore.isolated(this@MainActivity) || StrategyStore.mediaTcp(this@MainActivity)}")
+                appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
                 appendLine(SmartVpn.mediaReport())
@@ -1046,7 +1051,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A10", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A11", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -23,6 +23,12 @@ enum class HostFilterMode(val prefValue: String, val label: String) {
     }
 }
 
+enum class VpnScope(val label: String, val config: String) {
+    ALL("Все приложения", "local-tunnel.yml"),
+    AUTO("Только YouTube · Авто", "youtube-auto.yml"),
+    TCP("Только YouTube · TCP", "youtube-tcp.yml")
+}
+
 object StrategyStore {
     private const val PREFS = "strategy"
     private const val KEY_ALT = "selected_alt"
@@ -127,8 +133,18 @@ object StrategyStore {
         prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
     }
 
-    fun isolated(context: Context) = prefs(context).getBoolean("ytOnly_" + networkKey(context), false)
-    fun isolate(context: Context, on: Boolean) = prefs(context).edit().putBoolean("ytOnly_" + networkKey(context), on).apply()
+    fun vpnScope(context: Context): VpnScope {
+        val scope = prefs(context).getString("scope_" + networkKey(context), null)
+        return VpnScope.values().firstOrNull { it.name == scope } ?: VpnScope.ALL
+    }
+    fun setScope(context: Context, scope: VpnScope) =
+        prefs(context).edit().putString("scope_" + networkKey(context), scope.name).apply()
+    fun isolated(context: Context) = vpnScope(context) != VpnScope.ALL
+    fun forceTcp(context: Context) = when (vpnScope(context)) {
+        VpnScope.ALL -> mediaTcp(context)
+        VpnScope.AUTO -> false
+        VpnScope.TCP -> true
+    }
     fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
@@ -178,7 +194,11 @@ object StrategyStore {
         val edit = store.edit()
         val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
         for (old in list.drop(11)) {
-            for (tcp in listOf(false, true)) for (ip in listOf(false, true)) edit.remove(ProfileSafety.failureKey(old, tcp, ip))
+            for (tcp in listOf(false, true)) for (ip in listOf(false, true)) {
+                val failure = ProfileSafety.failureKey(old, tcp, ip)
+                edit.remove(failure).remove(failure + "_yt").remove(failure + "_auto")
+            }
+            edit.remove("scope_" + old)
             for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_", "failed_"))
                 edit.remove(prefix + old)
         }
@@ -196,7 +216,7 @@ object StrategyStore {
     fun confirm(context: Context, key: String) {
         val preset = getSelectedPreset(context)
         if (key != networkKey(context) || preset.isCustom) return
-        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context)).joinToString(",")
+        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name).joinToString(",")
         prefs(context).edit().putString("good_" + key, value)
             .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
     }
@@ -204,15 +224,20 @@ object StrategyStore {
     fun restore(context: Context): Boolean {
         val key = networkKey(context)
         val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
-        if (fields.size != 3 || builtInPresets.none { it.id == fields[0] }) return false
+        if (fields.size != 4 || builtInPresets.none { it.id == fields[0] }) return false
         prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
             .putBoolean("media_" + key, fields[1].toBoolean())
-            .putBoolean("ipv4_" + key, fields[2].toBoolean()).apply()
+            .putBoolean("ipv4_" + key, fields[2].toBoolean())
+            .putString("scope_" + key, fields[3]).apply()
         return true
     }
 
     private fun failureKey(context: Context, key: String) =
-        ProfileSafety.failureKey(key, mediaTcp(context), ipv4Only(context)) + if (isolated(context)) "_yt" else ""
+        ProfileSafety.failureKey(key, forceTcp(context), ipv4Only(context)) + when (vpnScope(context)) {
+            VpnScope.ALL -> ""
+            VpnScope.TCP -> "_yt"
+            VpnScope.AUTO -> "_auto"
+        }
 
     fun videoFailures(context: Context): Set<String> =
         prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()

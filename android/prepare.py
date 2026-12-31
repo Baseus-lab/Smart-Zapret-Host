@@ -51,11 +51,12 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090710')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.10"')
+replace(build, 'versionCode = 10', 'versionCode = 2090711')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.11"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview10"\n            resValue("string", "app_name", "Smart Zapret A10")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview11"\n            resValue("string", "app_name", "Smart Zapret A11")')
 native = main / "cpp/byedpi"
+shutil.copyfile(HERE / "initial.h", native / "initial.h")
 shutil.copyfile(HERE / "media.h", native / "media.h")
 shutil.copyfile(HERE / "hello.h", native / "hello.h")
 replace(native / "conev.h", "    ssize_t recv_count;", "    ssize_t recv_count;\n    unsigned char smart_video, smart_pending;")
@@ -97,7 +98,30 @@ replace(dst / "gradle/wrapper/gradle-wrapper.properties", "gradle-8.4-bin.zip",
 hev = main / "jni/hev-socks5-tunnel"
 udp = hev / "third-part/lwip/src/core/udp.c"
 jni = hev / "src/hev-jni.c"
-replace(udp, "void\nudp_input(", """int smart_youtube_only;
+shutil.copyfile(HERE / "initial.h", udp.parent / "initial.h")
+replace(udp.parent.parent / "include/lwip/udp.h", "  u8_t pretend_netif_idx;", """  u8_t pretend_netif_idx;
+  u8_t smart_waiting, smart_answered;
+  u32_t smart_first_ms;""")
+replace(udp, "  err = udp_send(pcb, p);", """  err = udp_send(pcb, p);
+  if (err == ERR_OK) pcb->smart_answered = 1;""")
+replace(udp, "void\nudp_input(", """#include "initial.h"
+#include <time.h>
+int smart_youtube_only;
+static int smart_stalled(struct udp_pcb *pcb, const struct pbuf *p) {
+  if (!pcb || pcb->smart_answered || p->len < UDP_HLEN+5 ||
+      !smart_initial((const unsigned char *)p->payload + UDP_HLEN,
+                     p->tot_len - UDP_HLEN, 443)) return 0;
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0;
+  u32_t now = (u32_t)ts.tv_sec * 1000u + (u32_t)(ts.tv_nsec / 1000000);
+  u32_t age = now - pcb->smart_first_ms;
+  if (!pcb->smart_waiting || age > 8000) {
+    pcb->smart_first_ms = now;
+    pcb->smart_waiting = 1;
+    return 0;
+  }
+  return age >= 1200;
+}
 unsigned smart_rejected, smart_shared;
 void
 udp_input(""")
@@ -105,6 +129,7 @@ replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && L
     /* Only the dedicated YouTube VPN session opts into fast UDP failure. */
     if (smart_youtube_only && dest == 443 && !broadcast &&
         !ip_addr_ismulticast(ip_current_dest_addr()) &&
+        (smart_youtube_only == 1 || smart_stalled(pcb, p)) &&
         !pbuf_header_force(p, (s16_t)ip_current_header_tot_len())) {
       __atomic_fetch_add(&smart_rejected, 1, __ATOMIC_RELAXED);
       icmp_port_unreach(ip_current_is_v6(), p);
@@ -119,7 +144,8 @@ replace(jni, "#include <jni.h>", """#include <jni.h>
 extern int smart_youtube_only;
 extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
-    smart_youtube_only = name && strcmp(name, "/youtube-tcp.yml") == 0;
+    smart_youtube_only = name && !strcmp(name, "/youtube-auto.yml") ? 2 :
+                         (name && !strcmp(name, "/youtube-tcp.yml"));
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_flows, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_answers, 0, __ATOMIC_RELAXED);
@@ -214,7 +240,7 @@ replace(udp, """          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {
           pcb->remote_port == src && ip_addr_cmp(&pcb->remote_ip, ip_current_src_addr()))
         shared_source = 1;""")
 replace(udp, "          npcb->local_port = dest;", """          npcb->local_port = dest;
-          if (shared_source && !smart_youtube_only)
+          if (shared_source && smart_youtube_only != 1)
             __atomic_fetch_add(&smart_shared, 1, __ATOMIC_RELAXED);""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)

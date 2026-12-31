@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.10")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.11")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -197,13 +197,27 @@ object DiagnosticsEngine {
         timeoutMs: Int = 5500,
         retries: Int = 1,
         checks: List<ServiceTarget> = targets,
+        thumbnailBatch: Boolean = false,
         onEach: ((ServiceResult) -> Unit)? = null
     ): List<ServiceResult> {
-        val pool = Executors.newFixedThreadPool(checks.size)
+        val pool = Executors.newFixedThreadPool(checks.size + if (thumbnailBatch) 2 else 0)
         return try {
             val futures = checks.map { target ->
                 pool.submit(Callable {
-                    val res = probeWithRetry(target, proxyPort, timeoutMs, retries)
+                    val res = if (thumbnailBatch && target.label == "YouTube · обложки") {
+                        // Same test video, three image sizes. Preserve the HQ probe in the 12-target score.
+                        val extras = listOf("mqdefault", "default").map { size ->
+                            pool.submit(Callable {
+                                probeOnce(target.copy(url = target.url.replace("hqdefault", size)), proxyPort, timeoutMs)
+                            })
+                        }
+                        val primary = probeOnce(target, proxyPort, timeoutMs)
+                        val batch = listOf(primary) + extras.map { it.get() }
+                        val samples = batch.joinToString(" / ") {
+                            if (it.ok) "${it.elapsedMs} мс" else "сбой (${it.elapsedMs} мс)"
+                        }
+                        primary.copy(summary = primary.summary + " · параллельно HQ/MQ/мини: $samples · успешных ${batch.count { it.ok }}/3")
+                    } else probeWithRetry(target, proxyPort, timeoutMs, retries)
                     onEach?.invoke(res)
                     res
                 })

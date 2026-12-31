@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/udp-2.9.7-10]
+    branches: [android/youtube-2.9.7-11]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
