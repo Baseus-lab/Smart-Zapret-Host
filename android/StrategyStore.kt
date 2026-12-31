@@ -149,8 +149,13 @@ object StrategyStore {
     fun setFastPref(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("fast_" + group(context), enabled).apply()
     }
-    private fun fastMode(context: Context) = vpnScope(context) == VpnScope.ALL &&
-        !mediaTcp(context) && getHostFilterMode(context) == HostFilterMode.ALL && fastPref(context)
+    fun earlyPref(context: Context) = prefs(context).getBoolean("early_" + group(context), true)
+    fun setEarlyPref(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("early_" + group(context), enabled).apply()
+    }
+    private fun earlyMode(context: Context) = getHostFilterMode(context) == HostFilterMode.ALL && earlyPref(context)
+    fun earlyTcp(context: Context) = getSelectedPresetId(context) == "alt10_tls" && earlyMode(context)
+    private fun fastMode(context: Context) = !forceTcp(context) && getHostFilterMode(context) == HostFilterMode.ALL && fastPref(context)
     fun fastUdp(context: Context) = getSelectedPresetId(context) == "alt10_tls" && fastMode(context)
     fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + group(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
@@ -171,7 +176,7 @@ object StrategyStore {
     private fun group(context: Context) = SessionPolicy.group(networkKey(context))
     fun settings(context: Context): String = listOf(
         getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipv4Only(context),
-        getHostFilterMode(context).name, fastUdp(context), prefs(context).getLong("revision", 0L)
+        getHostFilterMode(context).name, fastUdp(context), earlyTcp(context), prefs(context).getLong("revision", 0L)
     ).joinToString("|")
     private val processId = java.util.UUID.randomUUID().toString()
     private val boot by lazy { java.util.concurrent.atomic.AtomicReference<String>() }
@@ -208,8 +213,8 @@ object StrategyStore {
         for (old in list.drop(11)) {
             for (tcp in listOf(false, true)) for (ip in listOf(false, true)) {
                 val failure = ProfileSafety.failureKey(old, tcp, ip)
-                for (suffix in listOf("", "_yt", "_auto", "_quick")) {
-                    val id = failure + suffix
+                for (suffix in listOf("", "_yt", "_auto", "_quick", "_autoQuick")) for (variant in listOf("", "_early")) {
+                    val id = failure + suffix + variant
                     edit.remove(id).remove("slow_" + id).remove("played_" + id)
                 }
             }
@@ -250,7 +255,7 @@ object StrategyStore {
     fun confirm(context: Context, key: String) {
         val preset = getSelectedPreset(context)
         if (key != networkKey(context) || preset.isCustom) return
-        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name, fastPref(context)).joinToString(",")
+        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name, fastPref(context), earlyPref(context)).joinToString(",")
         prefs(context).edit().putString("played_" + failureKey(context, key), preset.id)
             .putStringSet("slow_" + failureKey(context, key), slow(context) - preset.id)
             .putString("good_" + key, value)
@@ -260,11 +265,12 @@ object StrategyStore {
     fun restore(context: Context): Boolean {
         val key = networkKey(context)
         val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
-        if (fields.size !in 4..5 || builtInPresets.none { it.id == fields[0] }) return false
+        if (fields.size !in 4..6 || builtInPresets.none { it.id == fields[0] }) return false
         prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
             .putBoolean("media_" + SessionPolicy.group(key), fields[1].toBoolean())
             .putBoolean("ipv4_" + SessionPolicy.group(key), fields[2].toBoolean())
             .putBoolean("fast_" + SessionPolicy.group(key), fields.getOrNull(4)?.toBoolean() ?: false)
+            .putBoolean("early_" + SessionPolicy.group(key), fields.getOrNull(5)?.toBoolean() ?: false)
             .putString("scope_" + SessionPolicy.group(key), fields[3]).apply()
         return true
     }
@@ -273,8 +279,8 @@ object StrategyStore {
         ProfileSafety.failureKey(key, forceTcp(context), ipv4Only(context)) + when (vpnScope(context)) {
             VpnScope.ALL -> if (fastMode(context)) "_quick" else ""
             VpnScope.TCP -> "_yt"
-            VpnScope.AUTO -> "_auto"
-        }
+            VpnScope.AUTO -> if (fastMode(context)) "_autoQuick" else "_auto"
+        } + (if (earlyMode(context)) "_early" else "")
 
     fun videoFailures(context: Context): Set<String> =
         prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()

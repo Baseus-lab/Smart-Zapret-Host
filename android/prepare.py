@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090718')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.18"')
+replace(build, 'versionCode = 10', 'versionCode = 2090719')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.19"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview18"\n            resValue("string", "app_name", "Smart Zapret A18")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview19"\n            resValue("string", "app_name", "Smart Zapret A19")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -146,7 +146,7 @@ extern int smart_udp_mode;
 extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared, smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
     smart_udp_mode = name && !strcmp(name, "/all-quic-tcp.yml") ? 3 :
-                     name && !strcmp(name, "/youtube-auto.yml") ? 2 :
+                     name && (!strcmp(name, "/youtube-auto.yml") || !strcmp(name, "/youtube-auto-fast.yml")) ? 2 :
                          (name && !strcmp(name, "/youtube-tcp.yml"));
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_flows, 0, __ATOMIC_RELAXED);
@@ -449,7 +449,7 @@ extern int smart_fast_enabled;
 extern uint64_t smart_fast_bytes;
 extern unsigned smart_fast[8];
 extern int smart_udp_mode;""")
-replace(jni, "    smart_udp_mode = name", """    smart_fast_enabled = name && !strcmp(name, "/alt10-fast.yml");
+replace(jni, "    smart_udp_mode = name", """    smart_fast_enabled = name && (!strcmp(name, "/alt10-fast.yml") || !strcmp(name, "/youtube-auto-fast.yml"));
     for (unsigned i=0;i<8;i++) __atomic_store_n(&smart_fast[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&smart_fast_bytes,0,__ATOMIC_RELAXED);
     smart_udp_mode = name""")
@@ -460,6 +460,41 @@ replace(jni, "array[12] = __atomic_load_n(&smart_max_bulk_udp, __ATOMIC_RELAXED)
     array[21] = __atomic_load_n(&smart_fast_bytes,__ATOMIC_RELAXED);""")
 replace(jni, "NewLongArray (env, 13)", "NewLongArray (env, 22)")
 replace(jni, "res, 0, 13, array", "res, 0, 22, array")
+# A19. Use the existing two-socket connect race after an earlier response.
+# No additional payload is sent and the successful socket is selected before tunnelling.
+replace(events, "unsigned char smart_video, smart_pending;", "unsigned char smart_video, smart_pending, smart_start;")
+replace(extend, "        if (host && len > 0 && !val->pair->smart_video", """        if (READ(early_mode) && host && len > 0 && val->pair->in6.sin6_port == htons(443) &&
+            smart_start_host(host, (size_t)len)) val->pair->smart_start = 1;
+        if (host && len > 0 && !val->pair->smart_video""")
+replace(extend, "    if (val->smart_video) {\n        smart_received(val, n);", """    if (val->smart_start && READ(early_mode) &&
+        smart_reply_header((const unsigned char *)buffer,(size_t)n)) {
+        media_early(&val->in6,smart_clock());
+        ADD(early_responses, 1);
+    }
+    if (val->smart_video) {
+        smart_received(val, n);""")
+# Measure from the first enqueued payload until SOCKS completes or the connection closes.
+tcp_src = hev / "src/hev-socks5-session-tcp.c"
+shutil.copyfile(HERE / "queue_wait.h", hev / "src/queue_wait.h")
+replace(tcp_src.with_suffix(".h"), "    HevRingBuffer *buffer;", """    HevRingBuffer *buffer;
+    unsigned setup_first;
+    unsigned char setup_pending, setup_done;""")
+replace(tcp_src, '#include "hev-socks5-session-tcp.h"', '#include "hev-socks5-session-tcp.h"\n#include "queue_wait.h"')
+replace(tcp_src, "    if (!self->queue) {\n        self->queue = p;", """    if (!self->setup_done && !self->setup_pending && pcb->local_port == 443 && p->tot_len) {
+        self->setup_first = setup_now();
+        self->setup_pending = 1;
+    }
+    if (!self->queue) {
+        self->queue = p;""")
+replace(tcp_src, "    self->buffer = hev_ring_buffer_alloca", "    setup_end(self, 1);\n    self->buffer = hev_ring_buffer_alloca")
+replace(tcp_src, '    LOG_D ("%p socks5 session tcp destruct", self);', '    LOG_D ("%p socks5 session tcp destruct", self);\n    setup_end(self, 0);')
+replace(jni,"extern int smart_fast_enabled;", "extern unsigned smart_setup[9];\nextern int smart_fast_enabled;")
+replace(jni,"    smart_fast_enabled = name", """    for (unsigned i=0;i<9;i++) __atomic_store_n(&smart_setup[i],0,__ATOMIC_RELAXED);
+    smart_fast_enabled = name""")
+replace(jni,"jlong array[22];","jlong array[31];")
+replace(jni,"    res = (*env)->NewLongArray (env, 22);", """    for (unsigned i=0;i<9;i++) array[22+i] = __atomic_load_n(&smart_setup[i],__ATOMIC_RELAXED);
+    res = (*env)->NewLongArray (env, 31);""")
+replace(jni,"res, 0, 22, array","res, 0, 31, array")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

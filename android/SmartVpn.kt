@@ -15,10 +15,12 @@ import java.net.ServerSocket
 
 class SmartVpn : VpnService() {
     private external fun mediaValue(index: Int): Long
-    private external fun resetMediaStats()
+    private external fun resetMediaStats(early: Boolean)
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile private var readMedia: ((Int) -> Long)? = null
+        @Volatile var activeEarly = false
+            private set
         @Volatile var activeFast = false
         @Volatile var activeScope = VpnScope.ALL
             private set
@@ -31,7 +33,7 @@ class SmartVpn : VpnService() {
             val stats = TProxyService.TProxyGetStats()
             return MediaSnapshot(read(0),read(4),read(5),read(1),read(7),stats[4],
                 read(8),read(9),read(10),read(12),read(13),read(15),stats[10],stats[11],
-                MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }))
+                MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31)))
         }
         fun mediaReport(detail: Boolean = false): String {
             val read = readMedia ?: return "VPN выключен"
@@ -46,7 +48,7 @@ class SmartVpn : VpnService() {
                     "\nTCP · первых ответов в очереди (все порты) ${read(15)}" +
                     "\nGooglevideo TCP до 64 КБ · ${read(12)} соединений · ≥1 с: ${read(13)} · максимум ${read(14)} мс" +
                     "\nUDP/443 до 64 КБ · ${stats[10]} сеансов · ≥1 с: ${stats[11]} · максимум ${stats[12]} мс" +
-                    "\n" + MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }).since() +
+                    "\n" + MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31)).since() +
                     "\n64 КБ считаются с открытия соединения, включая паузы. Это не время до первого кадра. Ноль сеансов означает отсутствие замера.")
         }
         @Volatile var state = State.OFF
@@ -133,7 +135,14 @@ class SmartVpn : VpnService() {
         val optionsAtStart = StrategyStore.settings(this)
         val sessionScope = StrategyStore.vpnScope(this)
         val only = sessionScope != VpnScope.ALL
-        val config = File(cacheDir, if (!only && StrategyStore.mediaTcp(this)) "all-quic-tcp.yml" else if (StrategyStore.fastUdp(this)) "alt10-fast.yml" else sessionScope.config)
+        val early = StrategyStore.earlyTcp(this)
+        val quick = StrategyStore.fastUdp(this)
+        val config = File(cacheDir, when {
+            !only && StrategyStore.mediaTcp(this) -> "all-quic-tcp.yml"
+            quick && sessionScope == VpnScope.AUTO -> "youtube-auto-fast.yml"
+            quick -> "alt10-fast.yml"
+            else -> sessionScope.config
+        })
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
@@ -153,7 +162,7 @@ class SmartVpn : VpnService() {
             val options = ByeDpiProxyCmdPreferences(cmd)
             val engine = ByeDpiProxy()
             proxy = engine
-            resetMediaStats()
+            resetMediaStats(early)
             worker = scope.launch(Dispatchers.IO) {
                 try {
                     engine.startProxy(options) { ready.complete(Unit) }
@@ -197,7 +206,8 @@ class SmartVpn : VpnService() {
             started = true
             since = SystemClock.elapsedRealtime()
             activeOptions = optionsAtStart
-            activeFast = config.name == "alt10-fast.yml"
+            activeFast = quick
+            activeEarly = early
             activeScope = sessionScope
             readMedia = { mediaValue(it) }
             state = State.ON
@@ -221,6 +231,7 @@ class SmartVpn : VpnService() {
                 runCatching { tunnel?.close() }
                 runCatching { proxy?.stopProxy() }
                 withTimeoutOrNull(4000) { worker?.join() }
+                runCatching { resetMediaStats(false) }
                 config.delete()
             }
             val shouldRestart = pendingRestart && !failed

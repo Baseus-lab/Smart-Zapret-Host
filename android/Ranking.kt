@@ -79,17 +79,22 @@ data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
 
 class MediaPhases(private val counts: List<Long> = List(15) { 0L },
-                  private val quick: List<Long> = List(9) { 0L }) {
-    init { require(counts.size == 15 && quick.size == 9) }
+                  private val quick: List<Long> = List(9) { 0L },
+                  private val setup: List<Long> = List(9) { 0L },
+                  private val early: Long = 0L) {
+    init { require(counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
         val q = quick.indices.map { quick[it] - start.quick[it] }
-        if (q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
+        val w = setup.indices.map { setup[it] - start.setup[it] }
+        fun waits(i: Int) = w.subList(i, i + 3).joinToString(" / ")
+        if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
         fun buckets(i: Int) = if (merged[i]+merged[i+1]+merged[i+2] == 0L) "нет замеров"
             else "${merged[i]} / ${merged[i+1]} / ${merged[i+2]}"
-        return "Googlevideo TCP · новых адресов в кэше ${d[0]} · повторных попаданий ${d[1]}" +
+        return "YouTube и Googlevideo TCP · ранних ответов для кэша ${early - start.early} · новых адресов ${d[0]} · повторных попаданий ${d[1]}" +
             "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
+            "\nTCP/443 в VPN · данные ждали подключения (<1 / 1–<3 / ≥3 с) · подключено: ${waits(0)} · сбой: ${waits(3)} · отмена: ${waits(6)}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +
             "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}" +

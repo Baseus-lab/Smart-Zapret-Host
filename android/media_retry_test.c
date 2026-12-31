@@ -26,7 +26,12 @@ static void scenario_test(int scenario) {
     arm_media(pool,v);
     assert(!v->aux);
     unsigned now=smart_clock();
+    media_early(&v->in6,now);
+    assert(eligible(&v->in6,now+29999));
+    assert(!eligible(&v->in6,now+30000));
     media_seen(&v->in6,now);
+    media_early(&v->in6,now+10);
+    assert(eligible(&v->in6,now+119999));
     assert(!eligible(&v->in6,now+120000));
     struct sockaddr_in6 other=v->in6;
     other.sin6_port=htons(444);

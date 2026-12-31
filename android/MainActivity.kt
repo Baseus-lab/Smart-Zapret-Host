@@ -101,6 +101,17 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun copyVideoTrial() {
+        val text = outcome?.takeIf { it.first == stamp() }?.second
+        if (text == null) {
+            Toast.makeText(this, "Сначала нажмите «Проверить видео» и вернитесь из YouTube", Toast.LENGTH_LONG).show()
+            return
+        }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A19 · тест видео\n$text"))
+        Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
+    }
+
     private fun finishTrial() {
         val t = trial ?: return
         trial = null
@@ -110,7 +121,9 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Замер сброшен. Проверьте подключение и повторите тест", Toast.LENGTH_SHORT).show()
             return
         }
-        val summary = "${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · TCP ${StrategyStore.forceTcp(this)} · только IPv4 ${StrategyStore.ipv4Only(this)} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
+        val summary = "${SessionPolicy.group(t.stamp.network)} · ${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · быстрый UDP ${SmartVpn.activeFast} · ранний резерв ${SmartVpn.activeEarly} · видео через TCP ${StrategyStore.forceTcp(this)} · только IPv4 ${StrategyStore.ipv4Only(this)} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
+        clearReport()
+        outcome = t.stamp to (summary + " · без оценки")
         val labels = arrayOf("Быстро, без остановок", "Задержка 1–2 с", "Задержка 3–5 с", "Дольше 5 с", "Задержка меняется", "Зависают Shorts", "Не запускается или зависает")
         AlertDialog.Builder(this).setTitle("Как прошло воспроизведение?")
             .setItems(labels) { _, i ->
@@ -132,12 +145,15 @@ class MainActivity : Activity() {
                         in 1..4 -> {
                             StrategyStore.markSlow(this)
                             val next = StrategyStore.videoBackup(this)
-                            if (next == null) noBackupDialog()
-                            else AlertDialog.Builder(this).setTitle("Медленный запуск")
-                                .setMessage("Переключиться на ${next.name}? После смены VPN перезапустится.")
-                                .setPositiveButton("Переключить") { _, _ ->
-                                    if (ready() && stamp() == t.stamp) selectAltPreset(next.id)
-                                }.setNegativeButton("Оставить", null).show()
+                            val prompt = AlertDialog.Builder(this).setTitle("Медленный запуск")
+                                .setMessage(if (next == null) "Замер сохранён. Других проверенных вариантов нет. Текущий профиль останется включённым."
+                                    else "Есть кандидат ${next.name}. При переключении VPN перезапустится.")
+                                .setNeutralButton("Копировать замер") { _, _ -> copyVideoTrial() }
+                                .setNegativeButton("Оставить", null)
+                            if (next != null) prompt.setPositiveButton("Переключить") { _, _ ->
+                                if (ready() && stamp() == t.stamp) selectAltPreset(next.id)
+                            }
+                            prompt.show()
                         }
                         else -> rejectCurrent()
                     }
@@ -282,7 +298,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A18", 13, dim))
+        header.add(text("v2.9.7 · A19", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -643,7 +659,23 @@ class MainActivity : Activity() {
                     }
                 }
             }, 8, 46)
-            ctrl.add(text("Для QUIC на порту 443 VPN пропускает локальный SOCKS. Действует для всех приложений в режиме «Все сайты», когда «Видео через TCP» выключено. Выключите, если запуск стал медленнее.", 12, dim), 4)
+            ctrl.add(text("Для QUIC на порту 443 VPN пропускает локальный SOCKS. Работает и в режиме «Только YouTube · Авто». Нужны «Все сайты» и выключенное «Видео через TCP». Выключите, если запуск стал медленнее.", 12, dim), 4)
+            ctrl.add(Switch(this).apply {
+                text = "Ранний резерв TCP · ALT10"
+                isChecked = StrategyStore.earlyPref(this@MainActivity)
+                setTextColor(white)
+                setOnCheckedChangeListener { button, enabled ->
+                    if (autoPickRunning || diagRunning) {
+                        button.isChecked = StrategyStore.earlyPref(this@MainActivity)
+                    } else {
+                        val before = StrategyStore.earlyTcp(this@MainActivity)
+                        StrategyStore.setEarlyPref(this@MainActivity, enabled)
+                        if (before != StrategyStore.earlyTcp(this@MainActivity))
+                            restartVpnIfRunning("Изменён резерв TCP")
+                    }
+                }
+            }, 8, 46)
+            ctrl.add(text("В режиме «Все сайты» после ответа узла YouTube запоминаем его IP на 30 с. Если новое TCP-подключение к нему ждёт 450 мс, пробуем тот же адрес параллельно. Это может затронуть другие приложения на том же IP. Видео через TCP включать не нужно.", 12, dim), 4)
         }
 
         val rowBtns = line()
@@ -659,6 +691,7 @@ class MainActivity : Activity() {
         }, height = 42, weight = 1f, left = 8)
         ctrl.add(rowBtns, 10)
 
+        option("Копировать замер видео") { copyVideoTrial() }
         ctrl.add(text("Копировать отчёт диагностики", 13, dim, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(0), 12)
@@ -961,7 +994,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.18")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.19")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
@@ -969,6 +1002,7 @@ class MainActivity : Activity() {
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
                 if (port != null) appendLine("Быстрый UDP · ALT10: ${SmartVpn.activeFast}")
+                if (port != null) appendLine("Ранний резерв TCP · ALT10: ${SmartVpn.activeEarly}")
                 appendLine(SmartVpn.mediaReport(detail = true))
                 if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
                     appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
@@ -1220,7 +1254,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A18", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A19", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -7,7 +7,7 @@
 #define MEDIA_RETRY_MS 450u
 struct media_node {
     struct sockaddr_in6 addr;
-    unsigned seen, tried;
+    unsigned seen, tried, lifetime;
     int valid, cooling;
 };
 static struct media_node recent[MEDIA_SLOTS];
@@ -30,11 +30,11 @@ static struct media_node *lookup_media(const struct sockaddr_in6 *addr, unsigned
     if (addr->sin6_port != htons(443)) return NULL;
     for (unsigned i=0;i<MEDIA_SLOTS;i++) {
         struct media_node *r = &recent[i];
-        if (r->valid && now-r->seen < 120000u && same_node(addr,&r->addr)) return r;
+        if (r->valid && now-r->seen < r->lifetime && same_node(addr,&r->addr)) return r;
     }
     return NULL;
 }
-void media_seen(const struct sockaddr_in6 *addr, unsigned now) {
+static void remember_media(const struct sockaddr_in6 *addr, unsigned now, unsigned lifetime) {
     if (addr->sin6_port != htons(443)) return;
     struct media_node *r = lookup_media(addr, now);
     if (!r) {
@@ -42,7 +42,16 @@ void media_seen(const struct sockaddr_in6 *addr, unsigned now) {
         *r = (struct media_node){ .addr=*addr, .valid=1 };
         __atomic_fetch_add(&media_nodes,1,__ATOMIC_RELAXED);
     } else __atomic_fetch_add(&media_reused,1,__ATOMIC_RELAXED);
-    r->seen = now;
+    if (lifetime >= r->lifetime || now - r->seen >= r->lifetime - lifetime) {
+        r->seen = now;
+        r->lifetime = lifetime;
+    }
+}
+void media_seen(const struct sockaddr_in6 *addr, unsigned now) {
+    remember_media(addr, now, 120000u);
+}
+void media_early(const struct sockaddr_in6 *addr, unsigned now) {
+    remember_media(addr, now, 30000u);
 }
 static void reset_nodes(void) {
     memset(recent,0,sizeof recent);

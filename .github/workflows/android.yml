@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/picker-2.9.7-18]
+    branches: [android/start-queue-2.9.7-19]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -45,13 +45,14 @@ jobs:
           test_file="$PWD/android/udp_test.c"
           cd mobile/app/src/main/jni/hev-socks5-tunnel/third-part/lwip
           gcc -Isrc/ports/include -Isrc/include -ffunction-sections -Wl,--gc-sections "$test_file" src/core/*.c src/core/ipv{4,6}/*.c src/ports/lib/mem.c src/ports/unix/lib/sys_arch.c -o /tmp/test_udp && /tmp/test_udp
-      - name: Verify the QUIC relay with loopback sockets
+      - name: Check QUIC and pending TCP payloads with loopback sockets
         run: |
           testdir="$PWD/android"
           cp -a mobile/app/src/main/jni/hev-socks5-tunnel "$RUNNER_TEMP/relay"
           cd "$RUNNER_TEMP/relay"
           make -j3 shared
           gcc -shared -fPIC -o relay-test.so $(find build -name '*.o') "$testdir/loopback_test.c" -Wl,--wrap=connect -Lthird-part/yaml/bin -lyaml -Lthird-part/hev-task-system/bin -lhev-task-system -Lthird-part/lwip/bin -llwip -lpthread && LD_LIBRARY_PATH=third-part/yaml/bin:third-part/lwip/bin:third-part/hev-task-system/bin timeout 15 python3 "$testdir/fast_test.py"
+          LD_LIBRARY_PATH=third-part/yaml/bin:third-part/lwip/bin:third-part/hev-task-system/bin timeout 20 python3 "$testdir/queue_test.py"
       - name: Android toolchain
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"

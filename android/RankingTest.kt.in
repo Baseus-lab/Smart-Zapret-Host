@@ -104,6 +104,14 @@ class RankingTest {
         assertTrue(r.contains("новых сеансов 2 · первых ответов 2 · 2 КБ · возврат к SOCKS 1"))
         assertTrue(before.since(after).contains("сброшены"))
     }
+    @Test fun queueEventsAreDeltasAndCancellationIsSeparate() {
+        val a = MediaPhases(setup=List(9) { 4L }, early=4)
+        val b = MediaPhases(setup=listOf(5L,4L,4L,4L,4L,5L,4L,7L,4L), early=5)
+        val report = b.since(a)
+        assertTrue(report.contains("ранних ответов для кэша 1"))
+        assertTrue(report.contains("подключено: 1 / 0 / 0 · сбой: 0 / 0 / 1 · отмена: 0 / 3 / 0"))
+        assertTrue(a.since(b).contains("сброшены"))
+    }
     @Test fun startupCountsOnlyThisTrial() {
         val before = MediaPhases(List(15){ 4L })
         val after = MediaPhases(List(15){ if (it==11 || it==2) 5L else 4L })
