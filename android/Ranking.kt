@@ -71,11 +71,27 @@ object SessionPolicy {
 data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
 
+class MediaPhases(private val counts: List<Long> = List(15) { 0L }) {
+    init { require(counts.size == 15) }
+    fun since(start: MediaPhases = MediaPhases()): String {
+        val d = counts.indices.map { counts[it] - start.counts[it] }
+        if (d.any { it < 0 }) return "Замеры запуска сброшены"
+        fun buckets(i: Int) = if (d[i]+d[i+1]+d[i+2] == 0L) "нет замеров"
+            else "${d[i]} / ${d[i+1]} / ${d[i+2]}"
+        return "Googlevideo TCP · новых адресов в кэше ${d[0]} · повторных попаданий ${d[1]}" +
+            "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
+            "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
+            "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +
+            "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}"
+    }
+}
+
 data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
                          val bytes: Long, val caps: Long, val refused: Long = 0,
                          val dials: Long = 0, val failures: Long = 0, val late: Long = 0,
                          val bulk: Long = 0, val slowBulk: Long = 0, val buffered: Long = 0,
-                         val udpBulk: Long = 0, val lateUdp: Long = 0) {
+                         val udpBulk: Long = 0, val lateUdp: Long = 0,
+                         val phases: MediaPhases = MediaPhases()) {
     fun since(start: MediaSnapshot): String {
         if (opened < start.opened || answers < start.answers || bytes < start.bytes ||
             slow < start.slow || caps < start.caps || refused < start.refused ||
@@ -83,7 +99,7 @@ data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
             slowBulk < start.slowBulk || buffered < start.buffered || udpBulk < start.udpBulk || lateUdp < start.lateUdp) return "Счётчики перезапущены"
         return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}" +
             "\nTCP/443 · завершённых попыток ${dials-start.dials} · ошибок ${failures-start.failures} · ≥1 с: ${late-start.late} · первых ответов в очереди (все порты) ${buffered-start.buffered}" +
-            "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})"
+            "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})\n" + phases.since(start.phases)
     }
 }
 

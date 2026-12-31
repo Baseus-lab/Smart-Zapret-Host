@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/startup-timing-2.9.7-15]
+    branches: [android/media-start-2.9.7-16]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -33,6 +33,13 @@ jobs:
           test_file="$PWD/android/startup_test.c"
           cd mobile/app/src/main/cpp/byedpi
           gcc -O2 -I. -ffunction-sections -fdata-sections "$test_file" proxy.c -Wl,--gc-sections,--wrap=send,--wrap=recv -o /tmp/startup_test && /tmp/startup_test
+      - name: Check media fallback timer and socket cleanup
+        run: |
+          test_file="$PWD/android/media_retry_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -Wall -I. "$test_file" conev.c -o /tmp/media_retry_test && /tmp/media_retry_test
+          gcc -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -no-pie -I. "$test_file" conev.c -o /tmp/media_check
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/media_check
       - name: Test UDP endpoint routing for IPv4 and IPv6
         run: |
           test_file="$PWD/android/udp_test.c"

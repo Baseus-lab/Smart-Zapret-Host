@@ -43,10 +43,10 @@ int main(void) {
     params.wait_send = 1;
     char data[128];
     memset(data, 'a', sizeof(data));
-    for (int run=0; run<3; ++run) {
+    for (int run=0; run<4; ++run) {
         partial = run == 2;
-        busy = run == 1;
-        cfg.parts_n = partial ? 0 : 8;
+        busy = run == 1 || run == 3;
+        cfg.parts_n = partial ? 0 : run == 3 ? 1 : 8;
         used = sleeps = calls = smart_wait_caps = 0;
         ssize_t offset = 0, need = sizeof(data);
         do {
@@ -54,8 +54,8 @@ int main(void) {
             assert(offset>=0 && offset==used && calls<200);
         } while (offset<need);
         assert(used == sizeof(data) && !memcmp(data,output,sizeof(data)));
-        assert(sleeps == (busy ? 64 : 0));
-        assert(smart_wait_caps == (busy ? 8 : 0));
+        assert(sleeps == (run == 3 ? 16 : busy ? 64 : 0));
+        assert(smart_wait_caps == (run == 3 ? 1 : busy ? 8 : 0));
     }
     puts("Send budget and short write tests passed");
 }

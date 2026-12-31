@@ -86,7 +86,7 @@ class MainActivity : Activity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Проверить видео")
-            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим трафик, соединения и получение первых 64 КБ. Время до первого кадра оцениваете вы. Если отметите зависание, приложение попробует сменить профиль.\n\n" +
+            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим новые подключения и поступление данных после пауз. Время до первого кадра оцениваете вы. Если отметите зависание, приложение попробует сменить профиль.\n\n" +
                 if (SmartVpn.activeScope == VpnScope.ALL) "В этом режиме учитывается трафик всех приложений." else "В VPN сейчас только YouTube.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Открыть YouTube") { _, _ ->
@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Замер сброшен. Проверьте подключение и повторите тест", Toast.LENGTH_SHORT).show()
             return
         }
-        val summary = "${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
+        val summary = "${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · TCP ${StrategyStore.forceTcp(this)} · только IPv4 ${StrategyStore.ipv4Only(this)} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
         val labels = arrayOf("Быстро, без остановок", "Задержка 1–2 с", "Задержка 3–5 с", "Дольше 5 с", "Задержка меняется", "Зависают Shorts", "Не запускается или зависает")
         AlertDialog.Builder(this).setTitle("Как прошло воспроизведение?")
             .setItems(labels) { _, i ->
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A15", 13, dim))
+        header.add(text("v2.9.7 · A16", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -939,7 +939,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.15")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.16")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A15", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A16", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

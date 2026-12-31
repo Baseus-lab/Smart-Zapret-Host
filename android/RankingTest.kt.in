@@ -80,4 +80,12 @@ class RankingTest {
         assertTrue(b.since(a).contains("UDP/443 всего: 3"))
         assertTrue(a.since(b).contains("перезапущены"))
     }
+    @Test fun startupCountsOnlyThisTrial() {
+        val before = MediaPhases(List(15){ 4L })
+        val after = MediaPhases(List(15){ if (it==11 || it==2) 5L else 4L })
+        assertTrue(after.since(before).contains("начато 1"))
+        assertTrue(after.since(before).contains("Googlevideo TCP: 0 / 0 / 1"))
+        assertTrue(after.since(before).contains("UDP/443 всего: нет замеров"))
+        assertTrue(before.since(after).contains("сброшены"))
+    }
 }

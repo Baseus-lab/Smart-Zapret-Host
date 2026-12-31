@@ -1,7 +1,10 @@
 #include <stdint.h>
 #include <jni.h>
 #include <time.h>
-extern unsigned smart_wait_caps;
+extern unsigned burst_counts[6];
+extern unsigned smart_wait_caps, media_nodes, media_reused, media_extras, media_wins, udp_busy, udp_yields;
+static unsigned bulk_fast, bulk_mid, bulk_late;
+extern void media_seen(const struct sockaddr_in6 *addr, unsigned now);
 static unsigned smart_answers, smart_slow, smart_max;
 #include "startup.h"
 static unsigned dial_done, dial_failed, dial_slow, dial_max, bulk_done, bulk_slow, bulk_max, first_queued;
@@ -19,6 +22,10 @@ void smart_received(struct eval *val, size_t bytes) {
     ADD(received, bytes);
     if (smart_crossed_64k(val->recv_count, bytes)) {
         unsigned elapsed = smart_clock() - val->smart_dial;
+        media_seen(&val->in6,smart_clock());
+        if (elapsed < 500) ADD(bulk_fast,1);
+        else if (elapsed < 3000) ADD(bulk_mid,1);
+        else ADD(bulk_late,1);
         ADD(bulk_done, 1);
         if (elapsed >= 1000) ADD(bulk_slow, 1);
         if (elapsed > READ(bulk_max)) __atomic_store_n(&bulk_max, elapsed, __ATOMIC_RELAXED);
@@ -26,6 +33,7 @@ void smart_received(struct eval *val, size_t bytes) {
 }
 JNIEXPORT jlong JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject obj, jint idx) {
+    if (idx >= 25 && idx < 31) return READ(burst_counts[idx-25]);
     switch (idx) {
         case 0: return READ(sessions);
         case 1: return READ(received);
@@ -42,11 +50,21 @@ Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject o
         case 13: return READ(bulk_slow);
         case 14: return READ(bulk_max);
         case 15: return READ(first_queued);
+        case 16: return READ(media_nodes);
+        case 17: return READ(media_reused);
+        case 18: return READ(media_extras);
+        case 19: return READ(media_wins);
+        case 20: return READ(udp_busy);
+        case 21: return READ(udp_yields);
+        case 22: return READ(bulk_fast);
+        case 23: return READ(bulk_mid);
+        case 24: return READ(bulk_late);
         default: return 0;
     }
 }
 JNIEXPORT void JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_resetMediaStats(JNIEnv *env, jobject obj) {
+    for (unsigned i=0;i<6;i++) __atomic_store_n(&burst_counts[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&smart_answers, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_max, 0, __ATOMIC_RELAXED);
@@ -59,6 +77,15 @@ Java_io_github_dovecoteescapee_byedpi_SmartVpn_resetMediaStats(JNIEnv *env, jobj
     __atomic_store_n(&bulk_slow, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&bulk_max, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&first_queued, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&media_nodes, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&media_reused, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&media_extras, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&media_wins, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&udp_busy, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&udp_yields, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&bulk_fast, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&bulk_mid, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&bulk_late, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&sessions, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&received, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&pieces, 0, __ATOMIC_RELAXED);

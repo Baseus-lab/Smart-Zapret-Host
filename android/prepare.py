@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090715')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.15"')
+replace(build, 'versionCode = 10', 'versionCode = 2090716')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.16"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview15"\n            resValue("string", "app_name", "Smart Zapret A15")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview16"\n            resValue("string", "app_name", "Smart Zapret A16")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -354,6 +354,71 @@ replace(extend, "    if (n < 1) {\n        if (n) uniperror(\"recv\");",
 # Don't hold up short local HTTPS replies while waiting for Android ACKs.
 replace(hev / "src/hev-socks5-session-tcp.c", "    tcp_arg (pcb, self);",
         "    if (pcb->local_port == 443) tcp_nagle_disable (pcb);\n    tcp_arg (pcb, self);")
+# A16. Only addresses observed on this live SOCKS loop can qualify.
+shutil.copyfile(HERE / "media_retry.h", native / "media_retry.h")
+events = native / "conev.h"
+replace(events, "    EV_DESYNC\n", "    EV_DESYNC,\n    EV_MEDIA_TIMER\n")
+replace(events, '    "EV_DESYNC"\n', '    "EV_DESYNC",\n    "EV_MEDIA_TIMER"\n')
+replace(events, "    struct eval *pair;", """    struct eval *pair, *owner, *aux;
+    unsigned char backup;""")
+replace(native / "conev.c", "    if (val->pair) {", """    if (val->aux) {
+        struct eval *aux = val->aux;
+        val->aux = aux->owner = NULL;
+        del_event(pool, aux);
+    }
+    if (val->owner) {
+        val->owner->aux = NULL;
+        val->owner = NULL;
+    }
+    if (val->pair) {""")
+replace(proxy, "int create_conn(struct poolhd *pool,", """#include "media_retry.h"
+int create_conn(struct poolhd *pool,""")
+replace(proxy, "    pair->smart_dial = began;", """    pair->smart_dial = began;
+    if (next == EV_CONNECT && status < 0 && pair->in6.sin6_port == htons(443))
+        arm_media(pool, pair);""")
+replace(proxy, "    while (NOT_EXIT) {", "    reset_nodes();\n    while (NOT_EXIT) {")
+replace(proxy, '    LOG(LOG_S, "exit\\n");', '    reset_nodes();\n    LOG(LOG_S, "exit\\n");')
+replace(proxy, """            case EV_CONNECT:
+                if (on_connect(pool, val, etype & POLLERR))""", """            case EV_MEDIA_TIMER:
+                start_extra(pool, val);
+                continue;
+            case EV_CONNECT:
+                if (settle_media(pool,val,etype & (POLLERR|POLLHUP|POLLRDHUP))) continue;
+                if (on_connect(pool, val, etype & (POLLERR|POLLHUP|POLLRDHUP)))""")
+replace(proxy, """    if (ntohs(val->in6.sin6_port) == 443)
+        smart_connected""", """    if (e && !error) error = ECONNRESET;
+    if (ntohs(val->in6.sin6_port) == 443)
+        smart_connected""")
+# With level-triggered epoll unread datagrams get another turn.
+replace(proxy, "    size_t data_len = bfsize;", "    size_t data_len = bfsize;\n    unsigned budget = 32;")
+replace(proxy, "        if (ns < 0) {\n            uniperror(\"sendto\");", """        if (ns < 0) {
+            if (udp_backpressure(get_e())) return 0;
+            uniperror("sendto");""")
+replace(proxy, """    } while(1);
+    return 0;
+}
+
+
+static inline int on_request""", """    } while (--budget);
+    if (!budget) __atomic_fetch_add(&udp_yields,1,__ATOMIC_RELAXED);
+    return 0;
+}
+
+
+static inline int on_request""")
+replace(proxy, "            if (*(data + 2) != 0)", "            if (n < 3 || *(data + 2) != 0)")
+replace(desync, "dp.parts_n >= 4 ? 8 : 500", "dp.parts_n >= 4 ? 8 : 16")
+replace(events, "    unsigned char backup;", """    unsigned char backup, has_down;
+    unsigned burst_at, last_down, burst_left;""")
+replace(proxy, "        if (val->smart_video) smart_received(val, n);", """        if (val->smart_video) {
+            smart_received(val,n);
+            burst_in(val,n,smart_clock(),0);
+        } else if (pair->smart_video) burst_out(pair,n,smart_clock());""")
+replace(proxy, "            ns = udp_hook(val->pair,", """            if (val->pair->in6.sin6_port == htons(443))
+                burst_out(val->pair,n-offs,smart_clock());
+            ns = udp_hook(val->pair,""")
+replace(proxy, "            memset(buffer, 0, S_SIZE_I6);", """            if (val->in6.sin6_port == htons(443)) burst_in(val,n,smart_clock(),3);
+            memset(buffer, 0, S_SIZE_I6);""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)
