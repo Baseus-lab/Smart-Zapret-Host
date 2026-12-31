@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.12")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.13")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -320,7 +320,9 @@ object DiagnosticsEngine {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val focus = StrategyStore.priority(context)
-        val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY }
+        val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
+            StrategyStore.videoFailures(context) else emptySet()
+        val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
         val core = targets.take(5)
         val checked = when (focus) {
             Focus.VIDEO -> core
@@ -434,8 +436,6 @@ object DiagnosticsEngine {
         }
 
         val changed = cm.activeNetwork != network || network == null
-        val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
-            StrategyStore.videoFailures(context) else emptySet()
         val tested = Rating.ranked(focus, qualified)
         val ranking = if (focus == Focus.VIDEO) {
             val ids = SessionPolicy.videoOrder(tested.map { it.id }, StrategyStore.confirmed(context),
@@ -448,8 +448,8 @@ object DiagnosticsEngine {
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
-            ranking.isEmpty() && Rating.ranked(focus, qualified).isNotEmpty() ->
-                "Все подходящие профили уже отклонены в этом режиме. Смените режим «Видео через TCP» или сбросьте исключения."
+            ranking.isEmpty() && rejected.isNotEmpty() ->
+                "Замены нет. Отклонённые для видео профили пропущены. Активный профиль оставлен без изменений."
             chosen == null || best == null -> "${focus.title} · нет профиля с двумя успешными попытками. Настройки сохранены."
             else -> "${focus.title} · HTTPS ${best.passed}/3 · ${chosen.name}\nМедиана ${best.median} мс · максимум ${best.worst} мс" +
                 if (best.passed == 2) "\nВозможны перебои." else ""

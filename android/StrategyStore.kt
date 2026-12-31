@@ -235,6 +235,7 @@ object StrategyStore {
         val key = failureKey(context, networkKey(context))
         val id = getSelectedPresetId(context)
         val edit = prefs(context).edit().putStringSet("slow_" + key, slow(context) + id)
+            .putStringSet(key, videoFailures(context) - id)
         if (confirmed(context) == id) edit.remove("played_" + key)
         edit.apply()
     }
@@ -247,14 +248,6 @@ object StrategyStore {
             .putStringSet("slow_" + failureKey(context, key), slow(context) - preset.id)
             .putString("good_" + SessionPolicy.group(key), value)
             .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
-    }
-
-    fun restoreBackup(context: Context): Boolean {
-        val id = confirmed(context) ?: return false
-        if (id == getSelectedPresetId(context) || id in videoFailures(context) ||
-            id == ProfileSafety.MANUAL_ONLY || builtInPresets.none { it.id == id }) return false
-        setSelectedPresetId(context, id)
-        return true
     }
 
     fun restore(context: Context): Boolean {
@@ -283,21 +276,32 @@ object StrategyStore {
         prefs(context).edit().remove(key).remove("slow_" + key).apply()
     }
 
+    fun videoBackup(context: Context): AltPreset? {
+        val key = networkKey(context)
+        val current = getSelectedPresetId(context)
+        val good = confirmed(context)
+        val candidates = listOfNotNull(good) + ranked(context, key)
+        val ids = VideoPolicy.replacements(candidates, current, good, slow(context), videoFailures(context))
+        if (networkKey(context) != key) return null
+        return ids.firstNotNullOfOrNull { id -> builtInPresets.firstOrNull { it.id == id } }
+    }
+
     fun rejectVideo(context: Context): AltPreset? {
         val key = networkKey(context)
         val current = getSelectedPresetId(context)
         val failed = videoFailures(context) + current
-        val ids = ranked(context, key)
-        val next = ProfileSafety.backup(ids, current, failed, builtInPresets.map { it.id }.toSet())
+        val tag = failureKey(context, key)
+        val edit = prefs(context).edit().putStringSet(tag, failed).putStringSet("slow_" + tag, slow(context) - current)
+        if (confirmed(context) == current) edit.remove("played_" + tag)
         if (key != networkKey(context)) return null
-        prefs(context).edit().putStringSet(failureKey(context, key), failed).apply()
-        return builtInPresets.firstOrNull { it.id == next }
+        edit.apply()
+        return videoBackup(context)
     }
 
     fun nextProfile(context: Context): AltPreset? {
         val ids = ranked(context, networkKey(context))
         val current = getSelectedPresetId(context)
-        val rejected = videoFailures(context)
+        val rejected = videoFailures(context) + slow(context)
         val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected && it != ProfileSafety.MANUAL_ONLY } ?: return null
         return builtInPresets.firstOrNull { it.id == next }
     }

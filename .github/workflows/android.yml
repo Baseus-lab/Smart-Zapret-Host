@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/playback-2.9.7-12]
+    branches: [android/startup-2.9.7-13]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -23,6 +23,11 @@ jobs:
           cache-dependency-path: android/prepare.py
       - name: Fetch pinned sources and bundle corresponding source
         run: python3 android/prepare.py mobile
+      - name: Test bounded waits and short writes
+        run: |
+          test_file="$PWD/android/send_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -I. "$test_file" desync.c packets.c -Wl,--wrap=send,--wrap=nanosleep,--wrap=getsockopt -o /tmp/send_test && /tmp/send_test
       - name: Test UDP endpoint routing for IPv4 and IPv6
         run: |
           test_file="$PWD/android/udp_test.c"

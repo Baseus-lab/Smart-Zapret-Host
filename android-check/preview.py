@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview12"
+package = "io.github.baseuslab.smartzapret.preview13"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -105,6 +105,7 @@ try:
     tap("Видео не запускается")
     time.sleep(3)
     wait("Проверенных замен нет")
+    wait("Найти замену")
     tap("Закрыть")
     print("No untested backup allowed", flush=True)
     snap("diagnostics")

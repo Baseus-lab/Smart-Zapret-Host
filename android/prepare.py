@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090712')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.12"')
+replace(build, 'versionCode = 10', 'versionCode = 2090713')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.13"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview12"\n            resValue("string", "app_name", "Smart Zapret A12")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview13"\n            resValue("string", "app_name", "Smart Zapret A13")')
 native = main / "cpp/byedpi"
 shutil.copyfile(HERE / "initial.h", native / "initial.h")
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -242,6 +242,59 @@ replace(udp, """          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {
 replace(udp, "          npcb->local_port = dest;", """          npcb->local_port = dest;
           if (shared_source && smart_youtube_only != 1)
             __atomic_fetch_add(&smart_shared, 1, __ATOMIC_RELAXED);""")
+# Native write progress is absolute, including any added TLS record headers.
+desync = native / "desync.c"
+extend = native / "extend.c"
+replace(native / "desync.h", "ssize_t offset, struct sockaddr *dst, int dp_c);",
+        "ssize_t offset, struct sockaddr *dst, int dp_c, ssize_t *wire_size);")
+replace(desync, "ssize_t offset, struct sockaddr *dst, int dp_c)",
+        "ssize_t offset, struct sockaddr *dst, int dp_c, ssize_t *wire_size)")
+replace(desync, "    long lp = offset;", """    *wire_size = n;
+    if (offset < 0 || offset > n) return -1;
+    long lp = offset;""")
+replace(desync, "        if (send(sfd, buffer + lp, n - lp, 0) < 0) {", """        ssize_t tail = send(sfd, buffer + lp, n - lp, 0);
+        if (tail >= 0) return lp + tail;
+        if (tail < 0) {""")
+replace(extend, "    ssize_t sn = desync(val->pair->fd,", """    ssize_t wire_size = n;
+    ssize_t sn = desync(val->pair->fd,""")
+replace(extend, "val->buff.offset, (struct sockaddr *)&val->pair->in6, m);",
+        "val->buff.offset, (struct sockaddr *)&val->pair->in6, m, &wire_size);")
+replace(extend, """    val->buff.offset += sn;
+    if (sn < n) {""", """    val->buff.offset = sn;
+    if (sn < wire_size) {""")
+# Limit polling on long runs of ordinary split writes. Retain the original
+# wait policy on operations that temporarily modify socket options.
+replace(desync, "void wait_send(int sfd)", """unsigned smart_wait_caps;
+static void wait_send_limit(int sfd, int limit)""")
+replace(desync, "params.wait_send && i < 500", "params.wait_send && i < limit")
+replace(desync, "if (ts < s) {", "if (ts < s + sizeof(tcpi.tcpi_notsent_bytes)) {")
+replace(desync, """        delay(1);
+    }
+    delay(params.sfdelay);
+}""", """        delay(1);
+        if (limit < 500 && i + 1 == limit) {
+            __atomic_fetch_add(&smart_wait_caps, 1, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+    delay(params.sfdelay);
+}
+void wait_send(int sfd) { wait_send_limit(sfd, 500); }""")
+replace(desync, """                s = send(sfd, buffer + lp, pos - lp, 0);
+                wait_send_if_support(sfd);""", """                s = send(sfd, buffer + lp, pos - lp, 0);
+                if (s > 0 && params.wait_send) wait_send_limit(sfd, dp.parts_n >= 4 ? 8 : 500);""")
+# Time only connections with a visible media host. No payload/host logging.
+replace(native / "conev.h", "unsigned char smart_video, smart_pending;",
+        "unsigned char smart_video, smart_pending;\n    unsigned smart_started;")
+replace(extend, "            val->pair->smart_video = 1;", """            val->pair->smart_video = 1;
+            val->pair->smart_started = smart_clock();""")
+replace(extend, "    if (val->smart_video) smart_received(n);", """    if (val->smart_video) {
+        smart_received(n);
+        unsigned ms = smart_clock() - val->smart_started;
+        ADD(smart_answers, 1);
+        if (ms >= 1000) ADD(smart_slow, 1);
+        if (ms > READ(smart_max)) __atomic_store_n(&smart_max, ms, __ATOMIC_RELAXED);
+    }""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

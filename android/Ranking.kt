@@ -70,3 +70,24 @@ object SessionPolicy {
 
 data class TestStamp(val network: String, val state: String, val since: Long,
                      val configuration: String, val priority: String)
+
+data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
+                         val bytes: Long, val caps: Long) {
+    fun since(start: MediaSnapshot): String {
+        if (opened < start.opened || answers < start.answers || bytes < start.bytes ||
+            slow < start.slow || caps < start.caps) return "Счётчики перезапущены"
+        return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}"
+    }
+}
+
+object VideoPolicy {
+    fun replacements(ranked: List<String>, current: String, confirmed: String?,
+                     slow: Set<String>, failed: Set<String>): List<String> =
+        SessionPolicy.videoOrder(ranked, confirmed, slow, failed + current)
+            .filterNot { it in slow }.distinct()
+    fun label(id: String, slow: Set<String>, failed: Set<String>) = when (id) {
+        in failed -> "Отклонён для видео · подключение сохранено до замены"
+        in slow -> "Медленный запуск · можно подобрать замену"
+        else -> ""
+    }
+}
