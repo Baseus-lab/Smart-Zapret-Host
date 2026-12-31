@@ -92,6 +92,15 @@ object DiagnosticsEngine {
                 conn.setRequestProperty("Accept", "text/html")
             }
             val code = conn.responseCode
+            if (homepage && code in 300..399 && target.url == "https://www.youtube.com/") {
+                conn.disconnect()
+                val remaining = timeoutMs - (SystemClock.elapsedRealtime() - start).toInt()
+                if (remaining < 500) throw java.net.SocketTimeoutException()
+                // Never follow an arbitrary Location or exchange cookies with a consent page.
+                val alternate = probeOnce(target.copy(url = "https://www.youtube.com/embed/aqz-KE-bpKQ"), proxyPort, remaining)
+                return alternate.copy(elapsedMs = SystemClock.elapsedRealtime() - start,
+                    summary = "Главная HTTP $code · HTML плеера: ${alternate.summary}")
+            }
             val thumbnail = target.label == "YouTube · обложки"
             var bytes = 0
             val limit = if (homepage) 98304 else 65536
@@ -344,10 +353,11 @@ object DiagnosticsEngine {
                 val tg = tgSamples.count { row -> row.first().ok }
                 val links = tgSamples.count { row -> row.last().ok }
                 val failures = samples.flatten().filterNot { it.ok }.map { it.label }.distinct()
-                val suffix = if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
+                val redirected = samples.any { it.last().url.contains("/embed/") }
+                val suffix = (if (redirected) " · HTML плеера" else "") + if (failures.isEmpty()) "" else " · сбои: " + failures.joinToString()
                 breakdown.add("${preset.name} · HTTPS ${passed.size}/${samples.size} · TG Web $tg/${tgSamples.size} · t.me $links/${tgSamples.size}$suffix")
                 Log.i("SmartDiag", preset.id + " " + samples.first().joinToString { it.label + "=" + it.statusCode + "/" + it.ok })
-                val quality = coverage * 256 + tg * 48 + links * 12 + extras
+                val quality = (if (redirected) 0 else 4096) + coverage * 256 + tg * 48 + links * 12 + extras
                 if (passed.size >= 2) qualified.add(Candidate(preset.id, passed.size, quality, worst))
                 // Rank reliability before extra services, then worst successful request time.
                 if (passed.size >= 2 && (passed.size > bestPasses ||
