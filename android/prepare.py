@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090709')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.9"')
+replace(build, 'versionCode = 10', 'versionCode = 2090710')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.10"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview9"\n            resValue("string", "app_name", "Smart Zapret A9")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview10"\n            resValue("string", "app_name", "Smart Zapret A10")')
 native = main / "cpp/byedpi"
 shutil.copyfile(HERE / "media.h", native / "media.h")
 shutil.copyfile(HERE / "hello.h", native / "hello.h")
@@ -98,7 +98,7 @@ hev = main / "jni/hev-socks5-tunnel"
 udp = hev / "third-part/lwip/src/core/udp.c"
 jni = hev / "src/hev-jni.c"
 replace(udp, "void\nudp_input(", """int smart_youtube_only;
-unsigned smart_rejected;
+unsigned smart_rejected, smart_shared;
 void
 udp_input(""")
 replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && LWIP_ICMP6
@@ -117,16 +117,26 @@ replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && L
     if (pbuf_remove_header(p, UDP_HLEN)) {""")
 replace(jni, "#include <jni.h>", """#include <jni.h>
 extern int smart_youtube_only;
-extern unsigned smart_rejected;""")
+extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
     smart_youtube_only = name && strcmp(name, "/youtube-tcp.yml") == 0;
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_flows, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_answers, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_max_ms, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&smart_shared, 0, __ATOMIC_RELAXED);
     hev_socks5_tunnel_main (tdata->path, tdata->fd);""")
-replace(jni, "jlong array[4];", "jlong array[5];")
+replace(jni, "jlong array[4];", "jlong array[10];")
 replace(jni, "array[3] = rx_bytes;", """array[3] = rx_bytes;
-    array[4] = __atomic_load_n(&smart_rejected, __ATOMIC_RELAXED);""")
-replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 5)")
-replace(jni, "res, 0, 4, array", "res, 0, 5, array")
+    array[4] = __atomic_load_n(&smart_rejected, __ATOMIC_RELAXED);
+    array[5] = __atomic_load_n(&smart_flows, __ATOMIC_RELAXED);
+    array[6] = __atomic_load_n(&smart_answers, __ATOMIC_RELAXED);
+    array[7] = __atomic_load_n(&smart_slow, __ATOMIC_RELAXED);
+    array[8] = __atomic_load_n(&smart_max_ms, __ATOMIC_RELAXED);
+    array[9] = __atomic_load_n(&smart_shared, __ATOMIC_RELAXED);""")
+replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 10)")
+replace(jni, "res, 0, 4, array", "res, 0, 10, array")
 core = udp.parent
 replace(core / "ipv4/icmp.c", "    ip4_output_if(q, NULL, &iphdr_src,", """    /* The virtual interface has only a loopback address. */
     extern int smart_youtube_only;
@@ -136,6 +146,76 @@ replace(core / "ipv4/icmp.c", "    ip4_output_if(q, NULL, &iphdr_src,", """    /
 replace(core / "ipv6/icmp6.c", "  reply_src = ip_2_ip6(ip6_select_source_address(netif, reply_dest));", """  extern int smart_youtube_only;
   reply_src = (smart_youtube_only && type == ICMP6_TYPE_DUR && code == ICMP6_DUR_PORT)
       ? ip6_current_dest_addr() : ip_2_ip6(ip6_select_source_address(netif, reply_dest));""")
+# One local SOCKS UDP association is connected to one destination. Keep
+# remote endpoints separate even when Android reuses a UDP source port.
+replace(udp, "if ((pcb->remote_port == src) && ip_addr_cmp(&pcb->remote_ip, ip_current_src_addr())) {",
+        """if ((pcb->flags & UDP_FLAGS_CONNECTED) &&
+          pcb->pretend_netif_idx == netif_get_index(inp) &&
+          pcb->remote_port == src && pcb->local_port == dest &&
+          ip_addr_cmp(&pcb->remote_ip, ip_current_src_addr()) &&
+          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {""")
+replace(udp, "          npcb->remote_port = src;", """          npcb->remote_port = src;
+          ip_addr_set_ipaddr(&npcb->local_ip, ip_current_dest_addr());
+          npcb->local_port = dest;""")
+
+# A failed registration can occur under load. Clean up instead of
+# dereferencing a null client or leaking the already registered socket.
+replace(native / "proxy.c", """    struct eval *client = add_event(pool, EV_UDP_TUNNEL, cfd, POLLIN);
+    if (!pair) {""", """    struct eval *client = add_event(pool, EV_UDP_TUNNEL, cfd, POLLIN);
+    if (!client) {""")
+replace(native / "proxy.c", """    if (getsockname(val->fd, &addr.sa, &sz)) {
+        uniperror("getsockname");
+        return -1;
+    }
+    addr.in.sin_port = 0;""", """    if (getsockname(val->fd, &addr.sa, &sz)) {
+        uniperror("getsockname");
+        del_event(pool, pair);
+        return -1;
+    }
+    addr.in.sin_port = 0;""")
+
+# Per-session aggregate only. No endpoint names, addresses or payloads.
+session = hev / "src/hev-socks5-session-udp.c"
+replace(session.with_suffix(".h"), "    int frames;", """    int frames;
+    unsigned first_ms;
+    int waiting_443;""")
+replace(session, "#include <lwip/udp.h>", """#include <lwip/udp.h>
+#include <time.h>
+unsigned smart_flows, smart_answers, smart_slow, smart_max_ms;
+static unsigned smart_now_ms (void)
+{
+    struct timespec ts = {0};
+    clock_gettime (CLOCK_MONOTONIC, &ts);
+    return (unsigned)ts.tv_sec * 1000u + (unsigned)(ts.tv_nsec / 1000000);
+}""")
+replace(session, "    self->pcb = pcb;", """    self->pcb = pcb;
+    if (pcb->local_port == 443) {
+        self->first_ms = smart_now_ms ();
+        self->waiting_443 = 1;
+        __atomic_fetch_add (&smart_flows, 1, __ATOMIC_RELAXED);
+    }""")
+replace(session, "    buf->tot_len = res;", """    buf->tot_len = res;
+    if (self->waiting_443) {
+        unsigned elapsed = smart_now_ms () - self->first_ms;
+        self->waiting_443 = 0;
+        __atomic_fetch_add (&smart_answers, 1, __ATOMIC_RELAXED);
+        if (elapsed >= 1000)
+            __atomic_fetch_add (&smart_slow, 1, __ATOMIC_RELAXED);
+        if (elapsed > __atomic_load_n (&smart_max_ms, __ATOMIC_RELAXED))
+            __atomic_store_n (&smart_max_ms, elapsed, __ATOMIC_RELAXED);
+    }""")
+replace(udp, "  u16_t src, dest;", "  u16_t src, dest;\n  int shared_source = 0;")
+replace(udp, """          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {
+        break;
+      }""", """          ip_addr_cmp(&pcb->local_ip, ip_current_dest_addr())) {
+        break;
+      }
+      if ((pcb->flags & UDP_FLAGS_CONNECTED) && dest == 443 &&
+          pcb->remote_port == src && ip_addr_cmp(&pcb->remote_ip, ip_current_src_addr()))
+        shared_source = 1;""")
+replace(udp, "          npcb->local_port = dest;", """          npcb->local_port = dest;
+          if (shared_source && !smart_youtube_only)
+            __atomic_fetch_add(&smart_shared, 1, __ATOMIC_RELAXED);""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

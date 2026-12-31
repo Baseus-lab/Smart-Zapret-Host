@@ -243,7 +243,7 @@ object StrategyStore {
 
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
-        val fallback = if (key.startsWith("cell_")) "alt9_mobile" else "alt11_youtube"
+        val fallback = if (key.startsWith("cell_")) "alt9_mobile" else if (key.startsWith("wifi")) "alt1_auto" else "alt11_youtube"
         return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
     }
 

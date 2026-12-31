@@ -24,7 +24,9 @@ class SmartVpn : VpnService() {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
             val scope = if (isolatedSession) "Только YouTube · TCP" else "Все приложения"
-            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}"
+            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}" +
+                "\nUDP/443 · все приложения в VPN · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум ${stats[8]} мс" +
+                "\nUDP/443 · новых направлений с общего порта: ${stats[9]}"
         }
         @Volatile var state = State.OFF
             private set

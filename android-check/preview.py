@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview9"
+package = "io.github.baseuslab.smartzapret.preview10"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -93,6 +93,7 @@ try:
     shell("input","swipe","540","1550","540","800","400")
     wait("Видео не запускается")
     assert any("Googlevideo TCP" in n["text"] for n in ui())
+    assert any("UDP/443 · первых" in n["text"] or "первых ответов" in n["text"] for n in ui())
     tap("Видео не запускается")
     time.sleep(3)
     wait("Проверенных замен нет")

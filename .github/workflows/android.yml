@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/video-2.9.7-9]
+    branches: [android/udp-2.9.7-10]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -23,6 +23,11 @@ jobs:
           cache-dependency-path: android/prepare.py
       - name: Fetch pinned sources and bundle corresponding source
         run: python3 android/prepare.py mobile
+      - name: Test UDP endpoint routing for IPv4 and IPv6
+        run: |
+          test_file="$PWD/android/udp_test.c"
+          cd mobile/app/src/main/jni/hev-socks5-tunnel/third-part/lwip
+          gcc -Isrc/ports/include -Isrc/include -ffunction-sections -Wl,--gc-sections "$test_file" src/core/*.c src/core/ipv{4,6}/*.c src/ports/lib/mem.c src/ports/unix/lib/sys_arch.c -o /tmp/test_udp && /tmp/test_udp
       - name: Android toolchain
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
