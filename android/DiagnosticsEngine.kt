@@ -441,7 +441,7 @@ object DiagnosticsEngine {
         val changed = cm.activeNetwork != network || network == null
         val tested = Rating.ranked(focus, qualified)
         val ranking = if (focus == Focus.VIDEO) {
-            val ids = SessionPolicy.videoOrder(tested.map { it.id }, StrategyStore.confirmed(context),
+            val ids = Playback.ordered(tested.map { it.id }, StrategyStore.grades(context),
                 StrategyStore.slow(context), rejected)
             ids.map { id -> tested.first { it.id == id } }
         } else tested.filterNot { it.id in rejected }
@@ -460,7 +460,8 @@ object DiagnosticsEngine {
         AutoPickResult(
             bestPreset = if (!changed && !isCancelled()) chosen else null,
             verdict = verdict + if (focus == Focus.VIDEO && best != null)
-                "\nКандидат по HTTPS. Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." else "",
+                (StrategyStore.grades(context)[best.id]?.let { "\nВаша оценка запуска на этом подключении: " + Playback.label(it) } ?: "\nКандидат по HTTPS.") +
+                " Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." else "",
             details = breakdown,
             ranked = ranking.map { it.id }
         )

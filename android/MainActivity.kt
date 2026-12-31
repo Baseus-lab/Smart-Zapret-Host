@@ -108,7 +108,7 @@ class MainActivity : Activity() {
             return
         }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A19 · тест видео\n$text"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A20 · тест видео\n$text"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -124,7 +124,7 @@ class MainActivity : Activity() {
         val summary = "${SessionPolicy.group(t.stamp.network)} · ${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · быстрый UDP ${SmartVpn.activeFast} · ранний резерв ${SmartVpn.activeEarly} · видео через TCP ${StrategyStore.forceTcp(this)} · только IPv4 ${StrategyStore.ipv4Only(this)} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + SmartVpn.mediaSnapshot().since(t.media)
         clearReport()
         outcome = t.stamp to (summary + " · без оценки")
-        val labels = arrayOf("Быстро, без остановок", "Задержка 1–2 с", "Задержка 3–5 с", "Дольше 5 с", "Задержка меняется", "Зависают Shorts", "Не запускается или зависает")
+        val labels = arrayOf("До 1 с, без остановок", "1–2 с, без остановок", "Задержка 3–5 с", "Дольше 5 с", "Задержка меняется", "Зависают Shorts", "Не запускается или зависает")
         AlertDialog.Builder(this).setTitle("Как прошло воспроизведение?")
             .setItems(labels) { _, i ->
                 if (ready() && stamp() == t.stamp) {
@@ -138,11 +138,12 @@ class MainActivity : Activity() {
                     if (preset.isCustom) {
                         Toast.makeText(this, "Оценка добавлена в диагностику", Toast.LENGTH_SHORT).show()
                     } else when (i) {
-                        0 -> {
-                            if (ProfileSafety.canConfirm(end - t.bytes, i == 0)) StrategyStore.confirm(this, key)
-                            Toast.makeText(this, if (ProfileSafety.canConfirm(end - t.bytes, i == 0)) "Профиль подтверждён" else "Получено меньше 64 КБ. Профиль не подтверждён", Toast.LENGTH_LONG).show()
+                        0, 1 -> {
+                            val accepted = Playback.qualifies(i, end - t.bytes)
+                            if (accepted) StrategyStore.confirm(this, key, i)
+                            Toast.makeText(this, if (accepted) "Запуск ${Playback.label(i)} · профиль сохранён" else "Получено меньше 64 КБ. Профиль не подтверждён", Toast.LENGTH_LONG).show()
                         }
-                        in 1..4 -> {
+                        in 2..4 -> {
                             StrategyStore.markSlow(this)
                             val next = StrategyStore.videoBackup(this)
                             val prompt = AlertDialog.Builder(this).setTitle("Медленный запуск")
@@ -298,7 +299,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A19", 13, dim))
+        header.add(text("v2.9.7 · A20", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -482,7 +483,7 @@ class MainActivity : Activity() {
         val preset = StrategyStore.getSelectedPreset(this)
         activeAltTitle?.text = if (state == State.ON) SmartVpn.activePresetName else preset.name
         activeAltSub?.text = if (state == State.ON && (!SmartVpn.matches(this)))
-            "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else preset.subtitle
+            "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else StrategyStore.grades(this)[preset.id]?.let { "Ваша оценка запуска · " + Playback.label(it) } ?: preset.subtitle
         hostsInfo?.text = StrategyStore.hostsSummary(this)
 
         val cm = getSystemService(ConnectivityManager::class.java)
@@ -614,7 +615,7 @@ class MainActivity : Activity() {
             val key = StrategyStore.networkKey(this)
             val valid = ready() &&
                 !current.isCustom && current.name == SmartVpn.activePresetName
-            if (valid && StrategyStore.confirmed(this) != current.id) videoTrial()
+            if (valid && !StrategyStore.rated(this)) videoTrial()
             else Toast.makeText(this, if (valid) "Профиль уже подтверждён на этом подключении" else "Подключите встроенный профиль в текущей сети", Toast.LENGTH_SHORT).show()
         }
         option("Вернуть рабочий профиль") {
@@ -676,6 +677,25 @@ class MainActivity : Activity() {
                 }
             }, 8, 46)
             ctrl.add(text("В режиме «Все сайты» после ответа узла YouTube запоминаем его IP на 30 с. Если новое TCP-подключение к нему ждёт 450 мс, пробуем тот же адрес параллельно. Это может затронуть другие приложения на том же IP. Видео через TCP включать не нужно.", 12, dim), 4)
+        }
+
+        if (StrategyStore.getSelectedPresetId(this) == "alt1_auto") {
+            ctrl.add(Switch(this).apply {
+                text = "Быстрый UDP · ALT1"
+                isChecked = StrategyStore.alt1Pref(this@MainActivity)
+                setTextColor(white)
+                setOnCheckedChangeListener { button, enabled ->
+                    if (autoPickRunning || diagRunning) {
+                        button.isChecked = StrategyStore.alt1Pref(this@MainActivity)
+                    } else {
+                        val before = StrategyStore.fastUdp(this@MainActivity)
+                        StrategyStore.setAlt1Pref(this@MainActivity, enabled)
+                        if (before != StrategyStore.fastUdp(this@MainActivity))
+                            restartVpnIfRunning("Изменён режим UDP для ALT1")
+                    }
+                }
+            }, 8, 46)
+            ctrl.add(text("Эксперимент для этого подключения. В режиме «Все сайты» при выключенном «Видео через TCP» сеансы QUIC на порту 443 идут через VPN без локального SOCKS. Действует на все приложения в VPN. Выключите для возврата к режиму A19.", 12, dim), 4)
         }
 
         val rowBtns = line()
@@ -994,14 +1014,14 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.19")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.20")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
-                if (port != null) appendLine("Быстрый UDP · ALT10: ${SmartVpn.activeFast}")
+                if (port != null) appendLine("Быстрый UDP: ${SmartVpn.activeFast}")
                 if (port != null) appendLine("Ранний резерв TCP · ALT10: ${SmartVpn.activeEarly}")
                 appendLine(SmartVpn.mediaReport(detail = true))
                 if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
@@ -1017,7 +1037,7 @@ class MainActivity : Activity() {
                     else -> "главная HTML"
                 }
                 appendLine("YouTube · $html · лента приложения не проверялась · обложка: " + if (results[2].ok) "получена" else "сбой")
-                appendLine("Видео на этом подключении · " + if (StrategyStore.confirmed(this@MainActivity) == StrategyStore.getSelectedPresetId(this@MainActivity)) "подтверждено пользователем" else "нет подтверждения")
+                appendLine("Видео на этом подключении · " + Playback.label(StrategyStore.grades(this@MainActivity)[StrategyStore.getSelectedPresetId(this@MainActivity)]))
                 appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
                 appendLine("Отдельные замеры до первого адреса каждого узла")
                 appendLine(details)
@@ -1254,7 +1274,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A19", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A20", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

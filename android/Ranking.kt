@@ -41,6 +41,20 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
     }
 }
 
+object Playback {
+    fun qualifies(choice: Int, bytes: Long) = ProfileSafety.canConfirm(bytes, choice in 0..1)
+    fun label(grade: Int?) = when (grade) {
+        0 -> "до 1 с"
+        1 -> "1–2 с"
+        else -> "нет оценки"
+    }
+    fun ordered(ids: List<String>, grades: Map<String,Int>, slow: Set<String>, failed: Set<String>) =
+        ids.distinct().filterNot { it in failed || it == ProfileSafety.MANUAL_ONLY }
+            .sortedBy { if (it in slow) 3 else grades[it] ?: 2 }
+    fun quick(id: String, allowed: Boolean, alt1: Boolean, alt10: Boolean) =
+        allowed && ((id == "alt1_auto" && alt1) || (id == "alt10_tls" && alt10))
+}
+
 object ProfileSafety {
     fun serviceResponse(status: Int) = status in 200..399
     fun videoWeb(ping: Boolean, thumbnail: Boolean, cdn: Boolean, html: Boolean) =

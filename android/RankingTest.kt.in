@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun oneToTwoSecondsIsUsable() {
+        for (choice in 0..1) {
+            assertTrue(Playback.qualifies(choice,65536))
+            assertFalse(Playback.qualifies(choice,65535))
+        }
+        for (choice in 2..6) assertFalse(Playback.qualifies(choice,500000))
+    }
+    @Test fun userGradesSortOnlyEligibleCandidates() {
+        val scores = mapOf("alt1_auto" to 1, "fast" to 0, "stale" to 0, "bad" to 0)
+        val tested = listOf("slow","web","alt1_auto","bad","fast","alt1_auto",ProfileSafety.MANUAL_ONLY)
+        assertEquals(listOf("fast","alt1_auto","web","slow"),
+            Playback.ordered(tested,scores,setOf("slow"),setOf("bad")))
+        assertEquals(listOf("web","alt1_auto"),
+            Playback.ordered(listOf("alt1_auto","web"),scores,setOf("alt1_auto"),emptySet()))
+        assertEquals(listOf("x","y"),Playback.ordered(listOf("x","y"),emptyMap(),emptySet(),emptySet()))
+    }
+    @Test fun independentUdpSwitches() {
+        assertFalse(Playback.quick("alt1_auto",true,false,true))
+        assertTrue(Playback.quick("alt1_auto",true,true,false))
+        assertTrue(Playback.quick("alt10_tls",true,false,true))
+        assertFalse(Playback.quick("alt10_tls",true,true,false))
+        assertFalse(Playback.quick("alt1_auto",false,true,true))
+        assertFalse(Playback.quick("alt8_moscow",true,true,true))
+    }
     private val all = Round(true,true,true,true,true,400)
     private val video = Round(true,true,false,false,false,100)
     private val tg = Round(false,false,true,true,false,120)
