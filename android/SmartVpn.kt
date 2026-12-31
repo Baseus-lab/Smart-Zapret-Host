@@ -19,13 +19,18 @@ class SmartVpn : VpnService() {
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
         @Volatile private var readMedia: ((Int) -> Long)? = null
-        @Volatile private var activeScope = VpnScope.ALL
+        @Volatile var activeScope = VpnScope.ALL
+            private set
+        @Volatile private var activeOptions = ""
+        fun matches(context: android.content.Context) = state == State.ON &&
+            activeKey == StrategyStore.networkKey(context) && activeOptions == StrategyStore.settings(context)
+        fun bytesIn(): Long = if (state == State.ON) TProxyService.TProxyGetStats()[3] else 0L
         fun mediaReport(): String {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
             val scope = activeScope.label
             return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}" +
-                "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум ${stats[8]} мс" +
+                "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум среди ответивших ${stats[8]} мс · пока без ответа ${SessionPolicy.noReply(stats[5], stats[6])}" +
                 "\nUDP/443 · новых направлений с общего порта: ${stats[9]}"
         }
         @Volatile var state = State.OFF
@@ -109,6 +114,7 @@ class SmartVpn : VpnService() {
         var started = false
         var failed = false
         val startKey = StrategyStore.networkKey(this)
+        val optionsAtStart = StrategyStore.settings(this)
         val sessionScope = StrategyStore.vpnScope(this)
         val only = sessionScope != VpnScope.ALL
         val config = File(cacheDir, sessionScope.config)
@@ -169,11 +175,12 @@ class SmartVpn : VpnService() {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
             // Omitting addDnsServer keeps the default network's resolvers.
-            check(activeKey == StrategyStore.networkKey(this) && sessionScope == StrategyStore.vpnScope(this)) { "Сеть сменилась при запуске. Повторите подключение." }
+            check(activeKey == StrategyStore.networkKey(this) && sessionScope == StrategyStore.vpnScope(this) && optionsAtStart == StrategyStore.settings(this)) { "Сеть сменилась при запуске. Повторите подключение." }
             tunnel = builder.establish() ?: error("VPN permission revoked")
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true
             since = SystemClock.elapsedRealtime()
+            activeOptions = optionsAtStart
             activeScope = sessionScope
             readMedia = { mediaValue(it) }
             state = State.ON

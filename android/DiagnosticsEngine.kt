@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.11")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.12")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -192,6 +192,52 @@ object DiagnosticsEngine {
         return result
     }
 
+    // Separate probes, not a reconstruction of another app's encrypted traffic.
+    private fun stages(host: String, port: Int?): String {
+        val fields = mutableListOf<String>()
+        var stage = "DNS"
+        var t = SystemClock.elapsedRealtime()
+        fun finish() {
+            val now = SystemClock.elapsedRealtime()
+            fields.add("$stage ${now - t} мс")
+            t = now
+        }
+        try {
+            val address = InetAddress.getAllByName(host).first()
+            finish()
+            stage = if (port == null) "TCP" else "TCP через SOCKS"
+            val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
+            java.net.Socket(proxy).use { raw ->
+                raw.soTimeout = 3500
+                raw.connect(InetSocketAddress(address, 443), 3500)
+                finish()
+                stage = "TLS"
+                val factory = HttpsURLConnection.getDefaultSSLSocketFactory()
+                (factory.createSocket(raw, host, 443, true) as javax.net.ssl.SSLSocket).use { tls ->
+                    tls.soTimeout = 3500
+                    tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                    tls.startHandshake()
+                    finish()
+                }
+            }
+        } catch (e: Exception) {
+            fields.add("$stage · ${e.javaClass.simpleName} за ${SystemClock.elapsedRealtime() - t} мс")
+        }
+        return host + " · " + fields.joinToString(" · ")
+    }
+
+    fun stageReport(port: Int?): String {
+        val pool = Executors.newFixedThreadPool(3)
+        return try {
+            val hosts = listOf("www.youtube.com", "i.ytimg.com", "web.telegram.org")
+            val jobs = pool.invokeAll(hosts.map { host -> Callable { stages(host, port) } },
+                7500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            jobs.mapIndexed { i, job -> if (job.isCancelled) hosts[i] + " · превышено время" else job.get() }
+                .joinToString("\n")
+        } catch (_: Exception) { "Замеры этапов прерваны" }
+        finally { pool.shutdownNow() }
+    }
+
     fun diagnoseAll(
         proxyPort: Int?,
         timeoutMs: Int = 5500,
@@ -276,20 +322,24 @@ object DiagnosticsEngine {
         val focus = StrategyStore.priority(context)
         val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY }
         val core = targets.take(5)
-        val checked = core + targets.filter { it.label.startsWith("Telegram") || it.label == "Discord" }
+        val checked = when (focus) {
+            Focus.VIDEO -> core
+            Focus.CHAT -> listOf(targets[7])
+            Focus.MESSENGER -> targets.slice(5..6)
+            Focus.BALANCED -> targets.take(8)
+        }
         val qualified = mutableListOf<Rating>()
         fun measure(row: List<ServiceResult>): Round {
-            val yt = row.take(core.size).all { it.ok }
-            val tg = row[5].ok && row[6].ok
-            val dc = row[7].ok && row[7].statusCode in 200..399
-            val timing = when (focus) {
-                Focus.VIDEO -> row.take(5)
-                Focus.MESSENGER -> row.slice(5..6)
-                Focus.CHAT -> listOf(row[7])
-                Focus.BALANCED -> row.filterIndexed { i, _ -> if (i < 5) yt else if (i < 7) tg else dc }
-            }
-            return Round(yt, !row[4].url.contains("/embed/"), row[5].ok, row[6].ok, dc,
-                timing.maxOfOrNull { it.elapsedMs } ?: Long.MAX_VALUE)
+            val byLabel = row.associateBy { it.label }
+            val yt = core.all { byLabel[it.label]?.ok == true }
+            val tg = byLabel[targets[5].label]?.ok == true
+            val links = byLabel[targets[6].label]?.ok == true
+            val dc = byLabel["Discord"]?.let { it.ok && it.statusCode in 200..399 } == true
+            val timing = if (focus == Focus.BALANCED) row.filterIndexed { i, _ ->
+                if (i < 5) yt else if (i < 7) tg && links else dc
+            } else row
+            val page = byLabel[core.last().label]?.let { it.ok && !it.url.contains("/embed/") } == true
+            return Round(yt, page, tg, links, dc, timing.maxOfOrNull { it.elapsedMs } ?: Long.MAX_VALUE)
         }
         val breakdown = ArrayList<String>()
 
@@ -342,7 +392,7 @@ object DiagnosticsEngine {
                         index = index + 1,
                         total = presets.size,
                         presetName = preset.name,
-                        detail = "Проверка YouTube, Telegram и других сервисов…"
+                        detail = "Проверка · ${focus.title}"
                     )
                 )
 
@@ -362,10 +412,17 @@ object DiagnosticsEngine {
                 val rating = Rating.evaluate(preset.id, focus, samples)
                 qualified.add(rating)
                 val total = samples.size
-                val note = if (samples.any { !it.page }) " · HTML плеера" else ""
+                val note = if (samples.any { it.youtube && !it.page }) " · HTML плеера" else ""
                 val tail = if (errors.isEmpty()) "" else "\nСбои: " + errors.joinToString()
                 val timing = if (rating.passed == 0) "" else " · до ${rating.worst} мс"
-                breakdown.add("${preset.name}$timing\nYT ${samples.count { it.youtube }}/$total · TG Web ${samples.count { it.telegram }}/$total · t.me ${samples.count { it.links }}/$total · Discord ${samples.count { it.discord }}/$total$note$tail")
+                val points = mutableListOf<String>()
+                if (focus == Focus.VIDEO || focus == Focus.BALANCED) points.add("YT ${samples.count { it.youtube }}/$total")
+                if (focus == Focus.MESSENGER || focus == Focus.BALANCED) {
+                    points.add("TG Web ${samples.count { it.telegram }}/$total")
+                    points.add("t.me ${samples.count { it.links }}/$total")
+                }
+                if (focus == Focus.CHAT || focus == Focus.BALANCED) points.add("Discord ${samples.count { it.discord }}/$total")
+                breakdown.add("${preset.name}$timing\n${points.joinToString(" · ")}$note$tail")
                 if (cm.activeNetwork != network) break
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -379,7 +436,12 @@ object DiagnosticsEngine {
         val changed = cm.activeNetwork != network || network == null
         val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
             StrategyStore.videoFailures(context) else emptySet()
-        val ranking = Rating.ranked(focus, qualified).filterNot { it.id in rejected }
+        val tested = Rating.ranked(focus, qualified)
+        val ranking = if (focus == Focus.VIDEO) {
+            val ids = SessionPolicy.videoOrder(tested.map { it.id }, StrategyStore.confirmed(context),
+                StrategyStore.slow(context), rejected)
+            ids.map { id -> tested.first { it.id == id } }
+        } else tested.filterNot { it.id in rejected }
         if (rejected.isNotEmpty()) breakdown.add("Исключено по результатам воспроизведения: ${rejected.size}")
         val best = ranking.firstOrNull()
         val chosen = presets.firstOrNull { it.id == best?.id }
@@ -394,7 +456,8 @@ object DiagnosticsEngine {
         }
         AutoPickResult(
             bestPreset = if (!changed && !isCancelled()) chosen else null,
-            verdict = verdict,
+            verdict = verdict + if (focus == Focus.VIDEO && best != null)
+                "\nКандидат по HTTPS. Воспроизведение проверяется кнопкой «Проверить видео»." else "",
             details = breakdown,
             ranked = ranking.map { it.id }
         )

@@ -29,4 +29,26 @@ class RankingTest {
     @Test fun reportedFailure() = assertTrue(ProfileSafety.tlsOutage(true,0,9))
     @Test fun partialSuccess() = assertFalse(ProfileSafety.tlsOutage(true,9,3))
     @Test fun separateModes() = assertNotEquals(ProfileSafety.failureKey("a",true,false),ProfileSafety.failureKey("a",false,false))
+
+    @Test fun wifiSurvivesReconnection() = assertEquals(SessionPolicy.group("wifi_1_44"), SessionPolicy.group("wifi_2_88"))
+    @Test fun mobileIsSeparate() = assertNotEquals(SessionPolicy.group("wifi_1_44"), SessionPolicy.group("cell_1_44"))
+    @Test fun noAnswers() = assertEquals(11L,SessionPolicy.noReply(22,11))
+    @Test fun noNegativeLoss() = assertEquals(0L,SessionPolicy.noReply(4,5))
+    @Test fun videoPriorities() = assertEquals(listOf("b","c","a"),
+        SessionPolicy.videoOrder(listOf("a","c","b","d"), "b", setOf("a"), setOf("d")))
+    @Test fun noBlindPromotion() = assertEquals(listOf("b"),
+        SessionPolicy.videoOrder(listOf("b", ProfileSafety.MANUAL_ONLY), "a", emptySet(), emptySet()))
+    @Test fun noStaleFeedback() {
+        assertFalse(SessionPolicy.validSample(300,10,5000))
+        assertFalse(SessionPolicy.validSample(0,100,100))
+        assertTrue(SessionPolicy.validSample(0,100,5000))
+    }
+    @Test fun stampChangesWhenRestarted() {
+        val x = TestStamp("wifi_1_5","ON",100,"auto","VIDEO")
+        assertNotEquals(x,x.copy(since=101))
+        assertNotEquals(x,x.copy(network="wifi_1_6"))
+        assertNotEquals(x,x.copy(configuration="tcp"))
+        assertNotEquals(x,x.copy(state="OFF"))
+    }
+    @Test fun partialIsNotProof() = assertTrue(SessionPolicy.coverage(true,false,false,true).contains("нельзя"))
 }

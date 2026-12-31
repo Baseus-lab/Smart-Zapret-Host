@@ -128,26 +128,26 @@ object StrategyStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + networkKey(context), false)
+    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + group(context), false)
     fun setIpv4Only(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
+        prefs(context).edit().putBoolean("ipv4_" + group(context), enabled).apply()
     }
 
     fun vpnScope(context: Context): VpnScope {
-        val scope = prefs(context).getString("scope_" + networkKey(context), null)
+        val scope = prefs(context).getString("scope_" + group(context), null)
         return VpnScope.values().firstOrNull { it.name == scope } ?: VpnScope.ALL
     }
     fun setScope(context: Context, scope: VpnScope) =
-        prefs(context).edit().putString("scope_" + networkKey(context), scope.name).apply()
+        prefs(context).edit().putString("scope_" + group(context), scope.name).apply()
     fun isolated(context: Context) = vpnScope(context) != VpnScope.ALL
     fun forceTcp(context: Context) = when (vpnScope(context)) {
         VpnScope.ALL -> mediaTcp(context)
         VpnScope.AUTO -> false
         VpnScope.TCP -> true
     }
-    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), false)
+    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + group(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
+        prefs(context).edit().putBoolean("media_" + group(context), enabled).apply()
     }
 
     fun allPresets(context: Context): List<AltPreset> {
@@ -161,6 +161,11 @@ object StrategyStore {
         )
     }
 
+    private fun group(context: Context) = SessionPolicy.group(networkKey(context))
+    fun settings(context: Context): String = listOf(
+        getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipv4Only(context),
+        getHostFilterMode(context).name, prefs(context).getLong("revision", 0L)
+    ).joinToString("|")
     private val processId = java.util.UUID.randomUUID().toString()
     private val boot by lazy { java.util.concurrent.atomic.AtomicReference<String>() }
     fun networkKey(context: Context): String {
@@ -180,12 +185,12 @@ object StrategyStore {
     }
 
     fun priority(context: Context) = Focus.values().firstOrNull {
-        it.name == prefs(context).getString("focus_" + networkKey(context), null)
+        it.name == prefs(context).getString("focus_" + group(context), null)
     } ?: Focus.BALANCED
 
     fun setPriority(context: Context, focus: Focus) {
         val key = networkKey(context)
-        prefs(context).edit().putString("focus_" + key, focus.name).remove("rank_" + key).apply()
+        prefs(context).edit().putString("focus_" + SessionPolicy.group(key), focus.name).remove("rank_" + key).apply()
     }
 
     fun saveResult(context: Context, key: String, result: AutoPickResult) {
@@ -196,39 +201,70 @@ object StrategyStore {
         for (old in list.drop(11)) {
             for (tcp in listOf(false, true)) for (ip in listOf(false, true)) {
                 val failure = ProfileSafety.failureKey(old, tcp, ip)
-                edit.remove(failure).remove(failure + "_yt").remove(failure + "_auto")
+                for (suffix in listOf("", "_yt", "_auto")) {
+                    val id = failure + suffix
+                    edit.remove(id).remove("slow_" + id).remove("played_" + id)
+                }
             }
-            edit.remove("scope_" + old)
-            for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_", "failed_"))
+            edit.remove("rankmode_" + old)
+            for (prefix in listOf("rank_", "last_", "failed_"))
                 edit.remove(prefix + old)
         }
         edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
         edit.putString("last_" + key, result.verdict + "\n\n" + result.details.joinToString("\n"))
         if (result.bestPreset != null) {
+            edit.putString("rankmode_" + key, mode(context, key))
             edit.putString("rank_" + key, result.ranked.joinToString(","))
-            edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
+            edit.putString(KEY_ALT + "_" + SessionPolicy.group(key), result.bestPreset.id)
         } else edit.remove("rank_" + key)
         edit.apply()
     }
 
     fun lastReport(context: Context) = prefs(context).getString("last_" + networkKey(context), null)
 
+    private fun mode(context: Context, key: String) = failureKey(context, key) + priority(context).name
+    private fun ranked(context: Context, key: String): List<String> {
+        val store = prefs(context)
+        if (store.getString("rankmode_" + key, null) != mode(context, key)) return emptyList()
+        return store.getString("rank_" + key, "").orEmpty().split(",").filter { it.isNotBlank() }
+    }
+    fun slow(context: Context) = prefs(context).getStringSet("slow_" + failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()
+    fun confirmed(context: Context): String? =
+        prefs(context).getString("played_" + failureKey(context, networkKey(context)), null)
+    fun markSlow(context: Context) {
+        val key = failureKey(context, networkKey(context))
+        val id = getSelectedPresetId(context)
+        val edit = prefs(context).edit().putStringSet("slow_" + key, slow(context) + id)
+        if (confirmed(context) == id) edit.remove("played_" + key)
+        edit.apply()
+    }
+
     fun confirm(context: Context, key: String) {
         val preset = getSelectedPreset(context)
         if (key != networkKey(context) || preset.isCustom) return
         val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name).joinToString(",")
-        prefs(context).edit().putString("good_" + key, value)
+        prefs(context).edit().putString("played_" + failureKey(context, key), preset.id)
+            .putStringSet("slow_" + failureKey(context, key), slow(context) - preset.id)
+            .putString("good_" + SessionPolicy.group(key), value)
             .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
+    }
+
+    fun restoreBackup(context: Context): Boolean {
+        val id = confirmed(context) ?: return false
+        if (id == getSelectedPresetId(context) || id in videoFailures(context) ||
+            id == ProfileSafety.MANUAL_ONLY || builtInPresets.none { it.id == id }) return false
+        setSelectedPresetId(context, id)
+        return true
     }
 
     fun restore(context: Context): Boolean {
         val key = networkKey(context)
-        val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
+        val fields = prefs(context).getString("good_" + SessionPolicy.group(key), null)?.split(",") ?: return false
         if (fields.size != 4 || builtInPresets.none { it.id == fields[0] }) return false
-        prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
-            .putBoolean("media_" + key, fields[1].toBoolean())
-            .putBoolean("ipv4_" + key, fields[2].toBoolean())
-            .putString("scope_" + key, fields[3]).apply()
+        prefs(context).edit().putString(KEY_ALT + "_" + SessionPolicy.group(key), fields[0])
+            .putBoolean("media_" + SessionPolicy.group(key), fields[1].toBoolean())
+            .putBoolean("ipv4_" + SessionPolicy.group(key), fields[2].toBoolean())
+            .putString("scope_" + SessionPolicy.group(key), fields[3]).apply()
         return true
     }
 
@@ -243,14 +279,15 @@ object StrategyStore {
         prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()
 
     fun clearFailures(context: Context) {
-        prefs(context).edit().remove(failureKey(context, networkKey(context))).apply()
+        val key = failureKey(context, networkKey(context))
+        prefs(context).edit().remove(key).remove("slow_" + key).apply()
     }
 
     fun rejectVideo(context: Context): AltPreset? {
         val key = networkKey(context)
         val current = getSelectedPresetId(context)
         val failed = videoFailures(context) + current
-        val ids = prefs(context).getString("rank_" + key, "").orEmpty().split(",")
+        val ids = ranked(context, key)
         val next = ProfileSafety.backup(ids, current, failed, builtInPresets.map { it.id }.toSet())
         if (key != networkKey(context)) return null
         prefs(context).edit().putStringSet(failureKey(context, key), failed).apply()
@@ -258,8 +295,7 @@ object StrategyStore {
     }
 
     fun nextProfile(context: Context): AltPreset? {
-        val ids = prefs(context).getString("rank_" + networkKey(context), "").orEmpty()
-            .split(",").filter { it.isNotEmpty() }
+        val ids = ranked(context, networkKey(context))
         val current = getSelectedPresetId(context)
         val rejected = videoFailures(context)
         val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected && it != ProfileSafety.MANUAL_ONLY } ?: return null
@@ -269,11 +305,11 @@ object StrategyStore {
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
         val fallback = if (key.startsWith("cell_")) "alt9_mobile" else if (key.startsWith("wifi")) "alt1_auto" else "alt11_youtube"
-        return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
+        return prefs(context).getString(KEY_ALT + "_" + SessionPolicy.group(key), prefs(context).getString(KEY_ALT, fallback)) ?: fallback
     }
 
     fun setSelectedPresetId(context: Context, id: String) {
-        prefs(context).edit().putString(KEY_ALT + "_" + networkKey(context), id).apply()
+        prefs(context).edit().putString(KEY_ALT + "_" + group(context), id).apply()
     }
 
     fun getSelectedPreset(context: Context): AltPreset {
@@ -286,6 +322,7 @@ object StrategyStore {
 
     fun setCustomArgs(context: Context, args: String) {
         val cleaned = args.trim().replace("\n", " ").replace("\r", " ")
+        clearRanks(context)
         prefs(context).edit().putString(KEY_CUSTOM_ARGS, cleaned.ifBlank { DEFAULT_CUSTOM_ARGS }).apply()
     }
 
@@ -303,7 +340,8 @@ object StrategyStore {
     private fun clearRanks(context: Context) {
         val store = prefs(context)
         val edit = store.edit()
-        store.all.keys.filter { it.startsWith("rank_") }.forEach { edit.remove(it) }
+        edit.putLong("revision", store.getLong("revision", 0L) + 1L)
+        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
         edit.apply()
     }
 

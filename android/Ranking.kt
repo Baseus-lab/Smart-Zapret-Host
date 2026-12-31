@@ -48,3 +48,25 @@ object ProfileSafety {
     fun tlsOutage(throughProxy: Boolean, httpResponses: Int, handshakeFailures: Int) =
         throughProxy && httpResponses == 0 && handshakeFailures >= 3
 }
+
+// A persistent transport preference must never stand in for a live test.
+object SessionPolicy {
+    fun group(key: String) = key.substringBefore('_')
+    fun noReply(opened: Long, answered: Long) = (opened - answered).coerceAtLeast(0)
+    fun validSample(start: Long, end: Long, elapsed: Long) =
+        end >= start && elapsed in 2000L..600000L
+    fun videoOrder(ranked: List<String>, good: String?, slow: Set<String>, rejected: Set<String>): List<String> =
+        ranked.filterNot { it in rejected || it == ProfileSafety.MANUAL_ONLY }
+            .sortedBy { when { it in slow -> 2; it == good -> 0; else -> 1 } }
+    fun coverage(youtube: Boolean, web: Boolean, links: Boolean, discord: Boolean): String {
+        val n = listOf(youtube, web && links, discord).count { it }
+        return when (n) {
+            0 -> "Ни одна группа не прошла все проверки. Возможен общий сбой связи."
+            3 -> "Все три группы прошли проверку HTTPS."
+            else -> "Частичная доступность. По этим проверкам нельзя подтвердить белый список."
+        }
+    }
+}
+
+data class TestStamp(val network: String, val state: String, val since: Long,
+                     val configuration: String, val priority: String)

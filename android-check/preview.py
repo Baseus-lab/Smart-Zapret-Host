@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview11"
+package = "io.github.baseuslab.smartzapret.preview12"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -84,6 +84,14 @@ try:
     time.sleep(1)
     tap("Диагностика")
     assert wait("Видео через TCP")["checked"] == "false"
+    tap("Активно · Все приложения  ▾","Активно · Все приложения ▾")
+    wait("Только YouTube · TCP")
+    wait("Только YouTube · Авто")
+    tap("Отмена","android:id/button2")
+    tap("Проверить видео")
+    wait("Открыть YouTube")
+    tap("Отмена","android:id/button2")
+    print("Active scope and playback check dialogs passed",flush=True)
     tap("Видео через TCP")
     time.sleep(3)
     assert wait("Видео через TCP")["checked"] == "true"
@@ -118,7 +126,7 @@ try:
     report = " ".join(n.get("text","") for n in ui())
     print("Autopick result",report[:1650],flush=True)
     assert "Автоподбор прерван" not in report and "ALT" in report, report
-    assert "TG Web" in report and "t.me" in report and "YouTube · HTTPS" in report, report
+    assert "TG Web" not in report and "t.me " not in report and "YouTube · HTTPS" in report and "Кандидат по HTTPS" in report, report
     assert "HTTPS 3/3" in report or "HTTPS 2/3" in report, report
     snap("autopick")
     tap("ОК","OK","android:id/button1")
@@ -153,7 +161,16 @@ try:
     wait("Акцент  ·  Мята")
     tap("Диагностика")
     assert any(n["checked"] == "false" and "Switch" in n["class"] for n in ui())
-    print("Theme preferences persisted, connect/disconnect twice passed",flush=True)
+    tap("Режим VPN · Все приложения  ▾","Режим VPN · Все приложения ▾")
+    tap("Только YouTube · TCP")
+    wait("Режим VPN · Только YouTube · TCP  ▾","Режим VPN · Только YouTube · TCP ▾")
+    shell("am","force-stop",package)
+    shell("am","start","-W","-n",screen)
+    wait("Отключено")
+    tap("Диагностика")
+    wait("Режим VPN · Только YouTube · TCP  ▾","Режим VPN · Только YouTube · TCP ▾")
+    assert wait("Видео через TCP")["checked"]=="true"
+    print("Scope persisted across process restart, connect/disconnect twice passed",flush=True)
 except Exception:
     snap("failure")
     print(shell("dumpsys","connectivity")[:2600])
