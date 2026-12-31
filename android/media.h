@@ -13,9 +13,19 @@ static unsigned sessions, pieces, early_mode, early_responses;
 static uint64_t received;
 #define ADD(x,n) __atomic_fetch_add(&(x), (n), __ATOMIC_RELAXED)
 #define READ(x) __atomic_load_n(&(x), __ATOMIC_RELAXED)
+#include <errno.h>
+static unsigned causes[6];
 void smart_connected(unsigned elapsed, int failed) {
     ADD(dial_done, 1);
-    if (failed) ADD(dial_failed, 1);
+    if (failed) {
+        unsigned kind = failed == ECONNREFUSED ? 0 :
+            failed == ECONNRESET ? 1 : failed == ETIMEDOUT ? 2 :
+            (failed == ENETUNREACH || failed == EHOSTUNREACH || failed == ENETDOWN) ? 3 :
+            (failed == EADDRNOTAVAIL || failed == ENOBUFS || failed == ENOMEM ||
+             failed == EADDRINUSE || failed == EACCES || failed == EPERM) ? 4 : 5;
+        ADD(causes[kind],1);
+        ADD(dial_failed, 1);
+    }
     if (elapsed >= 1000) ADD(dial_slow, 1);
     if (elapsed > READ(dial_max)) __atomic_store_n(&dial_max, elapsed, __ATOMIC_RELAXED);
 }
@@ -35,6 +45,7 @@ void smart_received(struct eval *val, size_t bytes) {
 JNIEXPORT jlong JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject obj, jint idx) {
     if (idx >= 25 && idx < 31) return READ(burst_counts[idx-25]);
+    if (idx >= 32 && idx < 38) return READ(causes[idx-32]);
     switch (idx) {
         case 0: return READ(sessions);
         case 1: return READ(received);
@@ -73,6 +84,7 @@ Java_io_github_dovecoteescapee_byedpi_SmartVpn_resetMediaStats(JNIEnv *env, jobj
     __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_max, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_wait_caps, 0, __ATOMIC_RELAXED);
+    for (unsigned i=0;i<6;i++) __atomic_store_n(&causes[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&dial_done, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&dial_failed, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&dial_slow, 0, __ATOMIC_RELAXED);

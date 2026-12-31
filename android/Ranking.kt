@@ -31,8 +31,9 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
                 good.count { it.youtube && it.telegram && it.links })
         }
         fun ranked(focus: Focus, entries: List<Rating>): List<Rating> {
-            val byQuality = compareByDescending<Rating> { it.passed }
-                .thenByDescending { if (focus == Focus.VIDEO && it.joint >= 2) 1 else 0 }
+            val byQuality = compareByDescending<Rating> { focus == Focus.VIDEO && it.joint >= 2 }
+                .thenByDescending { it.passed }
+                .thenByDescending { if (focus == Focus.VIDEO && it.joint >= 2) it.joint else 0 }
                 .thenByDescending { if (focus == Focus.BALANCED) it.coverage else it.fullPages }
                 .thenByDescending { it.fullPages }
                 .thenBy { it.worst }.thenBy { it.median }.thenByDescending { it.coverage }
@@ -42,6 +43,18 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
 }
 
 object Playback {
+    fun videoRank(tested: List<Rating>, grades: Map<String,Int>, slow: Set<String>, failed: Set<String>): List<Rating> {
+        val byId = tested.filter { it.passed >= 2 }.associateBy { it.id }
+        return ordered(byId.keys.toList(), grades, slow, failed).map { byId.getValue(it) }
+            .sortedBy { when {
+                it.id in slow -> 3
+                it.id in grades -> 0
+                it.joint >= 2 -> 1
+                else -> 2
+            } }
+    }
+    fun unstable(dials: Long, errors: Long) = dials >= 20 && errors in 0..dials && errors * 2 >= dials
+
     fun qualifies(choice: Int, bytes: Long) = ProfileSafety.canConfirm(bytes, choice in 0..1)
     fun label(grade: Int?) = when (grade) {
         0 -> "до 1 с"
@@ -95,13 +108,17 @@ data class TestStamp(val network: String, val state: String, val since: Long,
 class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val quick: List<Long> = List(9) { 0L },
                   private val setup: List<Long> = List(9) { 0L },
-                  private val early: Long = 0L) {
-    init { require(counts.size == 15 && quick.size == 9 && setup.size == 9) }
+                  private val early: Long = 0L,
+                  private val causes: List<Long> = List(6) { 0L },
+                  private val paced: Long = 0L) {
+    init { require(causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
         val q = quick.indices.map { quick[it] - start.quick[it] }
         val w = setup.indices.map { setup[it] - start.setup[it] }
         fun waits(i: Int) = w.subList(i, i + 3).joinToString(" / ")
+        val c = causes.indices.map { causes[it] - start.causes[it] }
+        if (paced < start.paced || c.any { it < 0 }) return "Замеры ошибок сброшены"
         if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
         fun buckets(i: Int) = if (merged[i]+merged[i+1]+merged[i+2] == 0L) "нет замеров"
@@ -109,6 +126,8 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
         return "YouTube и Googlevideo TCP · ранних ответов для кэша ${early - start.early} · новых адресов ${d[0]} · повторных попаданий ${d[1]}" +
             "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
             "\nTCP/443 в VPN · данные ждали подключения (<1 / 1–<3 / ≥3 с) · подключено: ${waits(0)} · сбой: ${waits(3)} · отмена: ${waits(6)}" +
+            "\nTCP/443 · отказ ${c[0]} · сброс/закрытие ${c[1]} · таймаут ОС ${c[2]} · сеть недоступна ${c[3]} · локальные ошибки ${c[4]} · прочие ${c[5]}" +
+            "\nСерии быстрых сбоев на одном адресе · пауз до 120 мс: ${paced-start.paced}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +
             "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}" +
@@ -129,6 +148,7 @@ data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
             slowBulk < start.slowBulk || buffered < start.buffered || udpBulk < start.udpBulk || lateUdp < start.lateUdp) return "Счётчики перезапущены"
         return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}" +
             "\nTCP/443 · завершённых попыток ${dials-start.dials} · ошибок ${failures-start.failures} · ≥1 с: ${late-start.late} · первых ответов в очереди (все порты) ${buffered-start.buffered}" +
+            (if (Playback.unstable(dials-start.dials, failures-start.failures)) "\nМного ошибок TCP в VPN. Они могут относиться к другим сервисам." else "") +
             "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})\n" + phases.since(start.phases)
     }
 }

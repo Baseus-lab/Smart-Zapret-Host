@@ -317,7 +317,7 @@ object StrategyStore {
         val current = getSelectedPresetId(context)
         val scores = grades(context)
         val slowIds = slow(context)
-        val ids = Playback.ordered(ranked(context, key) + scores.keys.sorted(), scores, slowIds,
+        val ids = Playback.ordered(ranked(context, key), scores, slowIds,
             videoFailures(context) + current + slowIds)
         if (networkKey(context) != key) return null
         return ids.firstNotNullOfOrNull { id -> builtInPresets.firstOrNull { it.id == id } }
@@ -384,7 +384,7 @@ object StrategyStore {
         val store = prefs(context)
         val edit = store.edit()
         edit.putLong("revision", store.getLong("revision", 0L) + 1L)
-        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
+        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
         edit.apply()
     }
 

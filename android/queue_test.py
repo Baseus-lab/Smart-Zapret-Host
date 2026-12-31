@@ -78,6 +78,25 @@ try:
         response(c2,False)
         wait_for(5)
     assert list(metrics)==[1,0,0,0,0,1,0,0,0],list(metrics)
+    paced = c.c_uint.in_dll(lib,"smart_paced")
+    def burst(port,ok):
+        sock,ack=start(port)
+        with sock:
+            packet(port,101,ack,24,b"x")
+            time.sleep(.025)
+            response(sock,ok)
+            if ok: assert get(sock,1)==b"x"
+            else:
+                try: assert sock.recv(1)==b""
+                except ConnectionResetError: pass
+    for i in range(3): burst(40410+i,False)
+    assert paced.value==0
+    burst(40413,False)
+    assert paced.value==1, paced.value
+    burst(40414,True)
+    burst(40415,False)
+    assert paced.value==1, paced.value
+    print("Repeated failure pacing and recovery passed")
 finally:
     print("Queue counters",list(metrics),flush=True)
     lib.hev_socks5_tunnel_quit()

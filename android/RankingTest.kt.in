@@ -37,8 +37,21 @@ class RankingTest {
         val fast = video.copy(page=false, delayMs=791)
         val both = all.copy(page=false, delayMs=893)
         assertEquals("1",best(Focus.VIDEO,List(3){fast},List(3){both}))
-        assertEquals("0",best(Focus.VIDEO,List(3){fast},listOf(both,both,tg)))
+        assertEquals("1",best(Focus.VIDEO,List(3){fast},listOf(both,both,tg)))
         assertEquals("0",best(Focus.VIDEO,List(3){fast},listOf(both,fast.copy(delayMs=1200),fast)))
+    }
+    @Test fun videoAndConnectionHealth() {
+        val rows = listOf(Rating.evaluate("video",Focus.VIDEO,List(3){video}),
+                          Rating.evaluate("both",Focus.VIDEO,listOf(all,all,tg)))
+        fun ids(scores: Map<String,Int>, slow: Set<String>) = Playback.videoRank(
+            Rating.ranked(Focus.VIDEO,rows),scores,slow,emptySet()).map { it.id }
+        assertEquals(listOf("both","video"),ids(mapOf("stale" to 0),emptySet()))
+        assertEquals(listOf("video","both"),ids(emptyMap(),setOf("both")))
+        assertTrue(Playback.unstable(197,191))
+        assertFalse(Playback.unstable(9,2))
+        assertFalse(Playback.unstable(0,0))
+        assertTrue(MediaPhases(causes=listOf(2L,0L,0L,0L,0L,0L),paced=4L)
+            .since(MediaPhases(paced=1L)).contains("пауз до 120 мс: 3"))
     }
     @Test fun noFalseMediaConfirmation() {
         assertFalse(ProfileSafety.serviceResponse(405))
