@@ -127,6 +127,15 @@ replace(jni, "array[3] = rx_bytes;", """array[3] = rx_bytes;
     array[4] = __atomic_load_n(&smart_rejected, __ATOMIC_RELAXED);""")
 replace(jni, "NewLongArray (env, 4)", "NewLongArray (env, 5)")
 replace(jni, "res, 0, 4, array", "res, 0, 5, array")
+core = udp.parent
+replace(core / "ipv4/icmp.c", "    ip4_output_if(q, NULL, &iphdr_src,", """    /* The virtual interface has only a loopback address. */
+    extern int smart_youtube_only;
+    ip4_addr_t peer;
+    ip4_addr_copy(peer, iphdr->dest);
+    ip4_output_if(q, (smart_youtube_only && type == ICMP_DUR && code == ICMP_DUR_PORT) ? &peer : NULL, &iphdr_src,""")
+replace(core / "ipv6/icmp6.c", "  reply_src = ip_2_ip6(ip6_select_source_address(netif, reply_dest));", """  extern int smart_youtube_only;
+  reply_src = (smart_youtube_only && type == ICMP6_TYPE_DUR && code == ICMP6_DUR_PORT)
+      ? ip6_current_dest_addr() : ip_2_ip6(ip6_select_source_address(netif, reply_dest));""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)
