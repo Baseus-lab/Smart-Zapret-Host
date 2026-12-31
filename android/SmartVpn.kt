@@ -14,9 +14,15 @@ import java.net.InetAddress
 import java.net.ServerSocket
 
 class SmartVpn : VpnService() {
+    private external fun mediaValue(index: Int): Long
     private external fun setMediaTcp(on: Boolean)
     enum class State { OFF, STARTING, ON, STOPPING, ERROR }
     companion object {
+        @Volatile private var readMedia: ((Int) -> Long)? = null
+        fun mediaReport(): String {
+            val read = readMedia ?: return "VPN выключен"
+            return "Googlevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)} · QUIC остановлено · ${read(3)}"
+        }
         @Volatile var state = State.OFF
             private set
         @Volatile var since = 0L
@@ -155,6 +161,7 @@ class SmartVpn : VpnService() {
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true
             since = SystemClock.elapsedRealtime()
+            readMedia = { mediaValue(it) }
             state = State.ON
             Log.i("SmartVPN", "Local tunnel running on port $port")
             stop.await()
@@ -168,6 +175,7 @@ class SmartVpn : VpnService() {
             failed = true
         } finally {
             state = State.STOPPING
+            readMedia = null
             activePort = 0
             stop.complete(Unit)
             withContext(NonCancellable + Dispatchers.IO) {

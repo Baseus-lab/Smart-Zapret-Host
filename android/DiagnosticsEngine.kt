@@ -57,7 +57,7 @@ object DiagnosticsEngine {
         ServiceTarget("Telegram Web", "https://web.telegram.org/k/", 3),
         ServiceTarget("Telegram · ссылки", "https://t.me/telegram", 1),
         ServiceTarget("Discord", "https://discord.com", 2),
-        ServiceTarget("Roblox CDN", "https://tr.rbxcdn.com", 1),
+        ServiceTarget("Roblox · один узел CDN", "https://tr.rbxcdn.com", 1),
         ServiceTarget("The Isle API", "https://api.findtheisle.com", 1),
         ServiceTarget("Epic Online Services", "https://api.epicgames.dev/", 1),
         ServiceTarget("Genoma Evrima", "https://www.genoma-evrima.ru/", 1)
@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.6")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.7")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -182,6 +182,7 @@ object DiagnosticsEngine {
             val ipv4 = addresses.count { it is java.net.Inet4Address }
             val ipv6 = addresses.count { it is java.net.Inet6Address }
             val detail = when {
+                target.label.startsWith("Roblox") && addresses.isEmpty() -> "Нет адреса tr.rbxcdn.com. Вход в игру не проверялся"
                 addresses.isEmpty() -> "Системный DNS не вернул адрес"
                 addresses.all { it.isLoopbackAddress || it.isAnyLocalAddress } -> "DNS вернул только локальный или нулевой адрес"
                 else -> "DNS IPv4=$ipv4, IPv6=$ipv6 · соединение не установлено"
@@ -362,7 +363,10 @@ object DiagnosticsEngine {
         }
 
         val changed = cm.activeNetwork != network || network == null
-        val ranking = Rating.ranked(focus, qualified)
+        val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
+            StrategyStore.videoFailures(context) else emptySet()
+        val ranking = Rating.ranked(focus, qualified).filterNot { it.id in rejected }
+        if (rejected.isNotEmpty()) breakdown.add("Исключено по результатам воспроизведения: ${rejected.size}")
         val best = ranking.firstOrNull()
         val chosen = presets.firstOrNull { it.id == best?.id }
         val verdict = when {

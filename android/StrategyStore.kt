@@ -176,7 +176,7 @@ object StrategyStore {
         val edit = store.edit()
         val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
         for (old in list.drop(11)) {
-            for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_"))
+            for (prefix in listOf("focus_", "rank_", "ipv4_", "media_", "selected_alt_", "good_", "last_", "failed_"))
                 edit.remove(prefix + old)
         }
         edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
@@ -194,7 +194,8 @@ object StrategyStore {
         val preset = getSelectedPreset(context)
         if (key != networkKey(context) || preset.isCustom) return
         val value = listOf(preset.id, mediaTcp(context), ipv4Only(context)).joinToString(",")
-        prefs(context).edit().putString("good_" + key, value).apply()
+        prefs(context).edit().putString("good_" + key, value)
+            .putStringSet("failed_" + key, videoFailures(context) - preset.id).apply()
     }
 
     fun restore(context: Context): Boolean {
@@ -207,11 +208,31 @@ object StrategyStore {
         return true
     }
 
+    fun videoFailures(context: Context): Set<String> =
+        prefs(context).getStringSet("failed_" + networkKey(context), emptySet()).orEmpty().toSet()
+
+    fun clearFailures(context: Context) {
+        prefs(context).edit().remove("failed_" + networkKey(context)).apply()
+    }
+
+    fun rejectVideo(context: Context): AltPreset? {
+        val key = networkKey(context)
+        val current = getSelectedPresetId(context)
+        val failed = videoFailures(context) + current
+        val ids = prefs(context).getString("rank_" + key, "").orEmpty().split(",") +
+            listOf("alt11_youtube", "alt12_compat", "alt7_media_quic") + builtInPresets.map { it.id }
+        val next = ids.firstOrNull { id -> id !in failed && builtInPresets.any { it.id == id } }
+        if (key != networkKey(context)) return null
+        prefs(context).edit().putStringSet("failed_" + key, failed).apply()
+        return builtInPresets.firstOrNull { it.id == next }
+    }
+
     fun nextProfile(context: Context): AltPreset? {
         val ids = prefs(context).getString("rank_" + networkKey(context), "").orEmpty()
             .split(",").filter { it.isNotEmpty() }
         val current = getSelectedPresetId(context)
-        val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current } ?: return null
+        val rejected = videoFailures(context)
+        val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected } ?: return null
         return builtInPresets.firstOrNull { it.id == next }
     }
 

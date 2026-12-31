@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview6"
+package = "io.github.baseuslab.smartzapret.preview7"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -87,7 +87,15 @@ try:
     tap(next(n["text"] for n in ui() if "Switch" in n["class"]))
     time.sleep(3)
     assert wait("Видео через TCP")["checked"] == "false"
+    shell("input","swipe","540","1550","540","800","400")
+    wait("Видео не запускается")
+    assert any("Googlevideo TCP" in n["text"] for n in ui())
+    tap("Видео не запускается")
+    time.sleep(3)
+    print("Playback rejection applied", flush=True)
     snap("diagnostics")
+    shell("input","swipe","540","450","540","2000","300")
+    time.sleep(1)
     tap("Обзор")
     wait("Подключено")
     assert re.search(r"Transports:[^\n]*VPN|TRANSPORT_VPN|type: VPN", shell("dumpsys","connectivity"))

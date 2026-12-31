@@ -51,19 +51,44 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090706')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.6"')
+replace(build, 'versionCode = 10', 'versionCode = 2090707')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.7"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview6"\n            resValue("string", "app_name", "Smart Zapret A6")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview7"\n            resValue("string", "app_name", "Smart Zapret A7")')
 native = main / "cpp/byedpi"
 shutil.copyfile(HERE / "media.h", native / "media.h")
-replace(native / "extend.c", "ssize_t udp_hook(", '#include "media.h"\nssize_t udp_hook(')
+shutil.copyfile(HERE / "hello.h", native / "hello.h")
+replace(native / "conev.h", "    ssize_t recv_count;", "    ssize_t recv_count;\n    unsigned char smart_video, smart_pending;")
+replace(native / "extend.c", 'int on_tunnel_check(', '#include "media.h"\n#include "hello.h"\nint on_tunnel_check(')
+replace(native / "extend.c", '    val->recv_count += n;\n    struct eval *pair = val->pair;', 
+        '    if (val->smart_video) smart_received(n);\n    val->recv_count += n;\n    struct eval *pair = val->pair;')
+replace(native / "proxy.c", "int on_tunnel(", "extern void smart_received(size_t bytes);\nint on_tunnel(")
+replace(native / "proxy.c", "        val->recv_count += n;\n        \n        ssize_t sn = send(pair->fd, buffer, n, 0);",
+        "        if (val->smart_video) smart_received(n);\n        val->recv_count += n;\n\n        ssize_t sn = send(pair->fd, buffer, n, 0);")
+copied = '    memcpy(val->buff.data + val->buff.size - n, buffer, n);'
+replace(native / "extend.c", copied, copied + """
+    if (!val->buff.offset && val->pair && !val->pair->recv_count) {
+        if (smart_wait((const unsigned char *)val->buff.data, val->buff.size, bfsize,
+                       ntohs(val->pair->in6.sin6_port))) {
+            val->smart_pending = 1;
+            return 0;
+        }
+        if (val->smart_pending) { ADD(pieces, 1); val->smart_pending = 0; }
+        char *host = 0;
+        int len = parse_tls(val->buff.data, val->buff.size, &host);
+        if (host && len > 0 && !val->pair->smart_video && smart_video_host(host, (size_t)len)) {
+            val->pair->smart_video = 1;
+            ADD(sessions, 1);
+        }
+    }""")
 replace(native / "extend.c", "struct sockaddr_ina *dst)\n{\n    if (val->recv_count)",
         """struct sockaddr_ina *dst)
 {
     if (__atomic_load_n(&smart_tcp, __ATOMIC_RELAXED) &&
-        smart_initial((const unsigned char *)buffer, n, ntohs(dst->in6.sin6_port)))
+        smart_initial((const unsigned char *)buffer, n, ntohs(dst->in6.sin6_port))) {
+        ADD(initials, 1);
         return n;
+    }
     if (val->recv_count)""")
 replace(build, '        release {', '        release {\n            resValue("string", "app_name", "Smart Zapret Host")')
 replace(dst / "build.gradle.kts", 'version "8.3.0"', 'version "8.7.3"')

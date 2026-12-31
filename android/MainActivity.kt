@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     // Diagnostics UI refs (valid when tab == 1)
     private var diagModeLabel: TextView? = null
     private var diagSummaryLabel: TextView? = null
+    private var mediaStats: TextView? = null
     private var autoPickBtn: TextView? = null
     private var autoPickProgress: TextView? = null
     private val serviceBadges = HashMap<String, TextView>()
@@ -164,6 +165,7 @@ class MainActivity : Activity() {
         transport = null; dns = null; hostsInfo = null
         activeAltTitle = null; activeAltSub = null
         diagModeLabel = null; diagSummaryLabel = null
+        mediaStats = null
         autoPickBtn = null; autoPickProgress = null
         serviceBadges.clear(); serviceDetails.clear()
 
@@ -173,7 +175,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A6", 13, dim))
+        header.add(text("v2.9.7 · A7", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -472,6 +474,25 @@ class MainActivity : Activity() {
                 setOnClickListener { if (!autoPickRunning && !diagRunning) action() }
             }, 8, 42)
         }
+        option("Видео не запускается") {
+            val preset = StrategyStore.getSelectedPreset(this)
+            if (SmartVpn.state != State.ON || SmartVpn.activeKey != StrategyStore.networkKey(this) ||
+                SmartVpn.activePresetName != preset.name) {
+                Toast.makeText(this, "Подключитесь в текущей сети", Toast.LENGTH_SHORT).show()
+            } else {
+                val next = StrategyStore.rejectVideo(this)
+                if (next != null) selectAltPreset(next.id, scroll.scrollY)
+                else Toast.makeText(this, "Варианты исчерпаны. Проверьте сеть или сбросьте исключения", Toast.LENGTH_LONG).show()
+            }
+        }
+        ctrl.add(text("Исключает текущий профиль для YouTube и баланса в этой сети и пробует другой. Счётчики ниже сбрасываются при переподключении.", 12, dim), 8)
+        mediaStats = text(SmartVpn.mediaReport(), 13, accent, true)
+        ctrl.add(mediaStats!!, 8)
+        ctrl.add(text("Считаются зашифрованные ответы TCP при видимом имени Googlevideo. Ноль возможен при QUIC или скрытом имени. Это не счётчик воспроизведения.", 12, dim), 6)
+        option("Сбросить исключения видео") {
+            StrategyStore.clearFailures(this)
+            Toast.makeText(this, "Все профили доступны", Toast.LENGTH_SHORT).show()
+        }
         option("Запомнить рабочий профиль") {
             val current = StrategyStore.getSelectedPreset(this)
             val key = StrategyStore.networkKey(this)
@@ -643,6 +664,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateDiagStatus() {
+        mediaStats?.text = SmartVpn.mediaReport()
         val vpnOn = SmartVpn.state == State.ON && SmartVpn.activePort > 0
         diagModeLabel?.text = if (vpnOn) "Через ByeDPI" else "Напрямую"
         diagModeLabel?.setTextColor(if (vpnOn) okGreen else dim)
@@ -771,11 +793,13 @@ class MainActivity : Activity() {
             }
             val okCount = results.count { it.ok }
             val report = buildString {
-                appendLine("Smart Zapret Host Android · v2.9.7-android.6")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.7")
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
                 appendLine("Видео через TCP: ${StrategyStore.mediaTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
+                appendLine(SmartVpn.mediaReport())
+                appendLine("Отклонены для видео: " + StrategyStore.videoFailures(this@MainActivity).joinToString())
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
@@ -974,7 +998,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A6", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A7", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
