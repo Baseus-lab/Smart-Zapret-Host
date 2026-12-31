@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/udp-start-2.9.7-17]
+    branches: [android/picker-2.9.7-18]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

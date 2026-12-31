@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview17"
+package = "io.github.baseuslab.smartzapret.preview18"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -127,7 +127,7 @@ try:
     report = " ".join(n.get("text","") for n in ui())
     print("Autopick result",report[:1650],flush=True)
     assert "Автоподбор прерван" not in report and "ALT" in report, report
-    assert "TG Web" not in report and "t.me " not in report and "YouTube · HTTPS" in report and "Кандидат по HTTPS" in report, report
+    assert "оба узла Telegram вместе" in report and "Видео и лента не проверены" in report and "YouTube · HTTPS" in report and "Кандидат по HTTPS" in report, report
     assert "HTTPS 3/3" in report or "HTTPS 2/3" in report, report
     snap("autopick")
     tap("ОК","OK","android:id/button1")

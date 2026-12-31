@@ -124,8 +124,7 @@ object DiagnosticsEngine {
                     conn.contentType.orEmpty().startsWith("image/")
                 "Telegram Web", "Telegram · ссылки" -> code in 200..399
                 "Googlevideo · HTTPS" -> code in 200..299
-                "YouTube API" -> code in 200..399 || code == 404 || code == 405
-                else -> code in 200..399 || code in listOf(400, 401, 403, 404, 405)
+                else -> ProfileSafety.serviceResponse(code)
             }
             val note = when {
                 homepage -> " · ${bytes / 1024} КБ" + if (reachable) " HTML" else " · содержимое не подтверждено"
@@ -164,7 +163,7 @@ object DiagnosticsEngine {
     fun probeWithRetry(target: ServiceTarget, proxyPort: Int?, timeoutMs: Int, retries: Int = 1): ServiceResult {
         var result = probeOnce(target, proxyPort, timeoutMs)
         var left = retries
-        while (!result.ok && left > 0) {
+        while (!result.ok && result.statusCode !in 400..499 && left > 0) {
             left--
             try { Thread.sleep(200) } catch (_: InterruptedException) { break }
             result = probeOnce(target, proxyPort, timeoutMs)
@@ -244,6 +243,7 @@ object DiagnosticsEngine {
         retries: Int = 1,
         checks: List<ServiceTarget> = targets,
         thumbnailBatch: Boolean = false,
+        secondaryTelegram: Boolean = false,
         onEach: ((ServiceResult) -> Unit)? = null
     ): List<ServiceResult> {
         val pool = Executors.newFixedThreadPool(checks.size + if (thumbnailBatch) 2 else 0)
@@ -263,7 +263,9 @@ object DiagnosticsEngine {
                             if (it.ok) "${it.elapsedMs} мс" else "сбой (${it.elapsedMs} мс)"
                         }
                         primary.copy(summary = primary.summary + " · параллельно HQ/MQ/мини: $samples · успешных ${batch.count { it.ok }}/3")
-                    } else probeWithRetry(target, proxyPort, timeoutMs, retries)
+                    } else if (secondaryTelegram && target.label.startsWith("Telegram"))
+                        probeOnce(target, proxyPort, minOf(2000, timeoutMs))
+                    else probeWithRetry(target, proxyPort, timeoutMs, retries)
                     onEach?.invoke(res)
                     res
                 })
@@ -295,12 +297,12 @@ object DiagnosticsEngine {
         }
 
         val results = diagnoseAll(port, timeoutMs = 4500, retries = 1)
-        val failed = results.filter { !it.ok }.map { it.label }
+        val failed = results.filter { !it.ok && it.statusCode !in listOf(404,405) }.map { it.label }
         if (failed.isNotEmpty()) {
             val hint = if (results.any { !it.ok && it.summary.contains("DNS") })
                 results.filter { !it.ok && it.summary.contains("DNS") }.joinToString("\n") { it.label + " · " + it.summary }
             else if (vpnOn) "Нажмите «Подобрать стратегию» или выберите другой Alt." else "Включите VPN и повторите проверку."
-            problems.add("Не отвечают: ${failed.joinToString(", ")}. $hint")
+            problems.add("Проверку не прошли: ${failed.joinToString(", ")}. $hint")
         }
 
         val preset = StrategyStore.getSelectedPreset(context)
@@ -323,23 +325,24 @@ object DiagnosticsEngine {
         val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
             StrategyStore.videoFailures(context) else emptySet()
         val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
-        val core = targets.take(5)
+        val core = targets.take(5).filterNot { it.label == "YouTube API" }
         val checked = when (focus) {
-            Focus.VIDEO -> core
+            Focus.VIDEO -> core + targets.slice(5..6)
             Focus.CHAT -> listOf(targets[7])
             Focus.MESSENGER -> targets.slice(5..6)
-            Focus.BALANCED -> targets.take(8)
+            Focus.BALANCED -> core + targets.slice(5..7)
         }
         val qualified = mutableListOf<Rating>()
         fun measure(row: List<ServiceResult>): Round {
             val byLabel = row.associateBy { it.label }
-            val yt = core.all { byLabel[it.label]?.ok == true }
+            fun passed(i: Int) = byLabel[targets[i].label]?.ok == true
+            val yt = ProfileSafety.videoWeb(passed(0), passed(2), passed(3), passed(4))
             val tg = byLabel[targets[5].label]?.ok == true
             val links = byLabel[targets[6].label]?.ok == true
             val dc = byLabel["Discord"]?.let { it.ok && it.statusCode in 200..399 } == true
             val timing = if (focus == Focus.BALANCED) row.filterIndexed { i, _ ->
-                if (i < 5) yt else if (i < 7) tg && links else dc
-            } else row
+                if (i < core.size) yt else if (i < core.size + 2) tg && links else dc
+            } else if (focus == Focus.VIDEO) row.take(core.size) else row
             val page = byLabel[core.last().label]?.let { it.ok && !it.url.contains("/embed/") } == true
             return Round(yt, page, tg, links, dc, timing.maxOfOrNull { it.elapsedMs } ?: Long.MAX_VALUE)
         }
@@ -406,7 +409,7 @@ object DiagnosticsEngine {
                     onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "${focus.title} · попытка $round/3"))
                     if (round > 1) delay(350)
                     val row = withContext(Dispatchers.IO) {
-                        diagnoseAll(port, 5000, 0, checks = checked)
+                        diagnoseAll(port, 5000, 0, checks = checked, secondaryTelegram = focus == Focus.VIDEO)
                     }
                     samples.add(measure(row))
                     errors.addAll(row.filterNot { it.ok }.map { it.label })
@@ -419,7 +422,7 @@ object DiagnosticsEngine {
                 val timing = if (rating.passed == 0) "" else " · до ${rating.worst} мс"
                 val points = mutableListOf<String>()
                 if (focus == Focus.VIDEO || focus == Focus.BALANCED) points.add("YT ${samples.count { it.youtube }}/$total")
-                if (focus == Focus.MESSENGER || focus == Focus.BALANCED) {
+                if (focus != Focus.CHAT) {
                     points.add("TG Web ${samples.count { it.telegram }}/$total")
                     points.add("t.me ${samples.count { it.links }}/$total")
                 }
@@ -457,7 +460,7 @@ object DiagnosticsEngine {
         AutoPickResult(
             bestPreset = if (!changed && !isCancelled()) chosen else null,
             verdict = verdict + if (focus == Focus.VIDEO && best != null)
-                "\nКандидат по HTTPS. Воспроизведение проверяется кнопкой «Проверить видео»." else "",
+                "\nКандидат по HTTPS. Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." else "",
             details = breakdown,
             ranked = ranking.map { it.id }
         )

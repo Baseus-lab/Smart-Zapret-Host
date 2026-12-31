@@ -9,6 +9,21 @@ class RankingTest {
     private val tg = Round(false,false,true,true,false,120)
     private fun best(mode: Focus, vararg cases: List<Round>) = Rating.ranked(mode,
         cases.mapIndexed { i, v -> Rating.evaluate(i.toString(), mode, v) }).firstOrNull()?.id
+    @Test fun ufanetPrefersJointCoverage() {
+        val fast = video.copy(page=false, delayMs=791)
+        val both = all.copy(page=false, delayMs=893)
+        assertEquals("1",best(Focus.VIDEO,List(3){fast},List(3){both}))
+        assertEquals("0",best(Focus.VIDEO,List(3){fast},listOf(both,both,tg)))
+        assertEquals("0",best(Focus.VIDEO,List(3){fast},listOf(both,fast.copy(delayMs=1200),fast)))
+    }
+    @Test fun noFalseMediaConfirmation() {
+        assertFalse(ProfileSafety.serviceResponse(405))
+        assertFalse(ProfileSafety.serviceResponse(404))
+        assertFalse(ProfileSafety.videoWeb(true,false,true,true))
+        assertFalse(ProfileSafety.canConfirm(32L*1024,true))
+        assertFalse(ProfileSafety.canConfirm(1000000,false))
+        assertTrue(ProfileSafety.canConfirm(65536,true))
+    }
     @Test fun youtubeOnly() = assertEquals("0",best(Focus.VIDEO,List(3){video}, List(3){tg}))
     @Test fun telegramWithoutVideo() = assertEquals("1",best(Focus.MESSENGER,List(3){video}, List(3){tg}))
     @Test fun telegramNeedsBoth() = assertNull(best(Focus.MESSENGER,List(3){tg.copy(links=false)}))

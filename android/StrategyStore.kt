@@ -214,7 +214,7 @@ object StrategyStore {
                 }
             }
             edit.remove("rankmode_" + old)
-            for (prefix in listOf("rank_", "last_", "failed_"))
+            for (prefix in listOf("rank_", "last_", "failed_", "good_", KEY_ALT + "_"))
                 edit.remove(prefix + old)
         }
         edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
@@ -222,7 +222,7 @@ object StrategyStore {
         if (result.bestPreset != null) {
             edit.putString("rankmode_" + key, mode(context, key))
             edit.putString("rank_" + key, result.ranked.joinToString(","))
-            edit.putString(KEY_ALT + "_" + SessionPolicy.group(key), result.bestPreset.id)
+            edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
         } else edit.remove("rank_" + key)
         edit.apply()
     }
@@ -253,15 +253,15 @@ object StrategyStore {
         val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name, fastPref(context)).joinToString(",")
         prefs(context).edit().putString("played_" + failureKey(context, key), preset.id)
             .putStringSet("slow_" + failureKey(context, key), slow(context) - preset.id)
-            .putString("good_" + SessionPolicy.group(key), value)
+            .putString("good_" + key, value)
             .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
     }
 
     fun restore(context: Context): Boolean {
         val key = networkKey(context)
-        val fields = prefs(context).getString("good_" + SessionPolicy.group(key), null)?.split(",") ?: return false
+        val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
         if (fields.size !in 4..5 || builtInPresets.none { it.id == fields[0] }) return false
-        prefs(context).edit().putString(KEY_ALT + "_" + SessionPolicy.group(key), fields[0])
+        prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
             .putBoolean("media_" + SessionPolicy.group(key), fields[1].toBoolean())
             .putBoolean("ipv4_" + SessionPolicy.group(key), fields[2].toBoolean())
             .putBoolean("fast_" + SessionPolicy.group(key), fields.getOrNull(4)?.toBoolean() ?: false)
@@ -301,6 +301,8 @@ object StrategyStore {
         val tag = failureKey(context, key)
         val edit = prefs(context).edit().putStringSet(tag, failed).putStringSet("slow_" + tag, slow(context) - current)
         if (confirmed(context) == current) edit.remove("played_" + tag)
+        if (prefs(context).getString("good_" + key, null)?.substringBefore(",") == current)
+            edit.remove("good_" + key)
         if (key != networkKey(context)) return null
         edit.apply()
         return videoBackup(context)
@@ -317,11 +319,11 @@ object StrategyStore {
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
         val fallback = if (key.startsWith("cell_")) "alt9_mobile" else if (key.startsWith("wifi")) "alt1_auto" else "alt11_youtube"
-        return prefs(context).getString(KEY_ALT + "_" + SessionPolicy.group(key), prefs(context).getString(KEY_ALT, fallback)) ?: fallback
+        return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
     }
 
     fun setSelectedPresetId(context: Context, id: String) {
-        prefs(context).edit().putString(KEY_ALT + "_" + group(context), id).apply()
+        prefs(context).edit().putString(KEY_ALT + "_" + networkKey(context), id).apply()
     }
 
     fun getSelectedPreset(context: Context): AltPreset {

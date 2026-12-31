@@ -117,7 +117,7 @@ class MainActivity : Activity() {
                 if (ready() && stamp() == t.stamp) {
                     clearReport()
                     outcome = t.stamp to (summary + " · оценка: " + labels[i])
-                    prefs.edit().putString("lastTrial_" + SessionPolicy.group(t.stamp.network),
+                    prefs.edit().putString("lastTrial_" + t.stamp.network,
                         android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()).toString() +
                         " · " + summary + " · оценка: " + labels[i]).apply()
                     val preset = StrategyStore.getSelectedPreset(this)
@@ -126,8 +126,8 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "Оценка добавлена в диагностику", Toast.LENGTH_SHORT).show()
                     } else when (i) {
                         0 -> {
-                            if (end > t.bytes) StrategyStore.confirm(this, key)
-                            Toast.makeText(this, if (end > t.bytes) "Профиль подтверждён" else "Нет трафика. Профиль не подтверждён", Toast.LENGTH_LONG).show()
+                            if (ProfileSafety.canConfirm(end - t.bytes, i == 0)) StrategyStore.confirm(this, key)
+                            Toast.makeText(this, if (ProfileSafety.canConfirm(end - t.bytes, i == 0)) "Профиль подтверждён" else "Получено меньше 64 КБ. Профиль не подтверждён", Toast.LENGTH_LONG).show()
                         }
                         in 1..4 -> {
                             StrategyStore.markSlow(this)
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A17", 13, dim))
+        header.add(text("v2.9.7 · A18", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -598,8 +598,8 @@ class MainActivity : Activity() {
             val key = StrategyStore.networkKey(this)
             val valid = ready() &&
                 !current.isCustom && current.name == SmartVpn.activePresetName
-            if (valid) StrategyStore.confirm(this, key)
-            Toast.makeText(this, if (valid) "Профиль сохранён для этого подключения" else "Подключите встроенный профиль в текущей сети", Toast.LENGTH_SHORT).show()
+            if (valid && StrategyStore.confirmed(this) != current.id) videoTrial()
+            else Toast.makeText(this, if (valid) "Профиль уже подтверждён на этом подключении" else "Подключите встроенный профиль в текущей сети", Toast.LENGTH_SHORT).show()
         }
         option("Вернуть рабочий профиль") {
             if (StrategyStore.restore(this)) {
@@ -689,11 +689,13 @@ class MainActivity : Activity() {
             top.add(text(target.label, 14, white, true), weight = 1f)
             val badgeText = when {
                 prev == null -> "Ожидание"
+                prev.statusCode in listOf(404,405) -> "HTTP ${prev.statusCode} · только связь"
                 prev.ok -> "HTTP ${prev.statusCode} · ${prev.elapsedMs} мс"
                 else -> "Недоступен"
             }
             val badgeColor = when {
                 prev == null -> dim
+                prev.statusCode in listOf(404,405) -> dim
                 prev.ok -> okGreen
                 else -> errRed
             }
@@ -917,7 +919,7 @@ class MainActivity : Activity() {
         clearReport()
         val captured = stamp()
         val videoResult = outcome?.takeIf { it.first == captured }?.second
-        val previous = prefs.getString("lastTrial_" + SessionPolicy.group(captured.network), null)
+        val previous = prefs.getString("lastTrial_" + captured.network, null)
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val checkedSince = SmartVpn.since
@@ -943,22 +945,23 @@ class MainActivity : Activity() {
                     latestResults[res.label] = res
                     if (!isDestroyed && tab == 1) {
                         serviceBadges[res.label]?.apply {
-                            text = if (res.ok) "HTTP ${res.statusCode} · ${res.elapsedMs} мс" else "Недоступен"
-                            setTextColor(if (res.ok) okGreen else errRed)
+                            val onlyHttp = res.statusCode in listOf(404,405)
+                            text = if (onlyHttp) "HTTP ${res.statusCode} · только связь" else if (res.ok) "HTTP ${res.statusCode} · ${res.elapsedMs} мс" else "Недоступен"
+                            setTextColor(if (onlyHttp) dim else if (res.ok) okGreen else errRed)
                         }
                         serviceDetails[res.label]?.text = res.summary
                     }
                 }
             }
             val details = DiagnosticsEngine.stageReport(port)
-            val groupStatus = SessionPolicy.coverage(results.take(5).all { it.ok }, results[5].ok,
+            val groupStatus = SessionPolicy.coverage(ProfileSafety.videoWeb(results[0].ok, results[2].ok, results[3].ok, results[4].ok), results[5].ok,
                 results[6].ok, results[7].statusCode in 200..399)
             val okCount = results.count { it.ok }
             val outage = ProfileSafety.tlsOutage(port != null, results.count { it.statusCode in 100..599 },
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.17")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.18")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
@@ -971,8 +974,16 @@ class MainActivity : Activity() {
                     appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
                 appendLine("Тест видео · " + (videoResult ?: "нет оценки в этом сеансе"))
                 if (videoResult == null && previous != null)
-                    appendLine("Прошлый тест на этом типе сети (архив) · $previous")
+                    appendLine("Прошлый тест на этом подключении (архив) · $previous")
                 appendLine(groupStatus)
+                val pageResult = results[4]
+                val html = when {
+                    !pageResult.ok -> "сбой"
+                    pageResult.url.contains("/embed/") -> "только HTML плеера"
+                    else -> "главная HTML"
+                }
+                appendLine("YouTube · $html · лента приложения не проверялась · обложка: " + if (results[2].ok) "получена" else "сбой")
+                appendLine("Видео на этом подключении · " + if (StrategyStore.confirmed(this@MainActivity) == StrategyStore.getSelectedPresetId(this@MainActivity)) "подтверждено пользователем" else "нет подтверждения")
                 appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
                 appendLine("Отдельные замеры до первого адреса каждого узла")
                 appendLine(details)
@@ -980,7 +991,7 @@ class MainActivity : Activity() {
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
-                appendLine("Успешные проверки связи: $okCount из ${results.size} · из них только HTTP 404/405: ${results.count { it.ok && (it.statusCode == 404 || it.statusCode == 405) }}")
+                appendLine("Успешные проверки: $okCount из ${results.size} · отдельно HTTP 404/405: ${results.count { it.statusCode == 404 || it.statusCode == 405 }}")
                 appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проходит весь путь приложения через VPN. Запуск видео оценивает пользователь. Чаты не проверялись.")
                 results.forEach { appendLine("${it.label}: ${it.summary}") }
             }
@@ -1066,7 +1077,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
-            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим до 11 профилей по выбранным сервисам до трёх раз. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
+            .setMessage("Приоритет · ${StrategyStore.priority(this).title}. Проверим до 11 профилей по выбранным сервисам до трёх раз. При выборе YouTube также проверим два веб-адреса Telegram. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
             .setPositiveButton("Начать") { _, _ -> launchAutoPickWorker() }
             .setNegativeButton("Отмена", null)
             .show()
@@ -1097,6 +1108,11 @@ class MainActivity : Activity() {
             .setMessage(result.verdict + details).setPositiveButton("ОК", null)
         if (!restore && SmartVpn.state == State.OFF && result.bestPreset != null)
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
+        if (restore && result.bestPreset != null && StrategyStore.priority(this) == Focus.VIDEO) {
+            dialog.setNeutralButton("Проверить видео") { _, _ ->
+                if (StrategyStore.getSelectedPresetId(this) == result.bestPreset.id) videoTrial()
+            }
+        }
         dialog.show()
     }
 
@@ -1204,7 +1220,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A17", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A18", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

@@ -16,7 +16,7 @@ data class Round(val youtube: Boolean, val page: Boolean, val telegram: Boolean,
 }
 
 data class Rating(val id: String, val passed: Int, val fullPages: Int, val coverage: Int,
-                  val worst: Long, val median: Long) {
+                  val worst: Long, val median: Long, val joint: Int) {
     companion object {
         fun evaluate(id: String, focus: Focus, rows: List<Round>): Rating {
             val good = rows.filter { it.matches(focus) }
@@ -27,10 +27,12 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
                 listOf(row.youtube, row.telegram && row.links, row.discord).count { it }
             }
             return Rating(id, good.size, pages, coverage, times.lastOrNull() ?: Long.MAX_VALUE,
-                when (times.size) { 0 -> Long.MAX_VALUE; 2 -> times.average().toLong(); else -> times[times.size / 2] })
+                when (times.size) { 0 -> Long.MAX_VALUE; 2 -> times.average().toLong(); else -> times[times.size / 2] },
+                good.count { it.youtube && it.telegram && it.links })
         }
         fun ranked(focus: Focus, entries: List<Rating>): List<Rating> {
             val byQuality = compareByDescending<Rating> { it.passed }
+                .thenByDescending { if (focus == Focus.VIDEO && it.joint >= 2) 1 else 0 }
                 .thenByDescending { if (focus == Focus.BALANCED) it.coverage else it.fullPages }
                 .thenByDescending { it.fullPages }
                 .thenBy { it.worst }.thenBy { it.median }.thenByDescending { it.coverage }
@@ -40,6 +42,11 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
 }
 
 object ProfileSafety {
+    fun serviceResponse(status: Int) = status in 200..399
+    fun videoWeb(ping: Boolean, thumbnail: Boolean, cdn: Boolean, html: Boolean) =
+        ping && thumbnail && cdn && html
+    fun canConfirm(received: Long, positive: Boolean) = positive && received >= 65536L
+
     const val MANUAL_ONLY = "alt6_fake_md5"
     fun backup(ranked: List<String>, current: String, rejected: Set<String>, available: Set<String>) =
         ranked.firstOrNull { it in available && it != MANUAL_ONLY && it != current && it !in rejected }
