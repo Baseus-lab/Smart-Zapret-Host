@@ -53,6 +53,27 @@ class RankingTest {
         assertTrue(MediaPhases(causes=listOf(2L,0L,0L,0L,0L,0L),paced=4L)
             .since(MediaPhases(paced=1L)).contains("пауз до 120 мс: 3"))
     }
+    @Test fun jointNeedsSameRounds() {
+        assertNull(best(Focus.JOINT,listOf(video,tg,all)))
+        assertNull(best(Focus.JOINT,List(3){all.copy(links=false)}))
+        assertEquals("1",best(Focus.JOINT,List(3){video},listOf(all,tg,all)))
+        assertEquals("0",best(Focus.JOINT,List(3){all.copy(discord=false)}))
+        assertTrue(Rating.ranked(Focus.JOINT,listOf(Rating.evaluate("x",Focus.VIDEO,List(3){video}))).isEmpty())
+    }
+    @Test fun feedbackIsScoped() {
+        val v=setOf("v")
+        val t=setOf("t")
+        assertEquals(v+t,Focus.JOINT.exclusions(v,t))
+        assertEquals(v,Focus.VIDEO.exclusions(v,t))
+        assertEquals(t,Focus.MESSENGER.exclusions(v,t))
+        assertTrue(Focus.CHAT.exclusions(v,t).isEmpty())
+    }
+    @Test fun staleBackupExpires() {
+        assertTrue(SessionPolicy.freshRanking(10L,1800009L))
+        assertFalse(SessionPolicy.freshRanking(10L,1800010L))
+        assertFalse(SessionPolicy.freshRanking(10L,9L))
+        assertFalse(SessionPolicy.freshRanking(0L,50L))
+    }
     @Test fun noFalseMediaConfirmation() {
         assertFalse(ProfileSafety.serviceResponse(405))
         assertFalse(ProfileSafety.serviceResponse(404))

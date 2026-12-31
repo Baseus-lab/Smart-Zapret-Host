@@ -220,10 +220,10 @@ object StrategyStore {
                 val failure = ProfileSafety.failureKey(old, tcp, ip)
                 for (suffix in listOf("", "_yt", "_auto", "_quick", "_autoQuick")) for (variant in listOf("", "_early", "_a1", "_early_a1")) {
                     val id = failure + suffix + variant
-                    edit.remove(id).remove("slow_" + id).remove("grades_" + id)
+                    edit.remove(id).remove("tgBad_" + id).remove("slow_" + id).remove("grades_" + id)
                 }
             }
-            edit.remove("rankmode_" + old)
+            edit.remove("rankmode_" + old).remove("rankTime_" + old)
             for (prefix in listOf("rank_", "last_", "failed_", "good_", "goodMode_", "a1_", KEY_ALT + "_"))
                 edit.remove(prefix + old)
         }
@@ -231,6 +231,7 @@ object StrategyStore {
         edit.putString("last_" + key, result.verdict + "\n\n" + result.details.joinToString("\n"))
         if (result.bestPreset != null) {
             edit.putString("rankmode_" + key, mode(context, key))
+            edit.putLong("rankTime_" + key, android.os.SystemClock.elapsedRealtime())
             edit.putString("rank_" + key, result.ranked.joinToString(","))
             edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
         } else edit.remove("rank_" + key)
@@ -243,6 +244,7 @@ object StrategyStore {
     private fun ranked(context: Context, key: String): List<String> {
         val store = prefs(context)
         if (store.getString("rankmode_" + key, null) != mode(context, key)) return emptyList()
+        if (!SessionPolicy.freshRanking(store.getLong("rankTime_" + key, 0L), android.os.SystemClock.elapsedRealtime())) return emptyList()
         return store.getString("rank_" + key, "").orEmpty().split(",").filter { it.isNotBlank() }
     }
     fun slow(context: Context) = prefs(context).getStringSet("slow_" + failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()
@@ -312,13 +314,22 @@ object StrategyStore {
         prefs(context).edit().remove(key).remove("slow_" + key).apply()
     }
 
+    fun telegramFailures(context: Context) =
+        prefs(context).getStringSet("tgBad_" + failureKey(context,networkKey(context)),emptySet()).orEmpty().toSet()
+    fun telegramFeedback(context: Context, key: String, id: String, failed: Boolean) {
+        if (key != networkKey(context) || isolated(context) || id != getSelectedPresetId(context)) return
+        val tag = "tgBad_" + failureKey(context,key)
+        val old = prefs(context).getStringSet(tag, emptySet()).orEmpty().toSet()
+        prefs(context).edit().putStringSet(tag, if (failed) old + id else old - id).apply()
+    }
     fun videoBackup(context: Context): AltPreset? {
+        if (!priority(context).videoPriority && priority(context) != Focus.BALANCED) return null
         val key = networkKey(context)
         val current = getSelectedPresetId(context)
         val scores = grades(context)
         val slowIds = slow(context)
         val ids = Playback.ordered(ranked(context, key), scores, slowIds,
-            videoFailures(context) + current + slowIds)
+            priority(context).exclusions(videoFailures(context),telegramFailures(context)) + current + slowIds)
         if (networkKey(context) != key) return null
         return ids.firstNotNullOfOrNull { id -> builtInPresets.firstOrNull { it.id == id } }
     }
@@ -340,7 +351,8 @@ object StrategyStore {
     fun nextProfile(context: Context): AltPreset? {
         val ids = ranked(context, networkKey(context))
         val current = getSelectedPresetId(context)
-        val rejected = videoFailures(context) + slow(context)
+        val focus = priority(context)
+        val rejected = focus.exclusions(videoFailures(context) + slow(context), telegramFailures(context))
         val next = ids.drop(ids.indexOf(current) + 1).firstOrNull { it != current && it !in rejected && it != ProfileSafety.MANUAL_ONLY } ?: return null
         return builtInPresets.firstOrNull { it.id == next }
     }
@@ -384,7 +396,7 @@ object StrategyStore {
         val store = prefs(context)
         val edit = store.edit()
         edit.putLong("revision", store.getLong("revision", 0L) + 1L)
-        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
+        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("tgBad_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
         edit.apply()
     }
 

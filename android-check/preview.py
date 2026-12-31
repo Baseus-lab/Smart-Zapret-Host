@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview21"
+package = "io.github.baseuslab.smartzapret.preview22"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -117,6 +117,8 @@ try:
     print("VPN network registered",flush=True)
     tap("Диагностика")
     tap("Приоритет · Баланс  ▾","Приоритет · Баланс ▾")
+    tap("YouTube + Telegram")
+    tap("Приоритет · YouTube + Telegram  ▾","Приоритет · YouTube + Telegram ▾")
     tap("YouTube")
     tap("Подобрать стратегию (Авто)")
     tap("Начать")

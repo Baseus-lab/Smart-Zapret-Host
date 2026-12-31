@@ -322,12 +322,11 @@ object DiagnosticsEngine {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val focus = StrategyStore.priority(context)
-        val rejected = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
-            StrategyStore.videoFailures(context) else emptySet()
+        val rejected = focus.exclusions(StrategyStore.videoFailures(context), StrategyStore.telegramFailures(context))
         val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
         val core = targets.take(5).filterNot { it.label == "YouTube API" }
         val checked = when (focus) {
-            Focus.VIDEO -> core + targets.slice(5..6)
+            Focus.VIDEO, Focus.JOINT -> core + targets.slice(5..6)
             Focus.CHAT -> listOf(targets[7])
             Focus.MESSENGER -> targets.slice(5..6)
             Focus.BALANCED -> core + targets.slice(5..7)
@@ -421,7 +420,7 @@ object DiagnosticsEngine {
                 val tail = if (errors.isEmpty()) "" else "\nСбои: " + errors.joinToString()
                 val timing = if (rating.passed == 0) "" else " · до ${rating.worst} мс"
                 val points = mutableListOf<String>()
-                if (focus == Focus.VIDEO || focus == Focus.BALANCED) points.add("YT ${samples.count { it.youtube }}/$total")
+                if (focus.videoPriority || focus == Focus.BALANCED) points.add("YT ${samples.count { it.youtube }}/$total")
                 if (focus != Focus.CHAT) {
                     points.add("TG Web ${samples.count { it.telegram }}/$total")
                     points.add("t.me ${samples.count { it.links }}/$total")
@@ -440,26 +439,28 @@ object DiagnosticsEngine {
 
         val changed = cm.activeNetwork != network || network == null
         val tested = Rating.ranked(focus, qualified)
-        val ranking = if (focus == Focus.VIDEO) {
+        val ranking = if (focus.videoPriority) {
             Playback.videoRank(tested, StrategyStore.grades(context),
                 StrategyStore.slow(context), rejected)
 
         } else tested.filterNot { it.id in rejected }
-        if (rejected.isNotEmpty()) breakdown.add("Исключено по результатам воспроизведения: ${rejected.size}")
+        if (rejected.isNotEmpty()) breakdown.add("Исключено по вашим отметкам: ${rejected.size}")
         val best = ranking.firstOrNull()
         val chosen = presets.firstOrNull { it.id == best?.id }
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
+            ranking.isEmpty() && focus == Focus.JOINT ->
+                "Нет профиля с двумя совместными успехами YouTube и Telegram Web. Текущий профиль сохранён. Проверьте исключения и результаты ниже."
             ranking.isEmpty() && rejected.isNotEmpty() ->
-                "Замены нет. Отклонённые для видео профили пропущены. Активный профиль оставлен без изменений."
+                "Замены нет. Отмеченные профили пропущены. Активный профиль оставлен без изменений."
             chosen == null || best == null -> "${focus.title} · нет профиля с двумя успешными попытками. Настройки сохранены."
             else -> "${focus.title} · HTTPS ${best.passed}/3 · ${chosen.name}\nМедиана ${best.median} мс · максимум ${best.worst} мс" +
                 if (best.passed == 2) "\nВозможны перебои." else ""
         }
         AutoPickResult(
             bestPreset = if (!changed && !isCancelled()) chosen else null,
-            verdict = verdict + if (focus == Focus.VIDEO && best != null)
+            verdict = verdict + if (focus.videoPriority && best != null)
                 (StrategyStore.grades(context)[best.id]?.let { "\nВаша оценка запуска на этом подключении: " + Playback.label(it) } ?: "\nКандидат по HTTPS.") +
                 " Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." +
                 (if (best.joint < 2) "\nСовместная работа с Telegram Web нестабильна." else "") else "",

@@ -2,12 +2,19 @@
 package io.github.dovecoteescapee.byedpi
 
 enum class Focus(val title: String) {
-    BALANCED("Баланс"), VIDEO("YouTube"), MESSENGER("Telegram Web"), CHAT("Discord")
+    BALANCED("Баланс"), VIDEO("YouTube"), MESSENGER("Telegram Web"), CHAT("Discord"),
+    JOINT("YouTube + Telegram");
+    val videoPriority get() = this == VIDEO || this == JOINT
+    val needsTelegram get() = this == MESSENGER || this == JOINT
+    fun exclusions(video: Set<String>, messaging: Set<String>): Set<String> =
+        (if (videoPriority || this == BALANCED) video else emptySet()) +
+            (if (needsTelegram) messaging else emptySet())
 }
 
 data class Round(val youtube: Boolean, val page: Boolean, val telegram: Boolean,
                  val links: Boolean, val discord: Boolean, val delayMs: Long) {
     fun matches(focus: Focus): Boolean = when (focus) {
+        Focus.JOINT -> youtube && telegram && links
         Focus.VIDEO -> youtube
         Focus.MESSENGER -> telegram && links
         Focus.CHAT -> discord
@@ -21,7 +28,7 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
         fun evaluate(id: String, focus: Focus, rows: List<Round>): Rating {
             val good = rows.filter { it.matches(focus) }
             val times = good.map { it.delayMs }.sorted()
-            val pages = if (focus == Focus.VIDEO || focus == Focus.BALANCED)
+            val pages = if (focus.videoPriority || focus == Focus.BALANCED)
                 good.count { it.youtube && it.page } else 0
             val coverage = rows.sumOf { row ->
                 listOf(row.youtube, row.telegram && row.links, row.discord).count { it }
@@ -37,7 +44,7 @@ data class Rating(val id: String, val passed: Int, val fullPages: Int, val cover
                 .thenByDescending { if (focus == Focus.BALANCED) it.coverage else it.fullPages }
                 .thenByDescending { it.fullPages }
                 .thenBy { it.worst }.thenBy { it.median }.thenByDescending { it.coverage }
-            return entries.filter { it.passed >= 2 }.sortedWith(byQuality)
+            return entries.filter { it.passed >= 2 && (focus != Focus.JOINT || it.joint >= 2) }.sortedWith(byQuality)
         }
     }
 }
@@ -85,6 +92,7 @@ object ProfileSafety {
 
 // A persistent transport preference must never stand in for a live test.
 object SessionPolicy {
+    fun freshRanking(saved: Long, now: Long) = saved > 0L && now >= saved && now - saved < 30L * 60 * 1000
     fun group(key: String) = key.substringBefore('_')
     fun noReply(opened: Long, answered: Long) = (opened - answered).coerceAtLeast(0)
     fun validSample(start: Long, end: Long, elapsed: Long) =
