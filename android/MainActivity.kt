@@ -86,7 +86,7 @@ class MainActivity : Activity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Проверить видео")
-            .setMessage("Откройте новый ролик или несколько Shorts, затем вернитесь сюда и оцените запуск. Считаем только объём данных. " +
+            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим трафик и время до первого ответа Googlevideo по TCP. Время до первого кадра оцениваете вы. Если отметите зависание, приложение попробует сменить профиль.\n\n" +
                 if (SmartVpn.activeScope == VpnScope.ALL) "В этом режиме учитывается трафик всех приложений." else "В VPN сейчас только YouTube.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Открыть YouTube") { _, _ ->
@@ -958,7 +958,7 @@ class MainActivity : Activity() {
                 appendLine("Режим проверки: $modeNote")
                 appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
-                appendLine("Проверку прошли: $okCount из ${results.size}")
+                appendLine("Успешные проверки связи: $okCount из ${results.size} · из них только HTTP 404/405: ${results.count { it.ok && (it.statusCode == 404 || it.statusCode == 405) }}")
                 appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проходит весь путь приложения через VPN. Запуск видео оценивает пользователь. Чаты не проверялись.")
                 results.forEach { appendLine("${it.label}: ${it.summary}") }
             }
@@ -983,7 +983,7 @@ class MainActivity : Activity() {
                         }.setNegativeButton("Закрыть", null).show()
                 }
                 if (!isDestroyed && tab == 1) {
-                    diagSummaryLabel?.text = "Проверку прошли $okCount из ${results.size} ($modeNote)\n$groupStatus"
+                    diagSummaryLabel?.text = "Проверка связи · $okCount из ${results.size} ($modeNote)\n$groupStatus"
                 }
             }
             } catch (_: Exception) {
