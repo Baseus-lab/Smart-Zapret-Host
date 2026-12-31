@@ -128,6 +128,21 @@ object StrategyStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    fun dns(context: Context, key: String = networkKey(context)): String =
+        prefs(context).getString("dns_" + key, "").orEmpty().takeIf { DnsOptions.valid(it) } ?: ""
+    fun setDns(context: Context, key: String, value: String): Boolean {
+        if (key == "offline" || networkKey(context) != key || !DnsOptions.valid(value)) return false
+        val store = prefs(context)
+        val edit = store.edit()
+        val recent = store.getString("dnsRecent","").orEmpty().split(",").filter { it.isNotBlank() && it != key }
+        recent.drop(11).forEach { edit.remove("dns_" + it) }
+        edit.putString("dnsRecent",(listOf(key)+recent.take(11)).joinToString(","))
+        if (value.isEmpty()) edit.remove("dns_" + key) else edit.putString("dns_" + key,value)
+        if (networkKey(context) != key) return false
+        edit.apply()
+        return true
+    }
+
     fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + group(context), false)
     fun setIpv4Only(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("ipv4_" + group(context), enabled).apply()
@@ -181,7 +196,7 @@ object StrategyStore {
     private fun group(context: Context) = SessionPolicy.group(networkKey(context))
     fun settings(context: Context): String = listOf(
         getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipv4Only(context),
-        getHostFilterMode(context).name, fastUdp(context), earlyTcp(context), prefs(context).getLong("revision", 0L)
+        getHostFilterMode(context).name, dns(context), fastUdp(context), earlyTcp(context), prefs(context).getLong("revision", 0L)
     ).joinToString("|")
     private val processId = java.util.UUID.randomUUID().toString()
     private val boot by lazy { java.util.concurrent.atomic.AtomicReference<String>() }
@@ -216,13 +231,8 @@ object StrategyStore {
         val edit = store.edit()
         val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
         for (old in list.drop(11)) {
-            for (tcp in listOf(false, true)) for (ip in listOf(false, true)) {
-                val failure = ProfileSafety.failureKey(old, tcp, ip)
-                for (suffix in listOf("", "_yt", "_auto", "_quick", "_autoQuick")) for (variant in listOf("", "_early", "_a1", "_early_a1")) {
-                    val id = failure + suffix + variant
-                    edit.remove(id).remove("tgBad_" + id).remove("slow_" + id).remove("grades_" + id)
-                }
-            }
+            store.all.keys.filter { it.startsWith("failed_${old}_dns") || it.startsWith("tgBad_failed_${old}_dns") ||
+                it.startsWith("slow_failed_${old}_dns") || it.startsWith("grades_failed_${old}_dns") }.forEach { edit.remove(it) }
             edit.remove("rankmode_" + old).remove("rankTime_" + old)
             for (prefix in listOf("pickInfo_", "revert_", "winner_", "rank_", "last_", "failed_", "good_", "goodMode_", "a1_", KEY_ALT + "_"))
                 edit.remove(prefix + old)
@@ -305,6 +315,8 @@ object StrategyStore {
 
     fun restore(context: Context): Boolean {
         val key = networkKey(context)
+        val savedMode = prefs(context).getString("goodMode_" + key, null) ?: return false
+        if (!savedMode.startsWith("failed_" + key + "_dns" + dns(context,key) + "_")) return false
         val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
         if (fields.size !in 4..7 || builtInPresets.none { it.id == fields[0] }) return false
         prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
@@ -318,7 +330,7 @@ object StrategyStore {
     }
 
     private fun failureKey(context: Context, key: String) =
-        ProfileSafety.failureKey(key, forceTcp(context), ipv4Only(context)) + when (vpnScope(context)) {
+        ProfileSafety.failureKey(key + "_dns" + dns(context,key), forceTcp(context), ipv4Only(context)) + when (vpnScope(context)) {
             VpnScope.ALL -> if (fastMode(context)) "_quick" else ""
             VpnScope.TCP -> "_yt"
             VpnScope.AUTO -> if (fastMode(context)) "_autoQuick" else "_auto"

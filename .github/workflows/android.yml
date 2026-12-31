@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/recheck-2.9.7-23]
+    branches: [android/dns-2.9.7-24]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

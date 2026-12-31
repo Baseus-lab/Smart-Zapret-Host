@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.13")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.24")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -204,6 +204,7 @@ object DiagnosticsEngine {
         try {
             val address = InetAddress.getAllByName(host).first()
             finish()
+            fields.add((if (address is java.net.Inet6Address) "IPv6 " else "IPv4 ") + address.hostAddress)
             stage = if (port == null) "TCP" else "TCP через SOCKS"
             val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
             java.net.Socket(proxy).use { raw ->

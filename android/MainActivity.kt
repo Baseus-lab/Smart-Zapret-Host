@@ -108,7 +108,7 @@ class MainActivity : Activity() {
             return
         }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A23 · тест видео\n$text"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A24 · тест видео\n$text"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A23", 13, dim))
+        header.add(text("v2.9.7 · A24", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -573,6 +573,11 @@ class MainActivity : Activity() {
             background = shape(color(2), 14)
             setOnClickListener { videoTrial() }
         }, 10, 46)
+        ctrl.add(text("DNS и IP · " + DnsOptions.label(StrategyStore.dns(this)), 14, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2),14)
+            setOnClickListener { if (!diagRunning && !autoPickRunning) dnsDialog(scroll.scrollY) }
+        },8,44)
         ctrl.add(text("Следующий профиль", 14, white, true).apply {
             gravity = Gravity.CENTER
             background = shape(color(2), 14)
@@ -878,6 +883,85 @@ class MainActivity : Activity() {
         Toast.makeText(this, if (failed) "Сбой Telegram отмечен" else "Исключение Telegram снято", Toast.LENGTH_SHORT).show()
     }
 
+    private fun dnsDialog(y: Int) {
+        val key = StrategyStore.networkKey(this)
+        val current = StrategyStore.dns(this,key)
+        val snapshot = stamp()
+        fun stable() = !isFinishing && !isDestroyed && !diagRunning && !autoPickRunning &&
+            snapshot == stamp() && key != "offline" && SmartVpn.state !in listOf(State.STARTING,State.STOPPING)
+        fun applyDns(value: String) {
+            if (!stable() || !StrategyStore.setDns(this,key,value)) {
+                Toast.makeText(this,"Подключение изменилось. Откройте настройки снова",Toast.LENGTH_LONG).show()
+                return
+            }
+            if (current != value) {
+                restartVpnIfRunning("DNS · " + DnsOptions.label(value))
+                page(false,y)
+            }
+        }
+        val options = DnsOptions.presets.values.toList()
+        val labels = options.map { DnsOptions.display(it) } + "Свой DNS · один или два IPv4"
+        val box = column().apply { setPadding(dp(20),dp(8),dp(20),0) }
+        box.add(TextView(this).apply {
+            text = "Выбран " + DnsOptions.display(current) + "\nТолько для VPN на этом подключении. Выбранный сервер сможет получать DNS-запросы. Смена перезапустит активный VPN."
+        })
+        val dialog = AlertDialog.Builder(this).setTitle("DNS и IP")
+            .setNegativeButton("Отмена",null).setNeutralButton("Сравнить DNS",null).create()
+        for ((i,label) in labels.withIndex()) {
+            box.add(Button(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener {
+                    dialog.dismiss()
+                    if (i < options.size) applyDns(options[i])
+                    else {
+                        val input = EditText(this@MainActivity).apply {
+                            hint = "1.1.1.1, 1.0.0.1"
+                            setText(current)
+                            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        }
+                        val custom = AlertDialog.Builder(this@MainActivity).setTitle("Адреса DNS через запятую")
+                            .setView(input).setPositiveButton("Применить",null).setNegativeButton("Отмена",null).show()
+                        custom.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            val value = input.text.toString().split(',').joinToString(",") { it.trim() }
+                            if (value.isEmpty() || !DnsOptions.valid(value)) input.error = "Введите один или два разных IPv4"
+                            else { custom.dismiss(); applyDns(value) }
+                        }
+                    }
+                }
+            },4)
+        }
+        val scroller = ScrollView(this)
+        // Keep the choices reachable on compact displays.
+        scroller.addView(box)
+        dialog.setView(scroller)
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            if (!stable()) return@setOnClickListener
+            AlertDialog.Builder(this).setTitle("Сравнение DNS")
+                .setMessage("Отправить по два открытых запроса example.com напрямую по UDP/53 на адреса из списка, включая свои? Замер не меняет настройки и не проверяет видео или чаты.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Проверить") { _, _ ->
+                    if (stable()) {
+                        val button = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                        button.isEnabled = false
+                        button.text = "Проверка…"
+                        Thread {
+                            val result = runCatching { DnsOptions.compare(current) }.getOrDefault("Проверка прервана")
+                            runOnUiThread {
+                                if (dialog.isShowing && !isDestroyed && !isFinishing) {
+                                    button.isEnabled = true
+                                    button.text = "Сравнить DNS"
+                                    AlertDialog.Builder(this).setTitle("Ответы DNS · среднее время")
+                                        .setMessage(if (stable()) result else "Сеть или профиль изменились. Повторите замер.")
+                                        .setPositiveButton("ОК",null).show()
+                                }
+                            }
+                        }.start()
+                    }
+                }.show()
+        }
+    }
+
     private fun noBackupDialog() {
         val oldKey = StrategyStore.networkKey(this)
         AlertDialog.Builder(this).setTitle("Проверенных замен нет")
@@ -894,8 +978,12 @@ class MainActivity : Activity() {
             .setNegativeButton("Закрыть", null).show()
     }
 
-    private fun jointMessage() = if (SmartVpn.matches(this) && StrategyStore.priority(this) == Focus.JOINT)
-        SmartVpn.jointStatus else ""
+    private fun jointMessage(): String {
+        if (!SmartVpn.matches(this) || StrategyStore.priority(this) != Focus.JOINT) return ""
+        val note = if (StrategyStore.getSelectedPresetId(this) in StrategyStore.telegramFailures(this))
+            "Вы отметили сбой чатов Telegram" else ""
+        return listOf(note,SmartVpn.jointStatus).filter { it.isNotBlank() }.joinToString(" · ")
+    }
     private fun updateDiagStatus() {
         val wanted = StrategyStore.vpnScope(this)
         scopeView?.text = when (SmartVpn.state) {
@@ -1019,6 +1107,7 @@ class MainActivity : Activity() {
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val checkedSince = SmartVpn.since
+        val checkStart = SystemClock.elapsedRealtime()
         val checkedKey = StrategyStore.networkKey(this)
         val checkedProfile = if (port != null) SmartVpn.activePresetName else "не используется"
         val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
@@ -1049,6 +1138,11 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            if (port != null && captured == stamp() && StrategyStore.priority(this) == Focus.JOINT) {
+                val errors = SessionPolicy.postCheck(ProfileSafety.videoWeb(results[0].ok,results[2].ok,results[3].ok,results[4].ok),
+                    results[5].ok,results[6].ok)
+                SmartVpn.publishCheck(checkedSince,checkStart,errors)
+            }
             val details = DiagnosticsEngine.stageReport(port)
             val groupStatus = SessionPolicy.coverage(ProfileSafety.videoWeb(results[0].ok, results[2].ok, results[3].ok, results[4].ok), results[5].ok,
                 results[6].ok, results[7].statusCode in 200..399)
@@ -1057,7 +1151,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.23")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.24")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Исключения Telegram на этом подключении · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
@@ -1065,6 +1159,8 @@ class MainActivity : Activity() {
                 appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
                 appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
                 appendLine("Профиль: $checkedProfile")
+                appendLine("DNS для VPN · " + DnsOptions.label(StrategyStore.dns(this@MainActivity,checkedKey)) +
+                    " · диагностика использует системное разрешение имён")
                 appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
                 jointMessage().takeIf { it.isNotBlank() }?.let { appendLine(it) }
                 if (port != null) appendLine("Быстрый UDP: ${SmartVpn.activeFast}")
@@ -1335,7 +1431,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A23", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A24", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

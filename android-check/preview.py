@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview23"
+package = "io.github.baseuslab.smartzapret.preview24"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -88,6 +88,13 @@ try:
     wait("Только YouTube · TCP")
     wait("Только YouTube · Авто")
     tap("Отмена","android:id/button2")
+    tap("DNS и IP · Системный")
+    wait("Сравнить DNS")
+    tap("Свой DNS · один или два IPv4")
+    wait("Адреса DNS через запятую")
+    tap("Отмена","android:id/button2")
+    wait("DNS и IP · Системный")
+    print("DNS dialog and custom IPv4 cancel passed",flush=True)
     tap("Проверить видео")
     wait("Открыть YouTube")
     tap("Отмена","android:id/button2")

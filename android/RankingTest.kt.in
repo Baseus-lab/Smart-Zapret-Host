@@ -53,6 +53,24 @@ class RankingTest {
         assertTrue(MediaPhases(causes=listOf(2L,0L,0L,0L,0L,0L),paced=4L)
             .since(MediaPhases(paced=1L)).contains("пауз до 120 мс: 3"))
     }
+    @Test fun dnsInputAndFreshness() {
+        for (ip in DnsOptions.presets.values) assertTrue(DnsOptions.valid(ip))
+        assertTrue(DnsOptions.valid("192.168.1.1"))
+        for (ip in listOf("127.0.0.1","0.0.0.0","1.2.3.4,1.2.3.4","foo","1.2.3.256","10.10.10.10","8.8.8.8,","1.1.1.01","224.1.1.1"))
+            assertFalse(DnsOptions.valid(ip))
+        assertTrue(SessionPolicy.checkLabel("",120000L).contains("устарел"))
+        assertTrue(SessionPolicy.checkLabel("t.me",0L).contains("Сбой"))
+    }
+    @Test fun validatesDnsReply() {
+        val response = DnsOptions.query(33) + byteArrayOf(-64,12,0,1,0,1,0,0,0,60,0,4,93,0,0,1)
+        response[2] = -127
+        response[7] = 1
+        assertTrue(DnsOptions.accepts(response,response.size,33))
+        assertFalse(DnsOptions.accepts(response,response.size,34))
+        for (n in 0 until response.size) assertFalse(DnsOptions.accepts(response,n,33))
+        response[3]=3
+        assertFalse(DnsOptions.accepts(response,response.size,33))
+    }
     @Test fun finalRoundAndRecovery() {
         assertNull(best(Focus.JOINT,listOf(all,all,video)))
         assertNull(best(Focus.JOINT,listOf(all,all)))

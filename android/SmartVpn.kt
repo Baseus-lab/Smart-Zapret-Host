@@ -61,8 +61,20 @@ class SmartVpn : VpnService() {
             private set
         @Volatile var activePresetName = ""
             private set
-        @Volatile var jointStatus = ""
-            private set
+        private data class Status(val session: Long, val start: Long, val at: Long, val time: String, val errors: String)
+        @Volatile private var lastCheck: Status? = null
+        @Volatile private var checking = false
+        @Synchronized fun publishCheck(session: Long, start: Long, errors: String) {
+            if (state != State.ON || since != session || (lastCheck?.start ?: 0L) > start) return
+            val time = android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis()).toString()
+            lastCheck = Status(session,start,SystemClock.elapsedRealtime(),time,errors)
+            checking = false
+        }
+        val jointStatus: String get() {
+            val result = lastCheck
+            if (result == null || result.session != since) return if (checking) "Повторная проверка HTTPS…" else ""
+            return result.time + " · " + SessionPolicy.checkLabel(result.errors,SystemClock.elapsedRealtime()-result.at)
+        }
         @Volatile var lastError = ""
             private set
         const val STOP = "io.github.baseuslab.smartzapret.STOP"
@@ -202,7 +214,8 @@ class SmartVpn : VpnService() {
             if (!StrategyStore.ipv4Only(this)) {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
-            // Omitting addDnsServer keeps the default network's resolvers.
+            val dns = StrategyStore.dns(this,startKey)
+            if (dns.isNotEmpty()) dns.split(',').forEach { builder.addDnsServer(it) }
             check(activeKey == StrategyStore.networkKey(this) && sessionScope == StrategyStore.vpnScope(this) && optionsAtStart == StrategyStore.settings(this)) { "Сеть сменилась при запуске. Повторите подключение." }
             tunnel = builder.establish() ?: error("VPN permission revoked")
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
@@ -213,28 +226,30 @@ class SmartVpn : VpnService() {
             activeEarly = early
             activeScope = sessionScope
             readMedia = { mediaValue(it) }
-            jointStatus = ""
+            lastCheck = null
+            checking = false
             state = State.ON
             if (!only && StrategyStore.priority(this) == Focus.JOINT) {
                 val session = since
-                jointStatus = "Повторная проверка HTTPS…"
+                checking = true
+                val checkStart = SystemClock.elapsedRealtime()
                 recheck = scope.launch {
                     fun valid() = session == since && activePort == port && matches(this@SmartVpn) &&
                         StrategyStore.priority(this@SmartVpn) == Focus.JOINT
                     for (attempt in 1..2) {
                         delay(if (attempt == 1) 600L else 1200L)
-                        if (!valid()) return@launch
+                        if (!valid() || lastCheck != null) return@launch
                         val failures = try {
                             withContext(Dispatchers.IO) { DiagnosticsEngine.jointFailures(port) }
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) { "проверка прервана" }
-                        if (!valid()) return@launch
+                        if (!valid() || lastCheck != null) return@launch
                         if (failures.isEmpty()) {
-                            jointStatus = "После подключения · HTTPS YouTube и Telegram в порядке. Чаты не проверялись."
+                            publishCheck(session,checkStart,failures)
                             return@launch
                         }
                         if (attempt == 2) {
-                            jointStatus = "После подключения · сбой HTTPS: $failures. Проверьте запасной профиль."
+                            publishCheck(session,checkStart,failures)
                             android.widget.Toast.makeText(this@SmartVpn,jointStatus,android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
@@ -254,7 +269,8 @@ class SmartVpn : VpnService() {
             state = State.STOPPING
             recheck?.cancel()
             recheck = null
-            jointStatus = ""
+            lastCheck = null
+            checking = false
             readMedia = null
             activePort = 0
             stop.complete(Unit)

@@ -93,6 +93,11 @@ object ProfileSafety {
 
 // A persistent transport preference must never stand in for a live test.
 object SessionPolicy {
+    fun checkLabel(failures: String, age: Long): String {
+        if (age !in 0L..119999L) return "Результат устарел · нажмите «Проверить 12 узлов»"
+        return if (failures.isEmpty()) "HTTPS YouTube и Telegram отвечает · чаты не проверялись"
+            else "Сбой HTTPS · $failures"
+    }
     fun postCheck(yt: Boolean, web: Boolean, links: Boolean): String =
         listOfNotNull(if (!yt) "YouTube" else null, if (!web) "Telegram Web" else null,
             if (!links) "t.me" else null).joinToString(", ")
