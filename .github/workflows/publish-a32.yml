@@ -1,0 +1,39 @@
+name: Publish Android A32
+on:
+  push:
+    branches: [publish/android-a32]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.event.head_commit.message == 'Publish verified Android A32 from run 53135261188'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and verify tested build, publish and check assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.9.7-android.32
+          gh run download 53135261188 -n android-build
+          mv Smart-Zapret-Preview.apk Smart-Zapret-A32.apk
+          mv Smart-Zapret-Host-v2.9.7-android-source.zip Smart-Zapret-A32-source.zip
+          echo '91713f634c362e393f834bed3486dd819576b452401279b59bc8be9b3d272ae7  Smart-Zapret-A32.apk
+          165165b3b186bbeb6941ceaa2fc92bb8d54c202a0cb7d40393ac4592de0229f4  Smart-Zapret-A32-source.zip' | sha256sum -c -
+          zip -q Smart-Zapret-A32.zip Smart-Zapret-A32.apk
+          sha256sum Smart-Zapret-A32* > SHA256SUMS.txt
+          cat > notes.md <<'END'
+          **Android A32** · Для установки скачайте Smart-Zapret-A32.apk. В Smart-Zapret-A32.zip лежит тот же APK. Тестовая сборка подписана отладочным ключом и устанавливается отдельно от A31.
+
+          В разделе «Диагностика» появился экспериментальный режим «Все приложения · резерв 600 мс». Если начальный запрос QUIC повторяется спустя 600 мс без ответа, VPN сообщает приложению о недоступности порта. Переход на TCP зависит от приложения. Обычный режим остаётся по умолчанию.
+
+          В отчёте теперь есть подсказки при разнице в доступности IPv4 и IPv6. При потере IPv6 во время сеанса возможны сбои Telegram. Если параметры сети изменились, переподключите VPN. Ускорение запуска видео пока не подтверждено.
+
+          Проверены подпись APK, локальные сетевые тесты и переключение режимов на эмуляторе Android 15.
+          END
+          gh release create "$tag" --target 5abdeca2423759747ba31dbf06b3b7aac08d7d26 --latest=false --title 'Smart Zapret Host Android A32 — Резерв 600 мс и диагностика IPv6' --notes-file notes.md Smart-Zapret-A32* SHA256SUMS.txt
+          gh release download "$tag" -D verify
+          cd verify
+          sha256sum -c ../SHA256SUMS.txt
