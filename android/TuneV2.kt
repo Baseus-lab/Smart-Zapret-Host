@@ -8,12 +8,17 @@ import java.util.concurrent.*
 
 internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolean) {
     private val end = SystemClock.elapsedRealtime() + if (quick) 60000L else 180000L
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = Executors.newFixedThreadPool(6)
     private val addresses = linkedMapOf<String, InetAddress>()
     private val baseline = mutableSetOf<String>()
     private val controls = listOf("https://speed.cloudflare.com/__down?bytes=262144", "https://proof.ovh.net/files/1Mb.dat")
     private var reference: String? = null
     private var left = if (quick) 3 * 262144 else 10 * 262144
+    var payload = "нет замера"
+        private set
+    var stalls = 0
+        private set
+    fun available() = reference!=null && left>=262144
     fun remaining() = (end - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     fun close() { pool.shutdownNow() }
 
@@ -49,6 +54,10 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             log.add(key+" · "+result)
             if (result.startsWith("OK ")) good.add(key)
         }
+        val families = listOf("IPv4","IPv6").joinToString(" · ") { f ->
+            f+" "+NetworkReview.state(good.count { it.endsWith(f) }, work.keys.count { it.endsWith(f) })
+        }
+        log.add("TLS · "+families)
         if (port == null) baseline.addAll(good)
         if (!good.containsAll(baseline)) { log.add("Регрессия TLS · "+(baseline-good).joinToString()); return false }
         return good.isNotEmpty()
@@ -91,6 +100,8 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             return false
         } catch (e: Exception) {status=e.javaClass.simpleName;return false}
         finally {
+            if(status.startsWith("STALL_"))stalls++
+            payload=dest.host+" · "+status+" · "+bytes+" Б · 64/256 КиБ "+listOf(points[5],points[7]).joinToString("/") { if(it<0)"–" else it.toString() }+" мс"
             c.disconnect()
             log.add(dest.host+" · "+status+" · "+bytes+" Б · мс "+points.joinToString("/") { if(it<0)"–" else it.toString() })
         }
@@ -102,6 +113,7 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             Focus.MESSENGER -> listOf("web.telegram.org","t.me")
             Focus.CHAT -> listOf("discord.com")
             Focus.VIDEO -> listOf("www.youtube.com","i.ytimg.com")
+            Focus.BALANCED -> listOf("www.youtube.com","web.telegram.org","discord.com")
             else -> listOf("www.youtube.com","web.telegram.org")
         }
         val tasks=hosts.associateWith { h -> pool.submit(Callable { InetAddress.getAllByName(h).toList() }) }
@@ -115,9 +127,11 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
         }
         family(null,log)
         reference=controls.firstOrNull { transfer(it,null,log) }
+        log.add("Контроль V2 · без профиля · "+payload)
         if(reference==null)log.add("Контрольный объект недоступен. Автозамена отключена.")
     }
     fun verify(port: Int, log: MutableList<String>):Boolean {
+        payload="нет замера"
         val url=reference?:return false
         if(stop() || left<262144 || remaining()<1500L)return false
         return family(port,log) && transfer(url,port,log) && !stop() && remaining()>0

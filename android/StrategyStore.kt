@@ -265,6 +265,32 @@ object StrategyStore {
         prefs(context).edit().putString("pin_" + key, if (enabled) id else null).apply()
     }
 
+    // A topology hint can only reorder probes. Never migrate pins, manual settings or VPN scope.
+    private fun topology(context:Context,key:String):String? = runCatching {
+        if(key=="offline" || networkKey(context)!=key)return null
+        val cm=context.getSystemService(android.net.ConnectivityManager::class.java)
+        val n=cm.activeNetwork?:return null
+        val lp=cm.getLinkProperties(n)?:return null
+        val gateways=lp.routes.filter{it.isDefaultRoute}.mapNotNull{it.gateway?.hostAddress}.sorted()
+        val dns=lp.dnsServers.mapNotNull{it.hostAddress}.sorted()
+        if(gateways.isEmpty() && dns.isEmpty())return null
+        val sim=key.substringAfter("_sim","")
+        val tag=listOf(key.substringBefore('_'),sim,gateways,dns,priority(context).name,
+            getHostFilterMode(context).name,prefs(context).getLong("revision",0L)).joinToString("|")
+        java.security.MessageDigest.getInstance("SHA-256").digest(tag.toByteArray()).take(12)
+            .joinToString(""){ "%02x".format(it.toInt() and 255) }
+    }.getOrNull()
+
+    fun hint(context:Context,key:String):String? {
+        val h=topology(context,key)?:return null
+        val store=prefs(context)
+        val item=store.getString("hint_$h",null)?:return null
+        if(!NetworkReview.fresh(System.currentTimeMillis(),item.substringBefore(':').toLongOrNull()?:0L))return null
+        return item.substringAfter(':')
+    }
+    fun explicit(context:Context,key:String) = prefs(context).contains(KEY_ALT+"_"+key) || pinned(context,key)
+    fun summary(context:Context,key:String) = prefs(context).getString("summary_"+key,null)
+
     fun saveResult(context: Context, key: String, result: AutoPickResult): AutoPickResult {
         fun changed() = AutoPickResult(null,"Сеть изменилась. Результаты отброшены.",emptyList())
         if (key == "offline" || key != networkKey(context)) return changed()
@@ -276,6 +302,19 @@ object StrategyStore {
         val hold = ProfileGuard.hold(current, store.getString("pin_" + key, null), chosen?.id)
         val outcome = if (hold) result.copy(bestPreset = null,
             verdict = "Оставлен закреплённый ${getSelectedPreset(context).name}. Кандидат по HTTPS · ${chosen?.name}. Переключиться можно вручную.") else result
+        if(result.details.any{it.startsWith("AutoTune V2 ·")}) {
+            val applied = if(hold || chosen==null) current else chosen.id
+            val change = if(applied==current) "оставлен $current" else "$current → $applied"
+            val brief = result.details.filter { it.startsWith("Выбор V2 ·") || it.startsWith("Проверка V2 ·") ||
+                it.startsWith("Перенос V2 ·") || it.startsWith("Контроль V2 ·") }.joinToString("\n")
+            edit.putString("summary_"+key,"AutoTune V2 · $change\n"+brief)
+            if(!hold && chosen!=null)topology(context,key)?.let { h ->
+                val recent=(listOf(h)+store.getString("hint_order","").orEmpty().split(",")).filter{it.isNotBlank()}.distinct()
+                recent.drop(12).forEach{edit.remove("hint_$it")}
+                edit.putString("hint_order",recent.take(12).joinToString(","))
+                edit.putString("hint_$h",System.currentTimeMillis().toString()+":"+chosen.id)
+            }
+        }else edit.remove("summary_"+key)
         edit.putString("last_" + key, outcome.verdict + "\n\n" + outcome.details.joinToString("\n"))
         val label = if (hold) outcome.verdict else chosen?.let { "выбран ${it.name}" } ?: "победителя нет, оставлен ${getSelectedPreset(context).name}"
         val time = android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis())

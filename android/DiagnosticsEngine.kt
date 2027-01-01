@@ -262,6 +262,9 @@ object DiagnosticsEngine {
                 val results = probes.map { await(it) }
                 val fastest = results.mapIndexedNotNull { i,r -> r?.second?.let { i to it } }.minByOrNull { it.second }
                 buildString {
+                    fun outcomes(ip6:Boolean) = selected.indices.filter { (selected[it] is java.net.Inet6Address)==ip6 }
+                        .map { results[it]?.second!=null }
+                    appendLine(NetworkReview.families(host,outcomes(false),outcomes(true),only4))
                     append("$host · DNS $time мс")
                     if (selected.isEmpty()) append(" · нет подходящих адресов")
                     if (only4 && addresses.any { it is java.net.Inet6Address }) append(" · IPv6 пропущен по режиму VPN")
@@ -392,8 +395,12 @@ object DiagnosticsEngine {
         val focus = StrategyStore.priority(context)
         val rejected = focus.exclusions(StrategyStore.videoFailures(context), StrategyStore.telegramFailures(context))
         val eligible = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
+        val localKey=StrategyStore.networkKey(context)
+        val activeId = StrategyStore.getSelectedPresetId(context)
+        val preferred = if(v2) NetworkReview.candidate(activeId,StrategyStore.hint(context,localKey),
+            StrategyStore.explicit(context,localKey),eligible.map { it.id }) else activeId
         val presets = if (!quick && !v2) eligible else {
-            val ids = LocalSelection.order(eligible.map { it.id }, StrategyStore.getSelectedPresetId(context),
+            val ids = LocalSelection.order(eligible.map { it.id }, preferred,
                 StrategyStore.ranked(context,StrategyStore.networkKey(context)))
             ids.mapNotNull { id -> eligible.find { it.id==id } }
         }
@@ -421,13 +428,17 @@ object DiagnosticsEngine {
         val breakdown = ArrayList<String>()
 
         val tuning = if(v2) TuneV2(quick,isCancelled) else null
-        val activeId = StrategyStore.getSelectedPresetId(context)
+        if(preferred!=activeId)breakdown.add("Перенос V2 · повторная проверка $preferred по истории сети")
         try {
         if(tuning!=null){
             onProgress(AutoPickProgress(0,presets.size,"AutoTune V2","Прямая сеть · IPv4/IPv6 и 256 КиБ"))
             tuning.begin(focus,breakdown)
         }
         for ((index, preset) in presets.withIndex()) {
+            if(tuning!=null && !tuning.available()) {
+                breakdown.add("Контроль V2 · нет доступного объекта или исчерпан лимит трафика. Не проверено: "+(presets.size-index))
+                break
+            }
             if(tuning!=null && tuning.remaining()<3500L){ breakdown.add("Бюджет V2 исчерпан · не проверено: "+(presets.size-index)); break }
             if (isCancelled() || network == null || cm.activeNetwork != network) break
             onProgress(
@@ -502,7 +513,12 @@ object DiagnosticsEngine {
                     tuning.verify(port,breakdown)
                 } else false
                 if(accepted)qualified.add(rating)
-                if(tuning!=null)breakdown.add(if(accepted)"V2 · "+TunePolicy.score(rating)+"/100" else "V2 · не подтверждён")
+                if(tuning!=null) {
+                    val measured = samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()
+                    val data = if(measured) tuning.payload else "контроль пропущен"
+                    val score = if(accepted) TunePolicy.score(rating).toString()+"/100" else "не подтверждён"
+                    breakdown.add("Проверка V2 · "+preset.name.substringBefore(" ·")+" · "+score+" · HTTPS "+rating.passed+"/"+samples.size+" · "+data)
+                }
                 val total = samples.size
                 val note = if (samples.any { it.youtube && !it.page }) " · HTML плеера" else ""
                 val finalNote = if (focus == Focus.JOINT) when {
@@ -555,9 +571,16 @@ object DiagnosticsEngine {
             active
         }else first
         val chosen = presets.firstOrNull { it.id == best?.id }
+        if(tuning!=null) {
+            val currentScore=active?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
+            val candidateScore=best?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
+            breakdown.add(0,"Выбор V2 · до: $activeId ($currentScore) · рекомендация: "+(chosen?.id?:"нет")+" ($candidateScore)")
+            breakdown.add("Контроль V2 · паузы на 16–20 КиБ: "+tuning.stalls+" · только контрольные загрузки")
+        }
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
+            v2 && ranking.isEmpty() -> "V2 · нет подтверждённой замены. Проверьте результаты HTTPS и контрольной загрузки."
             ranking.isEmpty() && focus == Focus.JOINT ->
                 "Ни один профиль не прошёл два совместных раунда, включая последний. Оставлен ${StrategyStore.getSelectedPreset(context).name}. Проверьте исключения и результаты ниже."
             ranking.isEmpty() && rejected.isNotEmpty() ->

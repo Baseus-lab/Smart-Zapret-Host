@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun a38PartialPathsAndHints() {
+        assertTrue(NetworkReview.families("tg",listOf(false),listOf(true),false).contains("только IPv6"))
+        assertTrue(NetworkReview.families("yt",listOf(true,false),listOf(false),false).contains("частично 1/2"))
+        assertFalse(NetworkReview.families("tg",emptyList(),listOf(true),false).contains("только"))
+        assertFalse(NetworkReview.families("tg",listOf(true),listOf(false),true).contains("только"))
+        assertEquals("b",NetworkReview.candidate("a","b",false,listOf("a","b")))
+        assertEquals("a",NetworkReview.candidate("a","b",true,listOf("a","b")))
+        assertEquals("a",NetworkReview.candidate("a","b",false,listOf("a")))
+        assertTrue(NetworkReview.fresh(700L,500L))
+        assertFalse(NetworkReview.fresh(500L,700L))
+        assertFalse(NetworkReview.fresh(604800002L,1L))
+    }
     @Test fun v2Limits() {
         assertTrue(TunePolicy.stall(16384,3000L))
         assertTrue(TunePolicy.stall(20480,4000L))

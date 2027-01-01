@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private var action: TextView? = null
     private var duration: TextView? = null
     private var transport: TextView? = null
+    private var restoreNetwork: TextView? = null
     private var dns: TextView? = null
     private var hostsInfo: TextView? = null
     private var activeAltTitle: TextView? = null
@@ -577,6 +578,18 @@ class MainActivity : Activity() {
             setOnClickListener { showAltPickerDialog() }
         }, height = 42, weight = 1f, left = 10)
         stratCard.add(stratBtns, 12)
+        val reconnectAction = text("Переподключить для текущей сети",13,accent,true).apply {
+            gravity=Gravity.CENTER
+            background=shape(color(2),13)
+            visibility=View.GONE
+            setOnClickListener {
+                if(!autoPickRunning && SmartVpn.state==State.ON && !SmartVpn.matches(this@MainActivity) &&
+                    StrategyStore.networkKey(this@MainActivity)!="offline")
+                    restartVpnIfRunning("Применяем профиль текущей сети")
+            }
+        }
+        restoreNetwork=reconnectAction
+        stratCard.add(reconnectAction,8,42)
         root.add(stratCard, 14)
         root.add(text("Подключить Telegram", 15, accent, true).apply {
             gravity = Gravity.CENTER
@@ -669,6 +682,7 @@ class MainActivity : Activity() {
         val preset = StrategyStore.getSelectedPreset(this)
         activeAltTitle?.text = if (state == State.ON) SmartVpn.activePresetName else preset.name
         val joint = jointMessage()
+        restoreNetwork?.visibility = if(state==State.ON && !SmartVpn.matches(this)) View.VISIBLE else View.GONE
         activeAltSub?.text = if (state == State.ON && (!SmartVpn.matches(this)))
             "Сеть изменилась. Переподключитесь, чтобы применить выбранный профиль." else if (joint.isNotBlank()) joint else StrategyStore.grades(this)[preset.id]?.let { "Ваша оценка запуска · " + Playback.label(it) } ?: preset.subtitle
         hostsInfo?.text = StrategyStore.hostsSummary(this)
@@ -1584,6 +1598,10 @@ class MainActivity : Activity() {
                     appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
                     appendLine("Хосты · ${StrategyStore.hostsSummary(this@MainActivity)}")
                 }
+                StrategyStore.summary(this@MainActivity,checkedKey)?.let {
+                    appendLine("Последний подбор · отдельный замер для этой сети")
+                    appendLine(it)
+                }
                 appendLine("HTTPS · $modeNote")
                 appendLine(groupStatus)
                 appendLine(contextLine)
@@ -1693,7 +1711,7 @@ class MainActivity : Activity() {
             return
         }
         val v2 = CheckBox(this).apply {
-            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. Только веб-проверки. Снимите для режима A36."
+            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. Только веб-проверки. Снимите для классического подбора."
             isChecked = true
             setPadding(36,16,24,16)
         }
@@ -1743,6 +1761,10 @@ class MainActivity : Activity() {
             .setMessage(result.verdict + details).setPositiveButton("ОК", null)
         if (!restore && SmartVpn.state == State.OFF && result.bestPreset != null)
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
+        dialog.setNegativeButton("Копировать") { _,_ ->
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
+                ClipData.newPlainText("AutoTune A38",result.verdict+details))
+        }
         if (restore && result.bestPreset != null && StrategyStore.priority(this).videoPriority) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->
                 if (StrategyStore.getSelectedPresetId(this) == result.bestPreset.id) videoTrial()

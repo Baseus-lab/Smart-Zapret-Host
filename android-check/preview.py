@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview37"
+package = "io.github.baseuslab.smartzapret.preview38"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -69,6 +69,13 @@ try:
     tap("Диагностика")
     time.sleep(2)
     snap("diagnostics")
+    shell("am","force-stop",package)
+    shell("am","start","-W","-n",screen)
+    wait("Отключено")
+    tap("Автоподбор")
+    wait("Автоподбор стратегии")
+    snap("autotune-v2")
+    tap("Отмена","android:id/button2")
 
 except Exception:
     snap("failure")

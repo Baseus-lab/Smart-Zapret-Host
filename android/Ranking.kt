@@ -353,7 +353,7 @@ object LocalSelection {
     }
 
     fun compact(report: String): String {
-        val fields = listOf("Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
+        val fields = listOf("Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
             "IP в VPN ·", "Rust TLS ·", "Googlevideo TCP · соединений", "UDP/443 · первых",
             "TCP/443 IPv4 ·", "TCP/443 IPv6 ·", "UDP/443 до 64 КБ без", "Тест ", "Оценка видео",
             "YouTube · HTTPS ·", "Telegram · HTTPS ·", "Discord:", "Ответ HTTPS:", "Успешные проверки:",
@@ -368,4 +368,27 @@ internal object TunePolicy {
     fun score(r:Rating):Int = if(r.passed<2)0 else
         (r.passed*25 + 25 - (r.median.coerceIn(0L,5000L)/200L).toInt()).coerceIn(0,100)
     fun keep(active:Int, candidate:Int) = active>0 && candidate<active+8
+}
+
+internal object NetworkReview {
+    fun state(passed:Int, total:Int, skipped:Boolean=false):String = when {
+        skipped -> "пропущен"
+        total==0 -> "нет замера"
+        passed==0 -> "нет ответа 0/$total"
+        passed<total -> "частично $passed/$total"
+        else -> "OK $passed/$total"
+    }
+    fun families(host:String, v4:List<Boolean>, v6:List<Boolean>, only4:Boolean):String {
+        val a=v4.count { it }; val b=v6.count { it }
+        val warning=when {
+            only4 || v4.isEmpty() || v6.isEmpty() -> ""
+            a==0 && b>0 -> " · отвечает только IPv6"
+            b==0 && a>0 -> " · отвечает только IPv4"
+            else -> ""
+        }
+        return "Семейства · $host · IPv4 "+state(a,v4.size)+" · IPv6 "+state(b,v6.size,only4)+warning
+    }
+    fun candidate(active:String, saved:String?, explicit:Boolean, eligible:List<String>):String =
+        if(!explicit && saved!=null && saved in eligible) saved else active
+    fun fresh(now:Long, at:Long):Boolean = at>0L && now-at in 0L..604800000L
 }
