@@ -90,7 +90,17 @@ namespace SmartZapretHost
         {
             Palette theme = Array.Find(Themes, p => String.Equals(p.Id, themeId, StringComparison.OrdinalIgnoreCase));
             Swatch accent = Array.Find(Accents, a => String.Equals(a.Id, accentId, StringComparison.OrdinalIgnoreCase));
+            int rgb;
+            if (accent == null && accentId != null && System.Text.RegularExpressions.Regex.IsMatch(accentId, @"\A#[a-fA-F0-9]{6}\z") &&
+                Int32.TryParse(accentId.Substring(1), System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out rgb)) accent = Custom(rgb);
             Apply(theme ?? Themes[0], accent ?? Accents[0], false);
+        }
+
+        public static Swatch Custom(int rgb)
+        {
+            string code = "#" + rgb.ToString("X6");
+            return new Swatch(code, code, rgb);
         }
 
         public static void Apply(Palette theme, Swatch accent, bool animate)
@@ -99,6 +109,9 @@ namespace SmartZapretHost
             CurrentAccent = accent;
             int ms = animate && SystemParameters.ClientAreaAnimation ? 320 : 0;
             Color c = accent.Color;
+            if (accent.Id.StartsWith("#"))
+                while (c.R * .213 + c.G * .715 + c.B * .072 < 162)
+                    c = Mix(c, Colors.White, .12);
             Set(BgBase, theme.Base, ms);
             Set(BgSidebar, Mix(theme.Base, Colors.Black, 0.16), ms);
             Set(BgSurface, theme.Surface, ms);
@@ -283,6 +296,25 @@ namespace SmartZapretHost
             row.Children.Add(colors);
             row.Children.Add(label);
             Children.Add(row);
+            Button custom = UiFactory.SecondaryButton("＋  Свой цвет", 156, 36);
+            custom.HorizontalAlignment = HorizontalAlignment.Left;
+            custom.Margin = new Thickness(0, 10, 0, 0);
+            custom.Click += delegate {
+                using (var dialog = new System.Windows.Forms.ColorDialog())
+                {
+                    Color raw = UiTheme.CurrentAccent.Color;
+                    dialog.Color = System.Drawing.Color.FromArgb(raw.R, raw.G, raw.B);
+                    dialog.FullOpen = true;
+                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    UiTheme.Swatch chosen = UiTheme.Custom(dialog.Color.ToArgb() & 0xFFFFFF);
+                    foreach (RadioButton item in colors.Children) item.IsChecked = false;
+                    label.Text = chosen.Name;
+                    UiTheme.Apply(UiTheme.CurrentTheme, chosen, true);
+                    save();
+                    UiFactory.AnimatePageEnter(label);
+                }
+            };
+            Children.Add(custom);
             Children.Add(new Border { Background = UiTheme.BorderSubtle, Height = 1, Margin = new Thickness(0, 16, 0, 16) });
         }
 
@@ -1194,18 +1226,23 @@ namespace SmartZapretHost
         public static void AnimatePageEnter(UIElement element)
         {
             if (!SystemParameters.ClientAreaAnimation) return;
-            TranslateTransform tt = new TranslateTransform(0, 10);
-            element.RenderTransform = tt;
-            element.Opacity = 0;
-
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220));
-            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            DoubleAnimation slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220));
-            slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            element.BeginAnimation(UIElement.OpacityProperty, fade);
-            tt.BeginAnimation(TranslateTransform.YProperty, slide);
+            var group = new TransformGroup();
+            var scale = new ScaleTransform(1, 1);
+            var move = new TranslateTransform();
+            group.Children.Add(scale);
+            group.Children.Add(move);
+            element.RenderTransformOrigin = new Point(.5, .15);
+            element.RenderTransform = group;
+            element.Opacity = 1;
+            var duration = TimeSpan.FromMilliseconds(245);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var zoom = new DoubleAnimation(.985, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
+            move.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(12, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            element.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(0, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
         }
 
         public static void AnimateCardAppear(UIElement element, int delayMs)
@@ -1416,3 +1453,4 @@ namespace SmartZapretHost
         }
     }
 }
+
