@@ -4,6 +4,58 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun v6RouteWithoutAnAddressNeedsASecondLook() {
+        val missing = Routes(true,true,false,true,false,false)
+        fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r)
+        assertTrue(auto(missing).only4)
+        assertTrue(auto(missing).needsRecheck)
+        assertFalse(auto(missing.copy(route6=false)).needsRecheck)
+        assertFalse(auto(missing.copy(address6=true)).only4)
+        assertFalse(auto(missing.copy(nat64=true)).only4)
+        assertFalse(auto(missing.copy(dns6Only=true)).only4)
+        assertFalse(auto(missing.copy(route4=false)).only4)
+        assertFalse(auto(missing.copy(address4=false)).only4)
+        assertFalse(auto(null).only4)
+        assertFalse(IpPlan.choose(IpMode.DUAL,missing).only4)
+        assertFalse(IpPlan.choose(IpMode.V4,missing).needsRecheck)
+    }
+
+    @Test fun mixedIpv6BreakdownCanCoexistWithLargeUdpTransfers() {
+        val r = MediaPhases(families=listOf(10L,7L,7L,0L,192L,192L,150L,42L),
+            udp=listOf(9L,9L,0L,0L,0L,0L)).signals(MediaPhases(),46000L,false)
+        assertEquals(192L,r.failed6)
+        assertEquals(150L,r.timeouts6)
+        assertEquals(42L,r.unreachable6)
+        assertEquals(7L,r.timeouts4)
+        assertEquals(0L,r.silentUdp)
+        assertTrue(r.keepProfile(23000000L,6))
+        assertFalse(r.keepProfile(23000000L,0))
+        assertTrue(r.summary().contains("192"))
+        val dual = Routes(true,true,true,true,false,false)
+        val active = IpPlan.choose(IpMode.AUTO,dual)
+        assertTrue(r.mayTryV4(active,dual))
+        assertFalse(r.mayTryV4(active,null))
+        assertFalse(r.mayTryV4(active,dual.copy(nat64=true)))
+        assertFalse(r.mayTryV4(active,dual.copy(dns6Only=true)))
+        assertFalse(r.mayTryV4(active,dual.copy(address4=false)))
+        assertFalse(r.mayTryV4(IpPlan.choose(IpMode.V4,dual),dual))
+    }
+
+    @Test fun onlyClassifyCompleteAndConsistentFailures() {
+        fun signal(errors: Long, timeout: Long, unreachable: Long, udp6: Long = 0L) =
+            TrialSignals.measure(listOf(1L,0L,0L,0L,10L,errors,timeout,unreachable),
+                listOf(0L,0L,0L,udp6,udp6,0L),30000L,false)
+        assertFalse(signal(9L,7L,2L).severe)
+        assertFalse(signal(10L,7L,2L).severe)
+        assertFalse(signal(10L,8L,3L).severe)
+        assertEquals(10L,signal(10L,10L,0L).failed6)
+        assertEquals(10L,signal(10L,0L,10L).failed6)
+        assertFalse(signal(10L,8L,2L,1L).preferV4Test)
+        assertFalse(TrialSignals.measure(listOf(5L,5L,5L,0L,8L,8L,6L,2L),
+            List(6){0L},30000L,false).preferV4Test)
+        assertFalse(TrialSignals(timeouts4=7,attempts4=8).keepProfile(65536L,6))
+    }
+
     @Test fun autoRequiresAnUnambiguousIpv4OnlyNetwork() {
         val v4 = Routes(true,true,false,false,false,false)
         fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r).only4
@@ -11,7 +63,7 @@ class RankingTest {
         assertFalse(auto(null))
         assertFalse(auto(v4.copy(route4=false)))
         assertFalse(auto(v4.copy(address4=false)))
-        assertFalse(auto(v4.copy(route6=true)))
+        assertTrue(auto(v4.copy(route6=true)))
         assertFalse(auto(v4.copy(address6=true)))
         assertFalse(auto(v4.copy(address6=true,route6=true)))
         assertFalse(IpPlan.choose(IpMode.DUAL,v4).only4)
@@ -51,9 +103,9 @@ class RankingTest {
         val start = MediaPhases(families=listOf(5L,2L,1L,0L,7L,0L,0L,0L),udp=listOf(3L,3L,0L,0L,0L,0L))
         val end = MediaPhases(families=listOf(16L,12L,11L,0L,112L,105L,0L,105L),udp=listOf(21L,3L,0L,0L,0L,0L))
         val result = end.signals(start,24000L,false)
-        assertEquals(TrialSignals(105L,10L,11L,18L),result)
+        assertEquals(TrialSignals(105L,10L,11L,18L,preferV4Test=true),result)
         assertTrue(result.keepProfile(32768L,6))
-        assertFalse(result.keepProfile(65536L,6))
+        assertTrue(result.keepProfile(65536L,6))
         assertFalse(result.keepProfile(32768L,1))
         assertEquals(0L,end.signals(start,24000L,true).silentUdp)
         assertEquals(0L,end.signals(start,14999L,false).silentUdp)

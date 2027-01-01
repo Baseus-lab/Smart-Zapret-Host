@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090728')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.28"')
+replace(build, 'versionCode = 10', 'versionCode = 2090729')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.29"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview28"\n            resValue("string", "app_name", "Smart Zapret A28")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview29"\n            resValue("string", "app_name", "Smart Zapret A29")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")

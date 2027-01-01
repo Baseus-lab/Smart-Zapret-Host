@@ -41,7 +41,7 @@ data class Routes(val address4: Boolean, val route4: Boolean,
             addr && route -> "есть адрес и маршрут"
             !addr && !route -> "нет адреса и маршрута"
             !route -> "нет маршрута по умолчанию"
-            else -> "нет адреса"
+            else -> "маршрут есть, адреса нет"
         }
         return "Сеть до VPN · IPv4 · ${label(address4,route4)} · IPv6 · ${label(address6,route6)}" +
             (if (nat64) " · NAT64" else "") + (if (dns6Only) " · DNS только IPv6" else "")
@@ -49,6 +49,8 @@ data class Routes(val address4: Boolean, val route4: Boolean,
 }
 
 data class IpPlan(val mode: IpMode, val routes: Routes?, val only4: Boolean, val reason: String) {
+    // A default route may appear while the phone is still acquiring its address.
+    val needsRecheck get() = mode == IpMode.AUTO && only4 && routes?.route6 == true
     val effective get() = if (only4) "только IPv4" else "IPv4 и IPv6"
     val line get() = "IP в VPN · ${mode.label} → $effective · $reason"
     val report get() = line + "\n" + (routes?.summary() ?: "Сведения о маршрутах сети недоступны")
@@ -61,8 +63,8 @@ data class IpPlan(val mode: IpMode, val routes: Routes?, val only4: Boolean, val
                 mode == IpMode.V4 -> plan(true, "вручную")
                 routes == null -> plan(false, "нет данных о маршрутах")
                 routes.v6 -> plan(false, "есть маршрут IPv6")
-                routes.v4 && !routes.route6 && !routes.address6 ->
-                    plan(true, "сеть без маршрута и адреса IPv6")
+                routes.v4 && !routes.address6 ->
+                    plan(true, if (routes.route6) "маршрут IPv6 без адреса" else "нет адреса и маршрута IPv6")
                 else -> plan(false, "неполные данные о сети")
             }
         }
@@ -71,11 +73,17 @@ data class IpPlan(val mode: IpMode, val routes: Routes?, val only4: Boolean, val
 
 // Measurements refer to the selected VPN scope. They do not identify an app or a cause.
 data class TrialSignals(val unreachable6: Long = 0, val timeouts4: Long = 0,
-                        val attempts4: Long = 0, val silentUdp: Long = 0) {
-    val severe get() = unreachable6 > 0 || timeouts4 > 0 || silentUdp > 0
-    fun keepProfile(bytes: Long, rating: Int) = severe && bytes in 0L..65535L && rating in 2..6
+                        val attempts4: Long = 0, val silentUdp: Long = 0,
+                        val timeouts6: Long = 0, val preferV4Test: Boolean = false) {
+    val failed6 get() = unreachable6 + timeouts6
+    val severe get() = failed6 > 0 || timeouts4 > 0 || silentUdp > 0
+    // A large working UDP transfer cannot rule out a simultaneous TCP failure.
+    fun keepProfile(bytes: Long, rating: Int) = severe && bytes >= 0L &&
+        (bytes < 65536L || failed6 > 0L) && rating in 2..6
+    fun mayTryV4(active: IpPlan, current: Routes?) = preferV4Test && !active.only4 &&
+        current?.v4 == true && !current.keep6
     fun summary(): String = listOfNotNull(
-        if (unreachable6 > 0) "IPv6 · сеть недоступна во всех $unreachable6 попытках TCP/443" else null,
+        if (failed6 > 0) "IPv6 · все $failed6 попыток TCP/443 завершились ошибкой · таймауты $timeouts6 · сеть недоступна $unreachable6" else null,
         if (timeouts4 > 0) "IPv4 · таймауты TCP/443 в $timeouts4 из $attempts4 попыток" else null,
         if (silentUdp > 0) "UDP/443 · начато $silentUdp сеансов, за время теста первых ответов нет" else null
     ).joinToString("\n")
@@ -86,12 +94,15 @@ data class TrialSignals(val unreachable6: Long = 0, val timeouts4: Long = 0,
             for (i in listOf(0,4)) {
                 if (tcp[i+1] > tcp[i] || tcp[i+2] + tcp[i+3] > tcp[i+1]) return TrialSignals()
             }
-            val v6 = tcp[4] >= 8 && tcp[7] == tcp[4]
-            val v4 = tcp[0] >= 5 && tcp[2] * 5 >= tcp[0] * 4
+            val v6 = tcp[4] >= 8 && tcp[5] == tcp[4] && tcp[6] + tcp[7] == tcp[4]
+            val v4 = tcp[0] >= 5 && (tcp[2] * 5 >= tcp[0] * 4 ||
+                (v6 && tcp[2] * 3 >= tcp[0] * 2))
             val opened = udp[0] + udp[3]
             val silent = !forced && ms >= 15000L && opened >= 6 && udp[1] == 0L && udp[4] == 0L
-            return TrialSignals(if (v6) tcp[4] else 0L, if (v4) tcp[2] else 0L,
-                if (v4) tcp[0] else 0L, if (silent) opened else 0L)
+            val v4Answers = tcp[0] > tcp[1] || udp[1] > 0
+            return TrialSignals(if (v6) tcp[7] else 0L, if (v4) tcp[2] else 0L,
+                if (v4) tcp[0] else 0L, if (silent) opened else 0L,
+                if (v6) tcp[6] else 0L, v6 && v4Answers && udp[4] == 0L)
         }
     }
 }

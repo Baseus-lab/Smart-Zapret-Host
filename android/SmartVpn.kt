@@ -214,7 +214,14 @@ class SmartVpn : VpnService() {
             } else builder.addDisallowedApplication(packageName)
             // The service is excluded from the tunnel. Inspect the physical network before
             // establish(), never the fd00::1 address that we supply to Android ourselves.
-            val ip = IpPlan.choose(StrategyStore.ipMode(this,startKey),AndroidPath.read(this))
+            val mode = StrategyStore.ipMode(this,startKey)
+            val initial = IpPlan.choose(mode, AndroidPath.read(this))
+            val ip = if (initial.needsRecheck) {
+                // Re-read the same physical network before establishing the tunnel.
+                delay(350L)
+                if (stop.isCompleted) return stop.await()
+                IpPlan.choose(mode, AndroidPath.read(this))
+            } else initial
             if (!ip.only4) {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }

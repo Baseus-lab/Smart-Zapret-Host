@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/connectivity-2.9.7-28]
+    branches: [android/ip-fix-2.9.7-29]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

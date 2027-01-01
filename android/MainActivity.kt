@@ -111,7 +111,7 @@ class MainActivity : Activity() {
 
     private fun copyNote(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A28 · тест видео\n$value"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A29 · тест видео\n$value"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -156,14 +156,23 @@ class MainActivity : Activity() {
         val id = SmartVpn.sessionId
         val forced = StrategyStore.forceTcp(this)
         val signals = finish.phases.signals(t.media.phases,elapsed,forced)
+        val currentPath = AndroidPath.read(this)
+        val atStart = SmartVpn.activeIp
         val summary = buildString {
             appendLine("Сеанс VPN $id · ${nowLabel()} · ${SessionPolicy.group(t.stamp.network)}")
             appendLine("${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · ${StrategyStore.priority(this@MainActivity).title}")
             appendLine("DNS VPN · ${DnsOptions.label(StrategyStore.dns(this@MainActivity,t.stamp.network))}")
-            appendLine(SmartVpn.activeIp.report)
+            appendLine(atStart.report)
+            if (currentPath != null && currentPath != atStart.routes) {
+                appendLine(currentPath.summary().replace("Сеть до VPN","Сеть в конце теста"))
+                if (atStart.only4 != IpPlan.choose(atStart.mode,currentPath).only4)
+                    appendLine("Параметры сети изменились. Переподключите VPN, чтобы заново выбрать режим IP.")
+            }
             appendLine("Быстрый UDP ${SmartVpn.activeFast} · ранний резерв ${SmartVpn.activeEarly} · видео через TCP $forced")
             appendLine("Тест ${elapsed/1000} с · получено ${(end-t.bytes)/1024} КБ · учтён весь трафик VPN")
             if (signals.severe) appendLine(signals.summary())
+            if (signals.mayTryV4(atStart,currentPath))
+                appendLine("Можно сравнить с «Только IPv4». Успех по IPv4 для конкретного приложения не гарантирован.")
             appendLine(finish.since(t.media))
         }
         if (!ready() || t.stamp != stamp() || id != SmartVpn.sessionId) return
@@ -208,19 +217,27 @@ class MainActivity : Activity() {
                         else -> rejectCurrent()
                     }
                 }
-            }.setNegativeButton("Не оценивать", null).show()
+            }.setNegativeButton("Не оценивать") { _, _ ->
+                if (signals.failed6 > 0L && ready() && stamp() == t.stamp)
+                    showNetworkProblem(t.stamp, signals)
+            }.show()
     }
 
     private fun showNetworkProblem(original: TestStamp, signals: TrialSignals) {
-        val canTry = SmartVpn.activeScope == VpnScope.ALL && signals.silentUdp > 0
+        val try4 = signals.mayTryV4(SmartVpn.activeIp,AndroidPath.read(this))
+        val canTry = !try4 && SmartVpn.activeScope == VpnScope.ALL && signals.silentUdp > 0
         val message = buildString {
             appendLine(signals.summary())
-            appendLine("\nПолучено меньше 64 КБ. Профиль сохранён. По общим счётчикам нельзя определить, какое приложение столкнулось со сбоем.")
+            appendLine("\nПрофиль оставлен без изменений. Счётчики относятся ко всему трафику VPN.")
+            if (try4) appendLine("\nПо IPv4 были ответы. Для сравнения можно выбрать «Только IPv4» и повторить тест. Изменение режима перезапустит VPN.")
             if (canTry) append("\nРезерв TCP перезапустит VPN для всех приложений. При повторном запросе QUIC без ответа спустя 1,2 с приложение сможет перейти на TCP.")
         }
         val dialog = AlertDialog.Builder(this).setTitle("Проблемы подключения")
             .setMessage(message).setNegativeButton("Оставить",null)
             .setNeutralButton("Копировать") { _, _ -> copyVideoTrial() }
+        if (try4) dialog.setPositiveButton("Режим IP") { _, _ ->
+            if (ready() && original == stamp()) chooseIpMode(0)
+        }
         if (canTry) dialog.setPositiveButton("Резерв TCP") { _, _ ->
             if (original == stamp() && ready()) {
                 StrategyStore.setScope(this,VpnScope.RESERVE)
@@ -410,7 +427,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A28", 13, dim))
+        header.add(text("v2.9.7 · A29", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -790,7 +807,7 @@ class MainActivity : Activity() {
                 .setPositiveButton("ОК", null).show()
         }
         option("Режим IP · " + StrategyStore.ipMode(this).label) { chooseIpMode(scroll.scrollY) }
-        ctrl.add(text("Авто проверяет маршруты при запуске VPN. Только IPv4 отключает IPv6 для приложений в VPN. После смены сети переподключитесь.",12,dim),4)
+        ctrl.add(text("Авто проверяет адреса и маршруты при подключении. Если у сети есть IPv4, а адрес IPv6 ещё не появился, VPN повторно проверит маршрут IPv6. После смены сети переподключитесь.",12,dim),4)
 
         if (StrategyStore.getSelectedPresetId(this) == "alt10_tls") {
             ctrl.add(Switch(this).apply {
@@ -1442,7 +1459,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.28")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.29")
                 appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
                 if (id == null) {
                     appendLine("VPN Smart Zapret выключен · проверка без профиля")
@@ -1730,7 +1747,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A28", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A29", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
