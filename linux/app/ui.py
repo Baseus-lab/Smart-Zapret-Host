@@ -3,6 +3,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+from tkinter import colorchooser
 import tkinter.font as tkfont
 
 import core
@@ -45,6 +46,7 @@ class Panel:
         self.scroll = tk.Scrollbar(root, command=self.output.yview, takefocus=False)
         self.output.configure(yscrollcommand=self.scroll.set)
         self.page, self.focus, self.targets = 0, -1, []
+        self.marker, self.motion_timer = 0.0, None
         self.palette, self.timer = self.colors(), None
         self.service = ("—", "—", "unknown", "")
         self.net = ([], [], None)
@@ -91,7 +93,18 @@ class Panel:
         self.root.after(1000, self.tick)
 
     def colors(self):
-        return core.THEMES[self.settings["theme"]] + (core.ACCENTS[self.settings["accent"]],)
+        raw = self.settings["accent"]
+        ink = core.ACCENTS.get(raw, raw)
+        while sum(int(ink[i:i+2],16)*w for i,w in ((1,.213),(3,.715),(5,.072))) < 162:
+            ink = blend(ink, "#ffffff", .12)
+        return core.THEMES[self.settings["theme"]] + (ink,)
+
+    def custom_color(self):
+        raw = self.settings["accent"]
+        _, color = colorchooser.askcolor(color=core.ACCENTS.get(raw, raw),
+                                        title="Свой цвет", parent=self.root)
+        if color:
+            self.choose("accent", color.upper())
 
     def preferred(self):
         return self.override or self.settings["service"]
@@ -127,7 +140,17 @@ class Panel:
         fade()
 
     def navigate(self, page):
+        if self.motion_timer is not None:
+            self.root.after_cancel(self.motion_timer)
+        origin, start = self.marker, time.monotonic()
+        def glide():
+            t = min(1., (time.monotonic()-start)/.22)
+            self.marker = page + (origin-page)*(1-t)**3
+            self.canvas.coords("nav_mark", 16*self.s, (104+50*self.marker)*self.s,
+                               16*self.s, (123+50*self.marker)*self.s)
+            self.motion_timer = self.root.after(16, glide) if t < 1 else None
         self.page, self.focus = page, -1
+        self.motion_timer = self.root.after(16, glide)
         self.notice = ""
         self.draw()
         if page == 2:
@@ -292,7 +315,9 @@ class Panel:
             color = self.accent if i == self.page else DIM
             if i == self.page:
                 self.rect(14, y, 182, 41, blend(self.bg, color, .13))
-                self.rect(14, y+11, 3, 19, color)
+                c.create_line(16*self.s, (104+50*self.marker)*self.s, 16*self.s,
+                              (123+50*self.marker)*self.s, width=3*self.s, fill=color,
+                              capstyle="round", tags="nav_mark")
             seg = []
             for point in ICONS[i] + (None,):
                 if point:
@@ -407,9 +432,13 @@ class Panel:
             else:
                 self.circle(x, 357, 17, color)
             self.target(x-23, 334, 46, 46, lambda value=key: self.choose("accent", value))
+        self.button(746, 338, 182, "＋  Свой цвет", self.custom_color,
+                    selected=self.settings["accent"].startswith("#"))
+        self.label(746, 390, self.accent.upper() + "  ·  на экране", 12, self.accent)
         self.label(239, 427, "Служба Linux и доступ", 16, WHITE, True)
         for i, key in enumerate(("auto",) + core.NAMES):
             self.button(239+153*i, 455, 143, "Авто" if i==0 else key,
                         lambda value=key: self.choose("service", value), not self.busy, self.preferred()==key)
         pk_label = "Без пароля: Вкл" if self.polkit_ok else "Без пароля (polkit)"
         self.button(698, 455, 230, pk_label, lambda: self.refresh("polkit_toggle"), not self.busy, self.polkit_ok)
+

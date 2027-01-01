@@ -62,7 +62,8 @@ def load():
         if isinstance(data, dict):
             for key, allowed in (("theme", THEMES), ("accent", ACCENTS), ("scale", SCALES),
                                  ("service", ("auto",) + NAMES)):
-                if isinstance(data.get(key), str) and data[key] in allowed:
+                if isinstance(data.get(key), str) and (
+                        data[key] in allowed or (key == "accent" and re.fullmatch(r"#[a-fA-F0-9]{6}", data[key]))):
                     settings[key] = data[key]
     except (ValueError, OSError):
         pass
@@ -460,3 +461,4 @@ def stop_tg_proxy():
     except OSError:
         pass
     return True, "TG WS Proxy остановлен."
+
