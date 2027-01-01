@@ -23,12 +23,6 @@ enum class HostFilterMode(val prefValue: String, val label: String) {
     }
 }
 
-enum class VpnScope(val label: String, val config: String) {
-    ALL("Все приложения", "local-tunnel.yml"),
-    AUTO("Только YouTube · Авто", "youtube-auto.yml"),
-    TCP("Только YouTube · TCP", "youtube-tcp.yml")
-}
-
 object StrategyStore {
     private const val PREFS = "strategy"
     private const val KEY_ALT = "selected_alt"
@@ -141,9 +135,22 @@ object StrategyStore {
         return true
     }
 
-    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + networkKey(context), false)
-    fun setIpv4Only(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
+    fun ipMode(context: Context, key: String = networkKey(context)): IpMode {
+        val store = prefs(context)
+        return IpMode.parse(store.getString("ipMode_" + key, null))
+            ?: if (store.getBoolean("ipv4_" + key,false)) IpMode.V4 else IpMode.AUTO
+    }
+    fun setIpMode(context: Context, key: String, mode: IpMode): Boolean {
+        if (key == "offline" || networkKey(context) != key) return false
+        remember(context,key)
+        prefs(context).edit().putString("ipMode_" + key,mode.name).apply()
+        return true
+    }
+    fun ipPlan(context: Context, key: String = networkKey(context)): IpPlan {
+        val mode = ipMode(context,key)
+        if (SmartVpn.state == SmartVpn.State.ON && SmartVpn.activeKey == key &&
+            SmartVpn.activeIp.mode == mode) return SmartVpn.activeIp
+        return IpPlan.choose(mode,AndroidPath.read(context))
     }
 
     fun vpnScope(context: Context): VpnScope {
@@ -152,12 +159,8 @@ object StrategyStore {
     }
     fun setScope(context: Context, scope: VpnScope) =
         prefs(context).edit().putString("scope_" + networkKey(context), scope.name).apply()
-    fun isolated(context: Context) = vpnScope(context) != VpnScope.ALL
-    fun forceTcp(context: Context) = when (vpnScope(context)) {
-        VpnScope.ALL -> mediaTcp(context)
-        VpnScope.AUTO -> false
-        VpnScope.TCP -> true
-    }
+    fun isolated(context: Context) = vpnScope(context).youtubeOnly
+    fun forceTcp(context: Context) = vpnScope(context).forced(mediaTcp(context))
     fun fastPref(context: Context) = prefs(context).getBoolean("fast_" + networkKey(context), true)
     fun setFastPref(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("fast_" + networkKey(context), enabled).apply()
@@ -192,7 +195,7 @@ object StrategyStore {
     }
 
     fun settings(context: Context): String = listOf(
-        getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipv4Only(context),
+        getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipMode(context).name,
         getHostFilterMode(context).name, dns(context), fastUdp(context), earlyTcp(context), prefs(context).getLong("revision", 0L)
     ).joinToString("|")
     private val processId = java.util.UUID.randomUUID().toString()
@@ -242,7 +245,6 @@ object StrategyStore {
                 it.startsWith(suffix) || it.startsWith("tgBad_" + suffix) ||
                 it.startsWith("slow_" + suffix) || it.startsWith("grades_" + suffix) }
                 .forEach { edit.remove(it) }
-            context.getSharedPreferences("appearance",Context.MODE_PRIVATE).edit().remove("lastTrial_" + stale).apply()
         }
         edit.putString("recent",keys.take(12).joinToString(",")).apply()
     }
@@ -335,7 +337,7 @@ object StrategyStore {
     fun confirm(context: Context, key: String, grade: Int) {
         val preset = getSelectedPreset(context)
         if (key != networkKey(context) || preset.isCustom) return
-        val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name, fastPref(context), earlyPref(context), alt1Pref(context)).joinToString(",")
+        val value = listOf(preset.id, mediaTcp(context), ipMode(context,key).name, vpnScope(context).name, fastPref(context), earlyPref(context), alt1Pref(context)).joinToString(",")
         val tag = failureKey(context, key)
         remember(context,key)
         prefs(context).edit().putString("pin_" + key,preset.id).putStringSet("grades_" + tag, without(context,tag,preset.id) + (preset.id + ":" + grade))
@@ -350,9 +352,10 @@ object StrategyStore {
         if (!savedMode.startsWith("failed_" + key + "_dns" + dns(context,key) + "_")) return false
         val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
         if (fields.size !in 4..7 || builtInPresets.none { it.id == fields[0] }) return false
+        val ip = IpMode.parse(fields[2]) ?: return false
         prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
             .putBoolean("media_" + key, fields[1].toBoolean())
-            .putBoolean("ipv4_" + key, fields[2].toBoolean())
+            .putString("ipMode_" + key, ip.name)
             .putBoolean("fast_" + key, fields.getOrNull(4)?.toBoolean() ?: false)
             .putBoolean("early_" + key, fields.getOrNull(5)?.toBoolean() ?: false)
             .putBoolean("a1_" + key, fields.getOrNull(6)?.toBoolean() ?: false)
@@ -361,8 +364,9 @@ object StrategyStore {
     }
 
     private fun failureKey(context: Context, key: String) =
-        ProfileSafety.failureKey(key + "_dns" + dns(context,key), forceTcp(context), ipv4Only(context)) + when (vpnScope(context)) {
+        ProfileSafety.failureKey(key + "_dns" + dns(context,key), forceTcp(context), ipPlan(context,key).only4) + "_" + ipMode(context,key).name + when (vpnScope(context)) {
             VpnScope.ALL -> if (fastMode(context)) "_quick" else ""
+            VpnScope.RESERVE -> if (fastMode(context)) "_reserveQuick" else "_reserve"
             VpnScope.TCP -> "_yt"
             VpnScope.AUTO -> if (fastMode(context)) "_autoQuick" else "_auto"
         } + (if (earlyMode(context)) "_early" else "") +
@@ -387,18 +391,18 @@ object StrategyStore {
     }
 
     data class Saved(val name: String, val preset: AltPreset, val dns: String, val scope: VpnScope,
-                     val focus: Focus, val tcp: Boolean, val ipv4: Boolean, val fast: Boolean,
+                     val focus: Focus, val tcp: Boolean, val ip: IpMode, val fast: Boolean,
                      val early: Boolean, val alt1: Boolean) {
         val summary get() = "${preset.name}\n${scope.label} · ${focus.title}\nDNS · ${DnsOptions.display(dns)}\n" +
-            "Видео через TCP · ${if (scope == VpnScope.TCP || scope == VpnScope.ALL && tcp) "да" else "нет"}" +
-            "\nТолько IPv4 · ${if (ipv4) "да" else "нет"}"
+            "Видео через TCP · ${if (scope.forced(tcp)) "да" else "нет"}" +
+            "\nРежим IP · ${ip.label}"
     }
 
     fun snapshot(context: Context, key: String, name: String): Saved? {
         val preset = getSelectedPreset(context)
         if (key == "offline" || preset.isCustom) return null
         return Saved(name,preset,dns(context,key),vpnScope(context),priority(context),mediaTcp(context),
-            ipv4Only(context),fastPref(context),earlyPref(context),alt1Pref(context))
+            ipMode(context,key),fastPref(context),earlyPref(context),alt1Pref(context))
             .takeIf { key == networkKey(context) }
     }
     fun slot(context: Context, i: Int): Saved? {
@@ -408,12 +412,12 @@ object StrategyStore {
         val preset = builtInPresets.find { it.id == fields[0] } ?: return null
         return runCatching {
             Saved(store.getString("name$i",null).orEmpty(),preset,fields[1],VpnScope.valueOf(fields[2]),Focus.valueOf(fields[3]),
-                fields[4].toBooleanStrict(),fields[5].toBooleanStrict(),fields[6].toBooleanStrict(),
+                fields[4].toBooleanStrict(),requireNotNull(IpMode.parse(fields[5])),fields[6].toBooleanStrict(),
                 fields[7].toBooleanStrict(),fields[8].toBooleanStrict())
         }.getOrNull()
     }
     fun writeSlot(context: Context, i: Int, s: Saved?) {
-        val value = s?.run { listOf(preset.id,dns,scope.name,focus.name,tcp,ipv4,fast,early,alt1).joinToString("|") }
+        val value = s?.run { listOf(preset.id,dns,scope.name,focus.name,tcp,ip.name,fast,early,alt1).joinToString("|") }
         prefs(context).edit().putString("slot$i",value).putString("name$i",s?.name).apply()
     }
     fun loadSlot(context: Context, key: String, saved: Saved): Boolean {
@@ -423,7 +427,7 @@ object StrategyStore {
             .putString(KEY_ALT + "_" + key,saved.preset.id).putString("pin_" + key,saved.preset.id)
             .putString("dns_" + key,saved.dns).putString("scope_" + key,saved.scope.name)
             .putString("focus_" + key,saved.focus.name).putBoolean("media_" + key,saved.tcp)
-            .putBoolean("ipv4_" + key,saved.ipv4).putBoolean("fast_" + key,saved.fast)
+            .putString("ipMode_" + key,saved.ip.name).putBoolean("fast_" + key,saved.fast)
             .putBoolean("early_" + key,saved.early).putBoolean("a1_" + key,saved.alt1)
             .remove("rank_" + key).remove("revert_" + key).remove("winner_" + key)
         if (networkKey(context) != key) return false

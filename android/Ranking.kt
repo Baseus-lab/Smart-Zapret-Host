@@ -151,6 +151,9 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val families: List<Long> = List(8) { 0L },
                   private val udp: List<Long> = List(6) { 0L }) {
     init { require(udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
+    fun signals(start: MediaPhases, elapsedMs: Long, forced: Boolean): TrialSignals =
+        TrialSignals.measure(families.indices.map { families[it]-start.families[it] },
+            udp.indices.map { udp[it]-start.udp[it] },elapsedMs,forced)
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
         val q = quick.indices.map { quick[it] - start.quick[it] }

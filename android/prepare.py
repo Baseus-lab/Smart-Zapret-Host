@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090727')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.27"')
+replace(build, 'versionCode = 10', 'versionCode = 2090728')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.28"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview27"\n            resValue("string", "app_name", "Smart Zapret A27")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview28"\n            resValue("string", "app_name", "Smart Zapret A28")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -97,7 +97,7 @@ replace(udp, "  err = udp_send(pcb, p);", """  err = udp_send(pcb, p);
   if (err == ERR_OK) pcb->smart_answered = 1;""")
 replace(udp, "void\nudp_input(", """#include "initial.h"
 #include <time.h>
-/* 0 normal, 1 YouTube TCP, 2 YouTube Auto, 3 QUIC Initial only. */
+/* 0 normal, 1 YouTube TCP, 2 delayed (YouTube or all apps), 3 QUIC Initial only. */
 int smart_udp_mode;
 static int smart_quic_start(const struct pbuf *p) {
   unsigned char header[5];
@@ -130,6 +130,7 @@ replace(udp, "  udp_debug_print(udphdr);", """  udp_debug_print(udphdr);
 replace(udp, "  if (for_us) {", "  if (for_us || reject_now) {")
 replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && LWIP_ICMP6
     if ((reject_now || (smart_udp_mode == 2 && dest == 443 && !broadcast &&
+        lwip_ntohs(udphdr->len) == p->tot_len &&
         !ip_addr_ismulticast(ip_current_dest_addr()) && smart_stalled(pcb, p))) &&
         !pbuf_header_force(p, (s16_t)ip_current_header_tot_len())) {
       __atomic_fetch_add(&smart_rejected, 1, __ATOMIC_RELAXED);

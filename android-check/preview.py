@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview27"
+package = "io.github.baseuslab.smartzapret.preview28"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -87,7 +87,18 @@ try:
     tap("Активно · Все приложения  ▾","Активно · Все приложения ▾")
     wait("Только YouTube · TCP")
     wait("Только YouTube · Авто")
-    tap("Отмена","android:id/button2")
+    tap("Все приложения · резерв TCP")
+    time.sleep(3)
+    wait("Активно · Все приложения · резерв TCP  ▾","Активно · Все приложения · резерв TCP ▾")
+    switch = wait("Видео через TCP")
+    assert switch["checked"]=="false" and switch["enabled"]=="false",switch
+    snap("reserve")
+    tap("Активно · Все приложения · резерв TCP  ▾","Активно · Все приложения · резерв TCP ▾")
+    tap("Все приложения")
+    time.sleep(3)
+    wait("Активно · Все приложения  ▾","Активно · Все приложения ▾")
+    assert wait("Видео через TCP")["enabled"]=="true"
+    print("A28 all-app delayed fallback and restore passed",flush=True)
     tap("DNS и IP · Системный")
     wait("Сравнить DNS")
     tap("История DNS")
@@ -221,6 +232,18 @@ try:
     wait("Снять защиту")
     tap("Закрыть")
     print("A27 comparison, profile lock and saved settings restore passed",flush=True)
+    reveal("Режим IP · Авто")
+    tap("Режим IP · Авто")
+    wait("Только IPv4")
+    snap("ip-mode")
+    tap("IPv4 и IPv6")
+    time.sleep(2)
+    reveal("Режим IP · IPv4 и IPv6")
+    tap("Режим IP · IPv4 и IPv6")
+    tap("Авто")
+    time.sleep(2)
+    reveal("Режим IP · Авто")
+    print("A28 IP mode selection passed",flush=True)
 except Exception:
     snap("failure")
     print(shell("dumpsys","connectivity")[:2600])

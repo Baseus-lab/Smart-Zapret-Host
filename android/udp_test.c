@@ -10,7 +10,7 @@ extern int smart_udp_mode;
 extern unsigned smart_rejected, smart_shared;
 static struct netif tunnel;
 static struct udp_pcb *sessions[16];
-static int initial;
+static int initial, short_len;
 static unsigned opened, received, errors, expected;
 
 static err_t out4(struct netif *n, struct pbuf *p, const ip4_addr_t *a) {
@@ -59,7 +59,7 @@ static void packet(int v6, int server, int port, int source, unsigned slot) {
         b[12]=10; b[15]=1; b[16]=203; b[18]=113; b[19]=server;
     }
     b[h]=source>>8; b[h+1]=source; b[h+2]=port>>8; b[h+3]=port;
-    b[h+4]=4; b[h+5]=184;
+    b[h+4]=4; b[h+5]=short_len ? 183 : 184;
     if (initial) {
         b[h+8] = v6 ? 0xd0 : 0xc0;
         unsigned char version[] = {0x6b,0x33,0x43,0xcf};
@@ -114,6 +114,9 @@ int main(void) {
         packet(v, 20, 443, 45000, base);
         assert(sessions[base]->smart_waiting);
         sessions[base]->smart_first_ms -= 1500;
+        short_len = 1;
+        packet(v, 20, 443, 45000, base);
+        short_len = 0;
         initial = 0;
         packet(v, 20, 443, 45000, base);
         initial = 1;
@@ -124,7 +127,7 @@ int main(void) {
         sessions[base+1]->smart_first_ms -= 9000;
         packet(v, 21, 443, 45000, base+1);
     }
-    assert(opened == 12 && received == 222 && errors == 4 && smart_rejected == 4);
+    assert(opened == 12 && received == 224 && errors == 4 && smart_rejected == 4);
     smart_udp_mode = 3;
     for (int v=0; v<=1; v++) {
         unsigned base = opened;
@@ -140,7 +143,7 @@ int main(void) {
         packet(v, 42, 443, 45500, base);
         smart_udp_mode = 3;
     }
-    assert(opened == 16 && received == 228 && errors == 26 && smart_rejected == 26);
+    assert(opened == 16 && received == 230 && errors == 26 && smart_rejected == 26);
     puts("UDP flow test passed: immediate ICMP, relay isolation, normal forwarding, IPv4 + IPv6, QUIC v1 and v2 retries, answered and expired sessions");
     return 0;
 }

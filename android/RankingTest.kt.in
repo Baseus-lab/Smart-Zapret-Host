@@ -4,6 +4,84 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun autoRequiresAnUnambiguousIpv4OnlyNetwork() {
+        val v4 = Routes(true,true,false,false,false,false)
+        fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r).only4
+        assertTrue(auto(v4))
+        assertFalse(auto(null))
+        assertFalse(auto(v4.copy(route4=false)))
+        assertFalse(auto(v4.copy(address4=false)))
+        assertFalse(auto(v4.copy(route6=true)))
+        assertFalse(auto(v4.copy(address6=true)))
+        assertFalse(auto(v4.copy(address6=true,route6=true)))
+        assertFalse(IpPlan.choose(IpMode.DUAL,v4).only4)
+        assertTrue(IpPlan.choose(IpMode.V4,v4.copy(route6=true,address6=true)).only4)
+        assertEquals(IpMode.V4,IpMode.parse("true"))
+        assertEquals(IpMode.DUAL,IpMode.parse("false"))
+        assertEquals(IpMode.AUTO,IpMode.parse("AUTO"))
+        assertNull(IpMode.parse("unknown"))
+    }
+
+    @Test fun keepIpv6WhenRequiredForReachability() {
+        val v4 = Routes(true,true,false,false,false,false)
+        for (r in listOf(v4.copy(nat64=true),v4.copy(dns6Only=true),
+                Routes(false,false,true,true,false,false))) {
+            for (mode in IpMode.values()) assertFalse(IpPlan.choose(mode,r).only4)
+        }
+    }
+
+    @Test fun reserveReusesDelayedPolicyWithoutNarrowingTheVpn() {
+        assertFalse(VpnScope.RESERVE.youtubeOnly)
+        assertTrue(VpnScope.AUTO.youtubeOnly)
+        assertTrue(VpnScope.TCP.youtubeOnly)
+        assertFalse(VpnScope.ALL.youtubeOnly)
+        for (manual in listOf(true,false)) {
+            assertFalse(VpnScope.RESERVE.forced(manual))
+            assertEquals("youtube-auto.yml",VpnScope.RESERVE.config(manual,false))
+            assertEquals("youtube-auto-fast.yml",VpnScope.RESERVE.config(manual,true))
+            assertEquals("youtube-tcp.yml",VpnScope.TCP.config(manual,false))
+            assertEquals(VpnScope.AUTO.config(manual,false),VpnScope.RESERVE.config(manual,false))
+        }
+        assertEquals("all-quic-tcp.yml",VpnScope.ALL.config(true,false))
+        assertEquals("local-tunnel.yml",VpnScope.ALL.config(false,false))
+        assertEquals("alt10-fast.yml",VpnScope.ALL.config(false,true))
+    }
+
+    @Test fun detectWidespreadFailuresSeparatelyWithinOneTrial() {
+        val start = MediaPhases(families=listOf(5L,2L,1L,0L,7L,0L,0L,0L),udp=listOf(3L,3L,0L,0L,0L,0L))
+        val end = MediaPhases(families=listOf(16L,12L,11L,0L,112L,105L,0L,105L),udp=listOf(21L,3L,0L,0L,0L,0L))
+        val result = end.signals(start,24000L,false)
+        assertEquals(TrialSignals(105L,10L,11L,18L),result)
+        assertTrue(result.keepProfile(32768L,6))
+        assertFalse(result.keepProfile(65536L,6))
+        assertFalse(result.keepProfile(32768L,1))
+        assertEquals(0L,end.signals(start,24000L,true).silentUdp)
+        assertEquals(0L,end.signals(start,14999L,false).silentUdp)
+        assertFalse(start.signals(end,24000L,false).severe)
+        assertFalse(end.signals(start,600001L,false).severe)
+    }
+
+    @Test fun repliesAndSmallSamplesDoNotTriggerRecovery() {
+        val result = MediaPhases(families=listOf(3L,2L,2L,0L,12L,0L,0L,0L),
+            udp=listOf(10L,10L,0L,0L,0L,0L)).signals(MediaPhases(),59000L,false)
+        assertFalse(result.severe)
+        assertFalse(result.keepProfile(32L,6))
+        assertFalse(TrialSignals.measure(listOf(4L,4L,4L,0L,7L,7L,0L,7L),
+            listOf(5L,0L,0L,0L,0L,0L),15000L,false).severe)
+        assertFalse(TrialSignals.measure(listOf(10L,7L,7L,0L,8L,7L,0L,7L),
+            listOf(18L,0L,0L,1L,1L,0L),60000L,false).severe)
+    }
+
+    @Test fun vpnNotesNeverAttachChatFeedbackToAnotherConnection() {
+        val test = VpnNote("old","trial").update("old",telegram="checked")
+        assertEquals("trial\n\nchecked",test.forSession("old"))
+        assertEquals("",test.forSession(null))
+        assertEquals("",test.forSession("new"))
+        assertEquals("other",test.update("new",test="other").display())
+        assertEquals("only chat",test.update("new",telegram="only chat").display())
+        assertEquals("next\n\nchecked",test.update("old",test="next").display())
+    }
+
     @Test fun protectionIsSpecificToTheCurrentSelection() {
         assertTrue(ProfileGuard.hold("alt2","alt2","alt8"))
         assertFalse(ProfileGuard.hold("alt2",null,"alt8"))

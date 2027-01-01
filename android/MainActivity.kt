@@ -70,7 +70,6 @@ class MainActivity : Activity() {
     private var reportStamp: TestStamp? = null
     private var scopeView: TextView? = null
     private var trial: Trial? = null
-    private var outcome: Pair<TestStamp, String>? = null
     private data class Trial(val stamp: TestStamp, val started: Long, val bytes: Long, val media: MediaSnapshot)
     private fun stamp() = TestStamp(StrategyStore.networkKey(this), SmartVpn.state.name,
         SmartVpn.since, StrategyStore.settings(this), StrategyStore.priority(this).name)
@@ -86,8 +85,8 @@ class MainActivity : Activity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Проверить видео")
-            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим новые подключения и поступление данных после пауз. Время до первого кадра оцениваете вы. Для сравнения смотрите от 15 с. Оценки до 2 с при получении от 64 КБ закрепят профиль. Редкие подвисания Shorts можно отметить без переключения.\n\n" +
-                if (SmartVpn.activeScope == VpnScope.ALL) "В этом режиме учитывается трафик всех приложений." else "В VPN сейчас только YouTube.")
+            .setMessage("Откройте новый ролик или несколько Shorts и вернитесь сюда. Замерим новые подключения и поступление данных после пауз. Время до первого кадра оцениваете вы. Смотрите от 15 с. Последний тест сохраняется на телефоне даже без оценки. Оценки до 2 с при получении от 64 КБ закрепят профиль. Редкие подвисания Shorts можно отметить без переключения.\n\n" +
+                if (!SmartVpn.activeScope.youtubeOnly) "В этом режиме учитывается трафик всех приложений." else "В VPN сейчас только YouTube.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Открыть YouTube") { _, _ ->
                 if (ready()) {
@@ -101,15 +100,47 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun nowLabel() = android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()).toString()
+    private fun lastTest() = VpnNote(prefs.getString("vpnTrialId",null).orEmpty(),
+        prefs.getString("vpnTrial",null).orEmpty(),prefs.getString("vpnChats",null).orEmpty())
+
+    private fun rememberTest(note: VpnNote) {
+        prefs.edit().putString("vpnTrialId",note.session).putString("vpnTrial",note.video)
+            .putString("vpnChats",note.chats).apply()
+    }
+
+    private fun copyNote(value: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A28 · тест видео\n$value"))
+        Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
+    }
+
     private fun copyVideoTrial() {
-        val text = outcome?.takeIf { it.first == stamp() }?.second
-        if (text == null) {
-            Toast.makeText(this, "Сначала нажмите «Проверить видео» и вернитесь из YouTube", Toast.LENGTH_LONG).show()
+        val note = lastTest()
+        if (SmartVpn.matches(this) && note.forSession(SmartVpn.sessionId).isNotBlank()) copyNote(note.display())
+        else lastTestDialog()
+    }
+
+    private fun lastTestDialog() {
+        val note = lastTest()
+        val dialog = AlertDialog.Builder(this).setTitle("Последний тест VPN")
+            .setNegativeButton("Закрыть",null)
+        if (note.video.isBlank()) {
+            dialog.setMessage("Нет замеров. Подключитесь, нажмите «Проверить видео» и вернитесь из YouTube.").show()
             return
         }
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A27 · тест видео\n$text"))
-        Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
+        val value = "Сохранённый замер VPN · настройки на момент теста\n" + note.display()
+        dialog.setMessage(value).setPositiveButton("Копировать") { _, _ -> copyNote(value) }
+            .setNeutralButton("Удалить") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Удалить сохранённый замер?")
+                    .setMessage("Оценки в сравнении профилей и настройки сохранятся.")
+                    .setPositiveButton("Удалить") { _, _ ->
+                        if (lastTest() == note) {
+                            rememberTest(VpnNote(""))
+                            clearReport()
+                        }
+                    }.setNegativeButton("Отмена",null).show()
+            }.show()
     }
 
     private fun finishTrial() {
@@ -122,22 +153,37 @@ class MainActivity : Activity() {
             return
         }
         val finish = SmartVpn.mediaSnapshot()
-        val summary = "${SessionPolicy.group(t.stamp.network)} · ${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · быстрый UDP ${SmartVpn.activeFast} · ранний резерв ${SmartVpn.activeEarly} · видео через TCP ${StrategyStore.forceTcp(this)} · только IPv4 ${StrategyStore.ipv4Only(this)} · тест ${elapsed / 1000} с · получено ${(end - t.bytes)/1024} КБ\n" + finish.since(t.media)
+        val id = SmartVpn.sessionId
+        val forced = StrategyStore.forceTcp(this)
+        val signals = finish.phases.signals(t.media.phases,elapsed,forced)
+        val summary = buildString {
+            appendLine("Сеанс VPN $id · ${nowLabel()} · ${SessionPolicy.group(t.stamp.network)}")
+            appendLine("${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · ${StrategyStore.priority(this@MainActivity).title}")
+            appendLine("DNS VPN · ${DnsOptions.label(StrategyStore.dns(this@MainActivity,t.stamp.network))}")
+            appendLine(SmartVpn.activeIp.report)
+            appendLine("Быстрый UDP ${SmartVpn.activeFast} · ранний резерв ${SmartVpn.activeEarly} · видео через TCP $forced")
+            appendLine("Тест ${elapsed/1000} с · получено ${(end-t.bytes)/1024} КБ · учтён весь трафик VPN")
+            if (signals.severe) appendLine(signals.summary())
+            appendLine(finish.since(t.media))
+        }
+        if (!ready() || t.stamp != stamp() || id != SmartVpn.sessionId) return
         clearReport()
-        outcome = t.stamp to (summary + " · без оценки")
+        fun saveResult(label: String) {
+            rememberTest(VpnNote(id).update(id,summary + "Оценка видео · $label",SmartVpn.chatFeedback))
+        }
+        saveResult("без оценки")
         val labels = TrialRow.labels
         AlertDialog.Builder(this).setTitle("Как прошло воспроизведение?")
             .setItems(labels) { _, i ->
                 if (ready() && stamp() == t.stamp) {
                     clearReport()
-                    outcome = t.stamp to (summary + " · оценка: " + labels[i])
-                    prefs.edit().putString("lastTrial_" + t.stamp.network,
-                        android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()).toString() +
-                        " · " + summary + " · оценка: " + labels[i]).apply()
+                    saveResult(labels[i])
                     val preset = StrategyStore.getSelectedPreset(this)
                     val key = t.stamp.network
                     StrategyStore.recordTrial(this,key,preset.id,(elapsed/1000).toInt(),i,t.media,finish)
-                    if (preset.isCustom) {
+                    if (signals.keepProfile(end - t.bytes,i)) {
+                        showNetworkProblem(t.stamp, signals)
+                    } else if (preset.isCustom) {
                         Toast.makeText(this, "Оценка добавлена в диагностику", Toast.LENGTH_SHORT).show()
                     } else when (i) {
                         0, 1 -> {
@@ -163,6 +209,48 @@ class MainActivity : Activity() {
                     }
                 }
             }.setNegativeButton("Не оценивать", null).show()
+    }
+
+    private fun showNetworkProblem(original: TestStamp, signals: TrialSignals) {
+        val canTry = SmartVpn.activeScope == VpnScope.ALL && signals.silentUdp > 0
+        val message = buildString {
+            appendLine(signals.summary())
+            appendLine("\nПолучено меньше 64 КБ. Профиль сохранён. По общим счётчикам нельзя определить, какое приложение столкнулось со сбоем.")
+            if (canTry) append("\nРезерв TCP перезапустит VPN для всех приложений. При повторном запросе QUIC без ответа спустя 1,2 с приложение сможет перейти на TCP.")
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Проблемы подключения")
+            .setMessage(message).setNegativeButton("Оставить",null)
+            .setNeutralButton("Копировать") { _, _ -> copyVideoTrial() }
+        if (canTry) dialog.setPositiveButton("Резерв TCP") { _, _ ->
+            if (original == stamp() && ready()) {
+                StrategyStore.setScope(this,VpnScope.RESERVE)
+                restartVpnIfRunning(VpnScope.RESERVE.label)
+                page(false)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun chooseIpMode(y: Int) {
+        val original = stamp()
+        val key = original.network
+        val old = StrategyStore.ipMode(this,key)
+        val options = IpMode.values()
+        AlertDialog.Builder(this).setTitle("Режим IP при подключении")
+            .setSingleChoiceItems(options.map { it.label }.toTypedArray(),old.ordinal) { d,i ->
+                d.dismiss()
+                val choice = options[i]
+                val plan = IpPlan.choose(choice,AndroidPath.read(this))
+                if (choice == IpMode.V4 && !plan.only4) {
+                    Toast.makeText(this,"Сети может требоваться IPv6. Настройки оставлены без изменений.",Toast.LENGTH_LONG).show()
+                } else if (original == stamp() && !autoPickRunning && !diagRunning &&
+                    SmartVpn.state !in listOf(State.STARTING,State.STOPPING) &&
+                    (choice != old || (SmartVpn.state == State.ON && plan.only4 != SmartVpn.activeIp.only4)) &&
+                    StrategyStore.setIpMode(this,key,choice)) {
+                        restartVpnIfRunning(plan.line)
+                        page(false,y)
+                }
+            }.setNegativeButton("Отмена",null).show()
     }
 
     private fun rejectCurrent() {
@@ -322,7 +410,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A27", 13, dim))
+        header.add(text("v2.9.7 · A28", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -541,7 +629,7 @@ class MainActivity : Activity() {
         headRow.add(modeLbl, left = 8)
         ctrl.add(headRow)
 
-        val summaryLbl = text("Баланс требует успеха двух из трёх сервисов. Проверяется HTTPS, без воспроизведения видео и входа в чаты.", 12, dim)
+        val summaryLbl = text("HTTPS проверяет связь. Видео и чаты оцениваются отдельно. При выключенном VPN профиль не проверяется.", 12, dim)
         diagSummaryLabel = summaryLbl
         ctrl.add(summaryLbl, 6)
         scopeView = text("", 13, accent, true).apply {
@@ -559,7 +647,7 @@ class MainActivity : Activity() {
         }, 8, 42)
         ctrl.add(Switch(this).apply {
             text = "Видео через TCP"
-            isEnabled = !StrategyStore.isolated(this@MainActivity)
+            isEnabled = StrategyStore.vpnScope(this@MainActivity) == VpnScope.ALL
             setTextColor(white)
             isChecked = StrategyStore.forceTcp(this@MainActivity)
             setOnCheckedChangeListener { button, enabled ->
@@ -572,7 +660,13 @@ class MainActivity : Activity() {
                 }
             }
         }, 12, 48)
-        ctrl.add(text("В режиме «Все приложения» VPN сразу возвращает ошибку для начальных пакетов QUIC на UDP/443. Это влияет на все приложения в VPN. Если стало хуже, выключите этот режим.", 12, dim), 4)
+        val scope = StrategyStore.vpnScope(this)
+        val help = when {
+            scope.delayed -> "QUIC разрешён. При повторной попытке без ответа спустя 1,2 с VPN вернёт ошибку. Переход на TCP зависит от приложения."
+            scope == VpnScope.TCP -> "Только YouTube в VPN. UDP/443 сразу отклоняется."
+            else -> "«Видео через TCP» сразу отклоняет запуск QUIC. Для ожидания ответа выберите «Все приложения · резерв TCP» в меню режима VPN."
+        }
+        ctrl.add(text(help, 12, dim), 4)
 
         val pickBtn = text(if (autoPickRunning) "Остановить автоподбор" else "Подобрать стратегию (Авто)", 14, color(0), true).apply {
             gravity = Gravity.CENTER
@@ -638,6 +732,7 @@ class MainActivity : Activity() {
         ctrl.add(text("Считаются зашифрованные ответы TCP при видимом имени Googlevideo. Ноль возможен при QUIC или скрытом имени. Это не счётчик воспроизведения.", 12, dim), 6)
         ctrl.add(text("Режим меняется вверху. В режимах «Только YouTube» остальные приложения идут напрямую. Выбор привязан к текущему подключению.", 12, dim), 6)
         option("Сравнить профили") { compareProfiles() }
+        option("Последний тест VPN") { lastTestDialog() }
         option("Рабочие настройки") { workingOptions(scroll.scrollY) }
         ctrl.add(text("Здесь можно закрепить профиль и сохранить набор для повторного подключения. Запоминаются последние 20 оценок на подключение.",12,dim),6)
         option("Сбросить исключения видео") {
@@ -694,20 +789,8 @@ class MainActivity : Activity() {
                 .setMessage(StrategyStore.lastReport(this) ?: "В этой сети подбора ещё не было.")
                 .setPositiveButton("ОК", null).show()
         }
-        ctrl.add(Switch(this).apply {
-            text = "Только IPv4"
-            isChecked = StrategyStore.ipv4Only(this@MainActivity)
-            setTextColor(white)
-            setOnCheckedChangeListener { button, enabled ->
-                if (autoPickRunning || diagRunning) {
-                    button.isChecked = StrategyStore.ipv4Only(this@MainActivity)
-                } else {
-                    StrategyStore.setIpv4Only(this@MainActivity, enabled)
-                    restartVpnIfRunning("Режим IP изменён")
-                }
-            }
-        }, 8, 46)
-        ctrl.add(text("На время проверки отключает IPv6 для всех приложений в VPN. Верните переключатель назад, если сеть работает хуже. На IPv6-only сетях не включайте.", 12, dim), 4)
+        option("Режим IP · " + StrategyStore.ipMode(this).label) { chooseIpMode(scroll.scrollY) }
+        ctrl.add(text("Авто проверяет маршруты при запуске VPN. Только IPv4 отключает IPv6 для приложений в VPN. После смены сети переподключитесь.",12,dim),4)
 
         if (StrategyStore.getSelectedPresetId(this) == "alt10_tls") {
             ctrl.add(Switch(this).apply {
@@ -994,8 +1077,13 @@ class MainActivity : Activity() {
             return
         }
         StrategyStore.telegramFeedback(this,snapshot.network,id,failed)
+        val session = SmartVpn.sessionId
+        val feedback = "Чаты Telegram · оценка пользователя · " + nowLabel() + if (failed) " · не работают" else " · работают"
+        SmartVpn.chatFeedback = feedback
+        val note = lastTest()
+        if (note.session == session) rememberTest(note.update(session,telegram=feedback))
         clearReport()
-        Toast.makeText(this, if (failed) "Сбой Telegram отмечен" else "Исключение Telegram снято", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (failed) "Сбой Telegram отмечен" else "Отмечено, что чаты работают", Toast.LENGTH_SHORT).show()
     }
 
     private fun dnsHistory() = prefs.getString("dnsRuns", "").orEmpty().lines().mapNotNull { DnsOptions.decode(it) }
@@ -1157,8 +1245,10 @@ class MainActivity : Activity() {
 
     private fun jointMessage(): String {
         if (!SmartVpn.matches(this) || StrategyStore.priority(this) != Focus.JOINT) return ""
-        val note = if (StrategyStore.getSelectedPresetId(this) in StrategyStore.telegramFailures(this))
-            "Вы отметили сбой чатов Telegram" else ""
+        val note = SmartVpn.chatFeedback.ifBlank {
+            if (StrategyStore.getSelectedPresetId(this) in StrategyStore.telegramFailures(this))
+                "Ранее вы отметили сбой чатов Telegram" else ""
+        }
         val video = VideoPolicy.label(StrategyStore.getSelectedPresetId(this),
             StrategyStore.slow(this),StrategyStore.videoFailures(this))
         return listOf(note,video,SmartVpn.jointStatus).filter { it.isNotBlank() }.joinToString("\n")
@@ -1182,8 +1272,12 @@ class MainActivity : Activity() {
             }
         }
         val vpnOn = SmartVpn.state == State.ON && SmartVpn.activePort > 0
-        diagModeLabel?.text = if (vpnOn) "Через ByeDPI" else "Напрямую"
-        diagModeLabel?.setTextColor(if (vpnOn) okGreen else dim)
+        diagModeLabel?.text = when (SmartVpn.state) {
+            State.STARTING, State.STOPPING -> "Подождите…"
+            State.ON -> if (SmartVpn.matches(this)) "Через ByeDPI" else "Сеть сменилась"
+            else -> "Без VPN"
+        }
+        diagModeLabel?.setTextColor(if (vpnOn && SmartVpn.matches(this)) okGreen else dim)
     }
 
     private fun selectAltPreset(presetId: String, scrollY: Int = 0) {
@@ -1289,15 +1383,25 @@ class MainActivity : Activity() {
         }
         clearReport()
         val captured = stamp()
-        val videoResult = outcome?.takeIf { it.first == captured }?.second
-        val previous = prefs.getString("lastTrial_" + captured.network, null)
         diagRunning = true
         val port = SmartVpn.activePort.takeIf { SmartVpn.state == State.ON && it > 0 }
         val checkedSince = SmartVpn.since
         val checkStart = SystemClock.elapsedRealtime()
-        val checkedKey = StrategyStore.networkKey(this)
+        val checkedKey = captured.network
         val checkedProfile = if (port != null) SmartVpn.activePresetName else "не используется"
-        val modeNote = if (port != null) "через ByeDPI" else "напрямую (VPN выкл.)"
+        val modeNote = if (port != null) "через ByeDPI" else "без Smart Zapret"
+        val id = if (port != null) SmartVpn.sessionId else null
+        val saved = if (id == null) null else lastTest().takeIf { id == it.session }
+        val before = if (port != null) SmartVpn.mediaReport(detail = true) else ""
+        val routeNow = AndroidPath.read(this)
+        val effective = if (port == null) null else SmartVpn.activeIp
+        val routeChanged = effective != null && routeNow != null &&
+            effective.only4 != IpPlan.choose(effective.mode,routeNow).only4
+        val captureTime = nowLabel()
+        if (captured != stamp() || (port == null && captured.state == State.ON.name)) {
+            diagRunning = false
+            return
+        }
         diagSummaryLabel?.text = "Проверка 12 адресов ($modeNote)…"
         DiagnosticsEngine.targets.forEach { t ->
             serviceBadges[t.label]?.apply { text = "Проверка…"; setTextColor(accent) }
@@ -1330,7 +1434,7 @@ class MainActivity : Activity() {
                     results[5].ok,results[6].ok)
                 SmartVpn.publishCheck(checkedSince,checkStart,errors)
             }
-            val details = DiagnosticsEngine.stageReport(port)
+            val details = DiagnosticsEngine.stageReport(port,effective?.only4 == true)
             val groupStatus = SessionPolicy.coverage(ProfileSafety.videoWeb(results[0].ok, results[2].ok, results[3].ok, results[4].ok), results[5].ok,
                 results[6].ok, results[7].statusCode in 200..399)
             val okCount = results.count { it.ok }
@@ -1338,27 +1442,36 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.27")
-                appendLine("Защита от автозамены · " + if (StrategyStore.pinned(this@MainActivity)) "включена" else "выключена")
-                appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
-                    android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
-                appendLine("Исключения Telegram на этом подключении · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
-                appendLine("Приоритет: ${StrategyStore.priority(this@MainActivity).title}")
-                appendLine("Видео через TCP: ${StrategyStore.forceTcp(this@MainActivity)}")
-                appendLine("Только IPv4 в VPN: ${StrategyStore.ipv4Only(this@MainActivity)}")
-                appendLine("Профиль: $checkedProfile")
-                appendLine("DNS для VPN · " + DnsOptions.label(StrategyStore.dns(this@MainActivity,checkedKey)) +
-                    " · диагностика использует системное разрешение имён")
-                appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
-                jointMessage().takeIf { it.isNotBlank() }?.let { appendLine(it) }
-                if (port != null) appendLine("Быстрый UDP: ${SmartVpn.activeFast}")
-                if (port != null) appendLine("Ранний резерв TCP · ALT10: ${SmartVpn.activeEarly}")
-                appendLine(SmartVpn.mediaReport(detail = true))
-                if (port != null && SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
-                    appendLine("QUIC v1/v2 · локальный отказ для Initial на UDP/443. Переход на TCP зависит от приложения.")
-                appendLine("Тест видео · " + (videoResult ?: "нет оценки в этом сеансе"))
-                if (videoResult == null && previous != null)
-                    appendLine("Прошлый тест на этом подключении (архив) · $previous")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.28")
+                appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
+                if (id == null) {
+                    appendLine("VPN Smart Zapret выключен · проверка без профиля")
+                    appendLine("Результат не оценивает работу VPN. Сохранённый замер доступен отдельно в «Последний тест VPN».")
+                    appendLine("DNS · системный")
+                } else {
+                    appendLine("Сеанс VPN $id · $checkedProfile")
+                    appendLine("Защита от автозамены · " + if (StrategyStore.pinned(this@MainActivity)) "включена" else "выключена")
+                    appendLine("Приоритет · ${StrategyStore.priority(this@MainActivity).title}")
+                    appendLine("Видео через TCP · ${StrategyStore.forceTcp(this@MainActivity)}")
+                    appendLine(effective?.routes?.summary() ?: "Маршруты до VPN неизвестны")
+                    if (routeChanged) appendLine("Маршруты изменились после запуска. Переподключите VPN для повторного выбора IP.")
+                    appendLine("DNS VPN · " + DnsOptions.label(StrategyStore.dns(this@MainActivity,checkedKey)) +
+                        " · проверка HTTPS использует системное разрешение имён")
+                    appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
+                    appendLine("Быстрый UDP · ${SmartVpn.activeFast} · ранний резерв TCP · ${SmartVpn.activeEarly}")
+                    if (SmartVpn.activeScope.delayed) appendLine("Резерв TCP · повторный QUIC Initial без ответа спустя 1,2 с")
+                    if (SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
+                        appendLine("QUIC · локальный отказ для Initial на UDP/443")
+                    appendLine("Счётчики VPN до начала ручной проверки 12 узлов")
+                    appendLine(before)
+                    appendLine(SmartVpn.chatFeedback.ifBlank { "Чаты Telegram · нет оценки в этом сеансе" })
+                    appendLine(saved?.video ?: "Видео · нет замера в этом сеансе")
+                    appendLine("Отклонены для видео · " + StrategyStore.videoFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
+                    appendLine("Исключения Telegram · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
+                    appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
+                    appendLine("Хосты · ${StrategyStore.hostsSummary(this@MainActivity)}")
+                }
+                appendLine("HTTPS · $modeNote")
                 appendLine(groupStatus)
                 val pageResult = results[4]
                 val html = when {
@@ -1367,16 +1480,11 @@ class MainActivity : Activity() {
                     else -> "главная HTML"
                 }
                 appendLine("YouTube · $html · лента приложения не проверялась · обложка: " + if (results[2].ok) "получена" else "сбой")
-                appendLine("Видео на этом подключении · " + Playback.label(StrategyStore.grades(this@MainActivity)[StrategyStore.getSelectedPresetId(this@MainActivity)]))
-                appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
-                appendLine("Отдельные замеры до первого адреса каждого узла")
+                appendLine("Системный DNS · до одного адреса каждого семейства на узел")
                 appendLine(details)
-                appendLine("Отклонены для видео: " + StrategyStore.videoFailures(this@MainActivity).joinToString())
-                appendLine("Режим проверки: $modeNote")
-                appendLine("Хосты: ${StrategyStore.hostsSummary(this@MainActivity)}")
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
                 appendLine("Успешные проверки: $okCount из ${results.size} · отдельно HTTP 404/405: ${results.count { it.statusCode == 404 || it.statusCode == 405 }}")
-                appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проходит весь путь приложения через VPN. Запуск видео оценивает пользователь. Чаты не проверялись.")
+                appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проверяет загрузку видео и чаты в приложениях.")
                 results.forEach { appendLine("${it.label}: ${it.summary}") }
             }
             runOnUiThread {
@@ -1423,11 +1531,13 @@ class MainActivity : Activity() {
         }
         diagRunning = true
         Toast.makeText(this, "Проверяю сеть, DNS и сервисы…", Toast.LENGTH_SHORT).show()
+        val original = stamp()
         Thread {
-            val report = DiagnosticsEngine.explainProblems(applicationContext)
+            val report = runCatching { DiagnosticsEngine.explainProblems(applicationContext) }
+                .getOrDefault("Проверка прервана. Запустите её ещё раз.")
             runOnUiThread {
                 diagRunning = false
-                if (!isDestroyed) {
+                if (!isDestroyed && original == stamp()) {
                     AlertDialog.Builder(this)
                         .setTitle("Что не так?")
                         .setMessage(report)
@@ -1620,7 +1730,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A27", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A28", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

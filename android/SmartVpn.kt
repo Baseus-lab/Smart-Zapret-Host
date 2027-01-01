@@ -22,6 +22,11 @@ class SmartVpn : VpnService() {
         @Volatile var activeEarly = false
             private set
         @Volatile var activeFast = false
+        @Volatile var chatFeedback = ""
+        @Volatile var sessionId = ""
+            private set
+        @Volatile var activeIp = IpPlan.choose(IpMode.AUTO,null)
+            private set
         @Volatile var activeScope = VpnScope.ALL
             private set
         @Volatile private var activeOptions = ""
@@ -44,7 +49,7 @@ class SmartVpn : VpnService() {
                 "\nGooglevideo TCP · первых ответов ${read(4)} из ${read(0)} · ≥1 с: ${read(5)} · максимум ${read(6)} мс" +
                 "\nЛимит ожидания очереди TCP · ${read(7)} раз (все сайты)" +
                 "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум среди ответивших ${stats[8]} мс · пока без ответа ${SessionPolicy.noReply(stats[5], stats[6])}" +
-                "\nUDP/443 · новых направлений с общего порта: ${stats[9]}" + if (!detail) "" else (
+                "\nUDP/443 · новых направлений с общего порта: ${stats[9]}\n${activeIp.line}" + if (!detail) "" else (
                     "\nСоединения TCP/443 · попыток с результатом ${read(8)} · ошибок ${read(9)} · ≥1 с: ${read(10)} · максимум ${read(11)} мс" +
                     "\nTCP · первых ответов в очереди (все порты) ${read(15)}" +
                     "\nGooglevideo TCP до 64 КБ · ${read(12)} соединений · ≥1 с: ${read(13)} · максимум ${read(14)} мс" +
@@ -150,15 +155,10 @@ class SmartVpn : VpnService() {
         val startKey = StrategyStore.networkKey(this)
         val optionsAtStart = StrategyStore.settings(this)
         val sessionScope = StrategyStore.vpnScope(this)
-        val only = sessionScope != VpnScope.ALL
+        val only = sessionScope.youtubeOnly
         val early = StrategyStore.earlyTcp(this)
         val quick = StrategyStore.fastUdp(this)
-        val config = File(cacheDir, when {
-            !only && StrategyStore.mediaTcp(this) -> "all-quic-tcp.yml"
-            quick && sessionScope == VpnScope.AUTO -> "youtube-auto-fast.yml"
-            quick -> "alt10-fast.yml"
-            else -> sessionScope.config
-        })
+        val config = File(cacheDir, sessionScope.config(StrategyStore.mediaTcp(this),quick))
         val ready = CompletableDeferred<Unit>()
         try {
             val loopback = InetAddress.getByName("127.0.0.1")
@@ -212,7 +212,10 @@ class SmartVpn : VpnService() {
                     error("Приложение YouTube не найдено. Выключите режим «Только YouTube».")
                 }
             } else builder.addDisallowedApplication(packageName)
-            if (!StrategyStore.ipv4Only(this)) {
+            // The service is excluded from the tunnel. Inspect the physical network before
+            // establish(), never the fd00::1 address that we supply to Android ourselves.
+            val ip = IpPlan.choose(StrategyStore.ipMode(this,startKey),AndroidPath.read(this))
+            if (!ip.only4) {
                 builder.addAddress("fd00::1", 128).addRoute("::", 0)
             }
             val dns = StrategyStore.dns(this,startKey)
@@ -222,6 +225,9 @@ class SmartVpn : VpnService() {
             TProxyService.TProxyStartService(config.absolutePath, tunnel.fd)
             started = true
             since = SystemClock.elapsedRealtime()
+            chatFeedback = ""
+            sessionId = java.util.UUID.randomUUID().toString().take(12)
+            activeIp = ip
             activeOptions = optionsAtStart
             activeFast = quick
             activeEarly = early
@@ -256,7 +262,7 @@ class SmartVpn : VpnService() {
                     }
                 }
             }
-            Log.i("SmartVPN", "Local tunnel running on port $port")
+            Log.i("SmartVPN", "Local tunnel running on port $port · ${ip.line} · ${sessionScope.name}")
             stop.await()
         } catch (e: Exception) {
             Log.e("SmartVPN", "Connection failed", e)

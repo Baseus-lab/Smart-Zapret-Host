@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.27")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.28")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -192,9 +192,9 @@ object DiagnosticsEngine {
     }
 
     // Separate probes, not a reconstruction of another app's encrypted traffic.
-    private fun stages(host: String, port: Int?): String {
+    private fun stages(host: String, port: Int?, address: InetAddress): String {
         val fields = mutableListOf<String>()
-        var stage = "DNS"
+        var stage = if (port == null) "TCP" else "TCP через SOCKS"
         var t = SystemClock.elapsedRealtime()
         fun finish() {
             val now = SystemClock.elapsedRealtime()
@@ -202,10 +202,7 @@ object DiagnosticsEngine {
             t = now
         }
         try {
-            val address = InetAddress.getAllByName(host).first()
-            finish()
             fields.add((if (address is java.net.Inet6Address) "IPv6 " else "IPv4 ") + address.hostAddress)
-            stage = if (port == null) "TCP" else "TCP через SOCKS"
             val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
             java.net.Socket(proxy).use { raw ->
                 raw.soTimeout = 3500
@@ -223,19 +220,39 @@ object DiagnosticsEngine {
         } catch (e: Exception) {
             fields.add("$stage · ${e.javaClass.simpleName} за ${SystemClock.elapsedRealtime() - t} мс")
         }
-        return host + " · " + fields.joinToString(" · ")
+        return fields.joinToString(" · ")
     }
 
-    fun stageReport(port: Int?): String {
-        val pool = Executors.newFixedThreadPool(3)
+    // Resolve each host once with the system resolver, then try at most one address
+    // of each family. Checks stay on the selected proxy and retain HTTPS verification.
+    fun stageReport(port: Int?, only4: Boolean): String {
+        val hosts = listOf("www.youtube.com","i.ytimg.com","web.telegram.org")
+        val pool = Executors.newFixedThreadPool(6)
+        val deadline = SystemClock.elapsedRealtime() + 7800L
+        fun <T> await(job: java.util.concurrent.Future<T>): T? = try {
+            job.get((deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0L),java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: Exception) { null }
         return try {
-            val hosts = listOf("www.youtube.com", "i.ytimg.com", "web.telegram.org")
-            val jobs = pool.invokeAll(hosts.map { host -> Callable { stages(host, port) } },
-                7500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-            jobs.mapIndexed { i, job -> if (job.isCancelled) hosts[i] + " · превышено время" else job.get() }
+            val checks = hosts.map { host -> pool.submit(Callable {
+                val start = SystemClock.elapsedRealtime()
+                val addresses = try { InetAddress.getAllByName(host).toList() }
+                catch (_: Exception) { emptyList<InetAddress>() }
+                val time = SystemClock.elapsedRealtime()-start
+                val v4 = addresses.firstOrNull { it is java.net.Inet4Address }
+                val v6 = addresses.firstOrNull { it is java.net.Inet6Address }
+                val checks = listOfNotNull(v4,v6?.takeUnless { only4 }).map { address ->
+                    pool.submit(Callable { stages(host,port,address) })
+                }
+                buildString {
+                    append("$host · DNS $time мс")
+                    if (v4 == null && v6 == null) append(" · адресов нет")
+                    if (v6 != null && only4) append(" · IPv6 пропущен по режиму VPN")
+                    for (check in checks) append("\n  " + (await(check) ?: "превышено время проверки"))
+                }
+            }) }
+            checks.mapIndexed { i,job -> await(job) ?: "${hosts[i]} · превышено время проверки" }
                 .joinToString("\n")
-        } catch (_: Exception) { "Замеры этапов прерваны" }
-        finally { pool.shutdownNow() }
+        } finally { pool.shutdownNow() }
     }
 
     fun jointFailures(port: Int): String {
@@ -312,8 +329,8 @@ object DiagnosticsEngine {
             problems.add("Проверку не прошли: ${failed.joinToString(", ")}. $hint")
         }
 
-        val preset = StrategyStore.getSelectedPreset(context)
-        val header = "Профиль: ${preset.name}\nХосты: ${StrategyStore.hostsSummary(context)}"
+        val header = if (vpnOn && port != null) "Профиль · ${SmartVpn.activePresetName}\n${SmartVpn.activeIp.report}\nХосты · ${StrategyStore.hostsSummary(context)}"
+            else "Без VPN Smart Zapret · профиль не проверяется"
         return if (problems.isEmpty()) {
             "$header\n\nПроверенные узлы отвечают. Воспроизведение видео нужно проверить в YouTube."
         } else {
