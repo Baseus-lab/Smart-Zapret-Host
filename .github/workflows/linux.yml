@@ -21,7 +21,7 @@ jobs:
       - name: Build and verify portable archive
         run: |
           /usr/bin/python3 linux/pack.py
-          sha256sum dist/*.tar.gz
+          (cd dist && sha256sum *.tar.gz | tee SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           mkdir "portable test"
           tar -xzf "dist/$PACKAGE.tar.gz" -C "portable test"
           echo "APP_DIR=$PWD/portable test/$PACKAGE" >> "$GITHUB_ENV"
@@ -45,7 +45,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux-portable
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
 
