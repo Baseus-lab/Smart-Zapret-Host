@@ -367,6 +367,7 @@ object StrategyStore {
         ProfileSafety.failureKey(key + "_dns" + dns(context,key), forceTcp(context), ipPlan(context,key).only4) + "_" + ipMode(context,key).name + when (vpnScope(context)) {
             VpnScope.ALL -> if (fastMode(context)) "_quick" else ""
             VpnScope.RESERVE -> if (fastMode(context)) "_reserveQuick" else "_reserve"
+            VpnScope.EARLY -> if (fastMode(context)) "_600Quick" else "_600"
             VpnScope.TCP -> "_yt"
             VpnScope.AUTO -> if (fastMode(context)) "_autoQuick" else "_auto"
         } + (if (earlyMode(context)) "_early" else "") +

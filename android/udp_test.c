@@ -113,7 +113,11 @@ int main(void) {
         packet(v, 20, 443, 45000, base);
         packet(v, 20, 443, 45000, base);
         assert(sessions[base]->smart_waiting);
-        sessions[base]->smart_first_ms -= 1500;
+        sessions[base]->smart_first_ms -= 800;
+        packet(v, 20, 443, 45000, base);
+        smart_udp_mode = 4;
+        packet(v, 20, 443, 45000, 99);
+        sessions[base]->smart_first_ms -= 700;
         short_len = 1;
         packet(v, 20, 443, 45000, base);
         short_len = 0;
@@ -126,8 +130,9 @@ int main(void) {
         packet(v, 21, 443, 45000, base+1);
         sessions[base+1]->smart_first_ms -= 9000;
         packet(v, 21, 443, 45000, base+1);
+        smart_udp_mode = 2;
     }
-    assert(opened == 12 && received == 224 && errors == 4 && smart_rejected == 4);
+    assert(opened == 12 && received == 226 && errors == 6 && smart_rejected == 6);
     smart_udp_mode = 3;
     for (int v=0; v<=1; v++) {
         unsigned base = opened;
@@ -143,7 +148,7 @@ int main(void) {
         packet(v, 42, 443, 45500, base);
         smart_udp_mode = 3;
     }
-    assert(opened == 16 && received == 230 && errors == 26 && smart_rejected == 26);
+    assert(opened == 16 && received == 232 && errors == 28 && smart_rejected == 28);
     puts("UDP flow test passed: immediate ICMP, relay isolation, normal forwarding, IPv4 + IPv6, QUIC v1 and v2 retries, answered and expired sessions");
     return 0;
 }

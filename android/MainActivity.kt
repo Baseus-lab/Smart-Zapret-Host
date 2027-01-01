@@ -111,7 +111,7 @@ class MainActivity : Activity() {
 
     private fun copyNote(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A31 · отчёт VPN\n$value"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A32 · отчёт VPN\n$value"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -470,7 +470,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A31", 13, dim))
+        header.add(text("v2.9.7 · A32", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -722,6 +722,7 @@ class MainActivity : Activity() {
         }, 12, 48)
         val scope = StrategyStore.vpnScope(this)
         val help = when {
+            scope == VpnScope.EARLY -> "Тестовый режим для всех приложений. При повторном запросе QUIC без ответа спустя 600 мс VPN вернёт ошибку. Переход на TCP зависит от приложения."
             scope.delayed -> "QUIC разрешён. При повторной попытке без ответа спустя 1,2 с VPN вернёт ошибку. Переход на TCP зависит от приложения."
             scope == VpnScope.TCP -> "Только YouTube в VPN. UDP/443 сразу отклоняется."
             else -> "«Видео через TCP» сразу отклоняет запуск QUIC. Для ожидания ответа выберите «Все приложения · резерв TCP» в меню режима VPN."
@@ -1529,7 +1530,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.31")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.32")
                 appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
                 if (id == null) {
                     appendLine("VPN Smart Zapret выключен · проверка без профиля")
@@ -1546,7 +1547,8 @@ class MainActivity : Activity() {
                         " · проверка HTTPS использует системное разрешение имён")
                     appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
                     appendLine("Быстрый UDP · ${SmartVpn.activeFast} · ранний резерв TCP · ${SmartVpn.activeEarly}")
-                    if (SmartVpn.activeScope.delayed) appendLine("Резерв TCP · повторный QUIC Initial без ответа спустя 1,2 с")
+                    if (SmartVpn.activeScope == VpnScope.EARLY) appendLine("Резерв TCP · повторный QUIC Initial без ответа спустя 600 мс")
+                    else if (SmartVpn.activeScope.delayed) appendLine("Резерв TCP · повторный QUIC Initial без ответа спустя 1,2 с")
                     if (SmartVpn.activeScope == VpnScope.ALL && StrategyStore.mediaTcp(this@MainActivity))
                         appendLine("QUIC · локальный отказ для Initial на UDP/443")
                     appendLine("Счётчики VPN до начала ручной проверки 12 узлов")
@@ -1818,7 +1820,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A31", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A32", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

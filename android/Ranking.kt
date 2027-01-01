@@ -192,6 +192,13 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
             else -> "до 1 с / 1–<3 / 3–<5 / от 5 с · " + rx.take(4).joinToString(" / ") +
                 "\nПауза между пакетами от 1 с · ${rx[4]} из $count"
         }
+        val familyNote = when {
+            f[0] >= 8 && f[4] >= 6 && f[2] >= 3 && f[2]*4 >= f[0] && f[5] == 0L ->
+                "\nВ этом замере есть таймауты TCP по IPv4. IPv6 без ошибок. Сохраните оба семейства в режиме «Авто»."
+            f[4] >= 8 && f[0] >= 6 && f[5] >= 3 && f[5]*4 >= f[4] && f[1] == 0L ->
+                "\nВ этом замере есть ошибки TCP по IPv6. IPv4 без ошибок. Проверьте маршрут IPv6."
+            else -> ""
+        }
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
         fun buckets(i: Int) = if (merged[i]+merged[i+1]+merged[i+2] == 0L) "нет замеров"
             else "${merged[i]} / ${merged[i+1]} / ${merged[i+2]}"
@@ -199,7 +206,7 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
             "\nРезервных TCP-подключений начато ${d[2]} · использовано ${d[3]}" +
             "\nTCP/443 в VPN · данные ждали подключения (<1 / 1–<3 / ≥3 с) · подключено: ${waits(0)} · сбой: ${waits(3)} · отмена: ${waits(6)}" +
             "\nTCP/443 · отказ ${c[0]} · сброс/закрытие ${c[1]} · таймаут ОС ${c[2]} · сеть недоступна ${c[3]} · локальные ошибки ${c[4]} · прочие ${c[5]}" +
-            "\nTCP/443 IPv4 · ${family(0)}\nTCP/443 IPv6 · ${family(4)}" +
+            "\nTCP/443 IPv4 · ${family(0)}\nTCP/443 IPv6 · ${family(4)}" + familyNote +
             "\nUDP/443 IPv4 · ${flow(0)}\nUDP/443 IPv6 · ${flow(3)}" +
             "\nСерии быстрых сбоев на одном адресе · пауз до 120 мс: ${paced-start.paced}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +

@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun shorterRetryIsOptIn() {
+        assertFalse(VpnScope.EARLY.youtubeOnly)
+        assertTrue(VpnScope.EARLY.delayed)
+        assertFalse(VpnScope.EARLY.forced(true))
+        assertEquals("early.yml",VpnScope.EARLY.config(true,false))
+        assertEquals("early-fast.yml",VpnScope.EARLY.config(false,true))
+        val stats = MediaPhases(families=listOf(13L,4L,4L,0L,6L,0L,0L,0L))
+        assertTrue(stats.since().contains("IPv6 без ошибок"))
+        assertFalse(stats.since(stats).contains("IPv6 без ошибок"))
+    }
     @Test fun publicCombinationsRespectChoice() {
         assertEquals(10,DnsOptions.servers.size)
         assertEquals(45,DnsOptions.pairs.map { it.split(',').toSet() }.distinct().size)

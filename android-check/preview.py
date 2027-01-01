@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview31"
+package = "io.github.baseuslab.smartzapret.preview32"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -87,6 +87,10 @@ try:
     tap("Активно · Все приложения  ▾","Активно · Все приложения ▾")
     wait("Только YouTube · TCP")
     wait("Только YouTube · Авто")
+    tap("Все приложения · резерв 600 мс")
+    time.sleep(3)
+    tap("Активно · Все приложения · резерв 600 мс  ▾","Активно · Все приложения · резерв 600 мс ▾")
+    print("A32 early retry mode passed",flush=True)
     tap("Все приложения · резерв TCP")
     time.sleep(3)
     wait("Активно · Все приложения · резерв TCP  ▾","Активно · Все приложения · резерв TCP ▾")

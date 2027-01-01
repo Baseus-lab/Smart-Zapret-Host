@@ -4,6 +4,7 @@ package io.github.dovecoteescapee.byedpi
 enum class VpnScope(val label: String, val youtubeOnly: Boolean, val delayed: Boolean) {
     ALL("Все приложения", false, false),
     RESERVE("Все приложения · резерв TCP", false, true),
+    EARLY("Все приложения · резерв 600 мс", false, true),
     AUTO("Только YouTube · Авто", true, true),
     TCP("Только YouTube · TCP", true, false);
 
@@ -12,6 +13,7 @@ enum class VpnScope(val label: String, val youtubeOnly: Boolean, val delayed: Bo
         this == TCP -> "youtube-tcp.yml"
         forced(manual) -> "all-quic-tcp.yml"
         // Scope is enforced by VpnService. The UDP policy is identical for both scopes.
+        this == EARLY -> if (quick) "early-fast.yml" else "early.yml"
         delayed -> if (quick) "youtube-auto-fast.yml" else "youtube-auto.yml"
         quick -> "alt10-fast.yml"
         else -> "local-tunnel.yml"

@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090731')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.31"')
+replace(build, 'versionCode = 10', 'versionCode = 2090732')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.32"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview31"\n            resValue("string", "app_name", "Smart Zapret A31")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview32"\n            resValue("string", "app_name", "Smart Zapret A32")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -116,7 +116,7 @@ static int smart_stalled(struct udp_pcb *pcb, const struct pbuf *p) {
     pcb->smart_waiting = 1;
     return 0;
   }
-  return age >= 1200;
+  return age >= (smart_udp_mode == 4 ? 600u : 1200u);
 }
 unsigned smart_rejected, smart_shared;
 void
@@ -129,7 +129,7 @@ replace(udp, "  udp_debug_print(udphdr);", """  udp_debug_print(udphdr);
        lwip_ntohs(udphdr->len) == p->tot_len && smart_quic_start(p)));""")
 replace(udp, "  if (for_us) {", "  if (for_us || reject_now) {")
 replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && LWIP_ICMP6
-    if ((reject_now || (smart_udp_mode == 2 && dest == 443 && !broadcast &&
+    if ((reject_now || ((smart_udp_mode == 2 || smart_udp_mode == 4) && dest == 443 && !broadcast &&
         lwip_ntohs(udphdr->len) == p->tot_len &&
         !ip_addr_ismulticast(ip_current_dest_addr()) && smart_stalled(pcb, p))) &&
         !pbuf_header_force(p, (s16_t)ip_current_header_tot_len())) {
@@ -148,6 +148,7 @@ extern unsigned smart_udp_ip[6];
 extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared, smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
     smart_udp_mode = name && !strcmp(name, "/all-quic-tcp.yml") ? 3 :
+                     name && (!strcmp(name, "/early.yml") || !strcmp(name, "/early-fast.yml")) ? 4 :
                      name && (!strcmp(name, "/youtube-auto.yml") || !strcmp(name, "/youtube-auto-fast.yml")) ? 2 :
                          (name && !strcmp(name, "/youtube-tcp.yml"));
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
@@ -457,7 +458,7 @@ extern int smart_fast_enabled;
 extern uint64_t smart_fast_bytes;
 extern unsigned smart_fast[8];
 extern int smart_udp_mode;""")
-replace(jni, "    smart_udp_mode = name", """    smart_fast_enabled = name && (!strcmp(name, "/alt10-fast.yml") || !strcmp(name, "/youtube-auto-fast.yml"));
+replace(jni, "    smart_udp_mode = name", """    smart_fast_enabled = name && (!strcmp(name, "/early-fast.yml") || !strcmp(name, "/alt10-fast.yml") || !strcmp(name, "/youtube-auto-fast.yml"));
     for (unsigned i=0;i<8;i++) __atomic_store_n(&smart_fast[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&smart_fast_bytes,0,__ATOMIC_RELAXED);
     smart_udp_mode = name""")
