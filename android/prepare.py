@@ -553,6 +553,7 @@ replace(jni,"jlong array[38];","jlong array[43];")
 replace(jni,"    res = (*env)->NewLongArray (env, 38);", """    for (unsigned i=0;i<5;i++) array[38+i] = __atomic_load_n(&smart_receive_hist[i],__ATOMIC_RELAXED);
     res = (*env)->NewLongArray (env, 43);""")
 replace(jni,"res, 0, 38, array","res, 0, 43, array")
+subprocess.run([sys.executable, str(HERE / 'rust/apply.py'), str(dst)], check=True)
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

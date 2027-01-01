@@ -1,7 +1,7 @@
-name: Android package
+name: Android A34 Rust
 on:
   push:
-    branches: [android/visual-2.9.7-33]
+    branches: [android/rust-2.9.7-34]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -25,6 +25,12 @@ jobs:
           cache-dependency-path: android/prepare.py
       - name: Fetch pinned sources and bundle corresponding source
         run: python3 android/prepare.py mobile
+      - name: Rust unit tests, C ABI and in-memory TLS 1.2 and 1.3
+        working-directory: mobile
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          sed '/^bash gradlew/,$d' build-rust.sh > test-rust.sh
+          bash test-rust.sh
       - name: Test bounded waits and short writes
         run: |
           test_file="$PWD/android/send_test.c"
