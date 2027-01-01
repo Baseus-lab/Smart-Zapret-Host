@@ -21,6 +21,8 @@ jobs:
       - name: Build and verify V2
         run: |
           set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends python3-tk xvfb xauth fonts-dejavu-core
           git -C engine archive --prefix=byedpi-src/ HEAD | tar xf - -C Smart-Zapret-Linux-r4
           make -C engine
           cd Smart-Zapret-Linux-r4

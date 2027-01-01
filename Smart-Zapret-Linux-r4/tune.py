@@ -50,7 +50,7 @@ def save(key,name):
     os.replace(t.name,f)
 
 @contextlib.contextmanager
-def proxy(name,port=0):
+def proxy(name,port=0,watch=None):
     if name=='direct':
         yield 0
         return
@@ -70,6 +70,7 @@ def proxy(name,port=0):
             except OSError: time.sleep(.025)
         else: raise RuntimeError('ciadpi не готов')
         if p.poll() is not None: raise RuntimeError('ciadpi завершён')
+        if watch is not None:watch.append(p)
         yield port
     finally:
         if p.poll() is None:
@@ -184,11 +185,14 @@ def tune(mode,stop,emit):
             worst=0
             veto=False
             candidate_ref=reference
+            rounds=0
             with proxy(name) as port:
                 for trial in range(3):
+                    if trial==2 and name!='direct' and not any(hits.values()):break
                     if not live() or network()!=key:break
                     tasks={(k,ip.version):pool.submit(probe,k,sites[k],ip,port,live)
                            for k in {**SITES,**CHECKS} for ip in ips[k] if ip}
+                    rounds+=1
                     good=set()
                     for path,f in tasks.items():
                         ok,status,ms=f.result()
@@ -224,7 +228,7 @@ def tune(mode,stop,emit):
             veto=veto or bool(missing)
             value=int(subprocess.check_output([str(ROOT/'score'),str(sum(hits.values())),'12',str(loads),str(worst),str(int(veto))],timeout=2))
             valid=eligible(hits,loads,veto)
-            emit(name+' · '+str(value)+'/100 · '+' · '.join('%s %d/3'%(k,n) for k,n in hits.items())+
+            emit(name+' · '+str(value)+'/100 · '+' · '.join('%s %d/%d'%(k,n,rounds) for k,n in hits.items())+
                  ' · 256 КиБ %d/3 · '%loads+('подтверждён' if valid else 'отклонён'))
             if valid:scores[name]=value
     if stop.is_set():emit('Отмена · без сохранения');return
@@ -240,8 +244,10 @@ def serve(stop,emit):
     key=network()
     name=saved(key)
     if name in (None,'direct'):emit('Для этой сети нет подтверждённой замены');return
-    with proxy(name,1088) as port:
+    watch=[]
+    with proxy(name,1088,watch) as port:
         emit(name+' · SOCKS5 127.0.0.1:1088 · укажите в приложении. Стоп для отключения.')
         while not stop.wait(.5):
+            if watch[0].poll() is not None:emit('ciadpi завершён');break
             if key!=network():emit('NETWORK_CHANGED');break
     emit('SOCKS5 остановлен')
