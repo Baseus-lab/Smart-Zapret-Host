@@ -48,10 +48,17 @@ try:
             return peer
         peer=request(initial)
         for i in range(72):
+            if v6 and i==12: time.sleep(1.15)
             payload=bytes([i])*1200
             echo.sendto(payload,peer)
             reply=host.recv(2048)
+            # During the intentional pause lwIP also sends IPv6 neighbour solicitations.
+            for _ in range(4):
+                if not (len(reply)>=64 and reply[0]>>4==6 and reply[6]==58 and reply[40]==135):
+                    break
+                reply=host.recv(2048)
             pos=40 if v6 else 20
+            assert reply[6 if v6 else 9]==17
             assert reply[pos:pos+4]==struct.pack("!HH",443,40001)
             assert reply[pos+8:]==payload
         assert request(bytes(222))==peer
@@ -61,6 +68,9 @@ try:
     families = (c.c_uint * 6).in_dll(lib,"smart_udp_ip")
     assert list(families)[0:2]==[1,1] and list(families)[3:5]==[1,1],list(families)
     print("IPv4/IPv6 UDP counters passed",flush=True)
+    bins=list((c.c_uint * 5).in_dll(lib,"smart_receive_hist"))
+    assert sum(bins[:4])==2 and sum(bins[1:4])>=1 and bins[4]>=1, bins
+    print("A30 measured two receive windows with a real pause",bins,flush=True)
     var("fail_setup").value=1
     host.send(packet(True,40003,initial))
     for _ in range(40):

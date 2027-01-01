@@ -4,6 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun delayedWindowsUsePerTrialDeltas() {
+        val a = MediaPhases(receive=listOf(1L,2L,3L,4L,5L))
+        val b = MediaPhases(receive=listOf(3L,3L,3L,5L,7L))
+        assertTrue(b.since(a).contains("2 / 1 / 0 / 1"))
+        assertTrue(b.since(a).contains("Пауза между пакетами от 1 с · 2 из 4"))
+        assertTrue(a.since(b).contains("счётчики изменились"))
+        assertTrue(b.since(b).contains("нет завершённых замеров"))
+    }
+    @Test fun repeatedFailuresRequireTwoMatchingRatedTrials() {
+        val bad = TrialRow("same","p1",30,TrialRow.SLOW_SHORTS,20,10,8,2)
+        fun check(first: TrialRow) = TrialRow.repeatedProblems(
+            first.encode()+"\n"+bad.encode(),"same")
+        assertEquals(bad,TrialRow.decode(bad.encode()))
+        assertEquals(setOf("p1"),check(bad))
+        assertTrue(check(bad.copy(seconds=29)).isEmpty())
+        assertTrue(check(bad.copy(id="other")).isEmpty())
+        assertTrue(check(bad.copy(mode="other")).isEmpty())
+        assertTrue(check(bad.copy(rating=1)).isEmpty())
+        assertTrue(check(bad.copy(errors=9)).isEmpty())
+        assertTrue(check(bad.copy(attempts=19)).isEmpty())
+        assertTrue(TrialRow.repeatedProblems(bad.encode(),"same").isEmpty())
+    }
+    @Test fun historyBreaksTiesWithoutRemovingCandidates() {
+        val a=Rating("a",3,2,6,123L,100L,3,true)
+        val b=a.copy(id="b",median=125L)
+        val c=b.copy(id="c",passed=2)
+        fun sorted(g: Map<String,Int>)=Playback.breakTies(listOf(a,b,c),setOf("a"),g,emptySet())
+        assertEquals(listOf(b,a,c),sorted(emptyMap()))
+        assertEquals(listOf(a,b,c),sorted(mapOf("a" to 0)))
+    }
+    @Test fun checksAndChatFeedbackDoNotLeakIntoNewTests() {
+        val report = VpnNote("old","trial","chats","web")
+        assertEquals("trial\n\nchats\n\nweb",report.forSession("old"))
+        assertEquals("web",report.update("old",telegram="failed").services)
+        assertEquals("",report.update("old",test="new").services)
+        assertEquals("",report.update("other",test="new").services)
+        assertEquals("",report.forSession("other"))
+    }
+    @Test fun separateWebChecksNeverTreat405AsPlaybackOrChats() {
+        val rows=DiagnosticsEngine.targets.take(7).mapIndexed { i,t ->
+            ServiceResult(t.label,t.url,true,if (i==5 || i==1) 405 else 200,50L,"ok")
+        }
+        val text=DiagnosticsEngine.serviceSummary(rows.reversed())
+        assertTrue(text.contains("YouTube · HTTPS · 4 из 4"))
+        assertTrue(text.contains("Telegram · HTTPS · 1 из 2"))
+        assertTrue(text.contains("HTTP 405"))
+        assertTrue(DiagnosticsEngine.serviceSummary(emptyList()).contains("Telegram · HTTPS · 0 из 2"))
+    }
+
     @Test fun v6RouteWithoutAnAddressNeedsASecondLook() {
         val missing = Routes(true,true,false,true,false,false)
         fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r)
@@ -161,7 +210,7 @@ class RankingTest {
     }
     @Test fun corruptOrResetTrialCountersAreDiscardedAndHistoryIsBounded() {
         val item = TrialRow("mode","alt8",20,0,8,0,2,0)
-        for (invalid in listOf(item.copy(seconds=601),item.copy(rating=8),item.copy(attempts=-1),
+        for (invalid in listOf(item.copy(seconds=601),item.copy(rating=TrialRow.labels.size),item.copy(attempts=-1),
             item.copy(delayed=3),item.copy(errors=9))) assertNull(TrialRow.decode(invalid.encode()))
         assertNull(TrialRow.decode("broken"))
         var log = "junk"

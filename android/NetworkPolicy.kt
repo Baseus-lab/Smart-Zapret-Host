@@ -79,7 +79,7 @@ data class TrialSignals(val unreachable6: Long = 0, val timeouts4: Long = 0,
     val severe get() = failed6 > 0 || timeouts4 > 0 || silentUdp > 0
     // A large working UDP transfer cannot rule out a simultaneous TCP failure.
     fun keepProfile(bytes: Long, rating: Int) = severe && bytes >= 0L &&
-        (bytes < 65536L || failed6 > 0L) && rating in 2..6
+        (bytes < 65536L || failed6 > 0L) && (rating in 2..6 || rating == TrialRow.SLOW_SHORTS)
     fun mayTryV4(active: IpPlan, current: Routes?) = preferV4Test && !active.only4 &&
         current?.v4 == true && !current.keep6
     fun summary(): String = listOfNotNull(
@@ -107,11 +107,12 @@ data class TrialSignals(val unreachable6: Long = 0, val timeouts4: Long = 0,
     }
 }
 
-data class VpnNote(val session: String, val video: String = "", val chats: String = "") {
+data class VpnNote(val session: String, val video: String = "", val chats: String = "", val services: String = "") {
     fun update(id: String, test: String? = null, telegram: String? = null): VpnNote {
         val existing = if (id.isNotBlank() && session == id) this else VpnNote(id)
-        return existing.copy(video=test ?: existing.video, chats=telegram ?: existing.chats)
+        return existing.copy(video=test ?: existing.video, chats=telegram ?: existing.chats,
+            services=if (test == null) existing.services else "")
     }
-    fun display() = listOf(video,chats).filter { it.isNotBlank() }.joinToString("\n\n")
+    fun display() = listOf(video,chats,services).filter { it.isNotBlank() }.joinToString("\n\n")
     fun forSession(id: String?) = if (!id.isNullOrBlank() && id == session) display() else ""
 }

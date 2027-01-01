@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090729')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.29"')
+replace(build, 'versionCode = 10', 'versionCode = 2090730')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.30"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview29"\n            resValue("string", "app_name", "Smart Zapret A29")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview30"\n            resValue("string", "app_name", "Smart Zapret A30")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -533,6 +533,25 @@ for direction in ("b", "f"):
             hev_task_yield (HEV_TASK_YIELD);
         }}
     }}""")
+
+# A30. The same receiver handles the fast and standard paths.
+shutil.copyfile(HERE / "receive_window.h", session.parent / "receive_window.h")
+replace(session.with_suffix(".h"), "    unsigned first_ms, startup_bytes;", """    unsigned first_ms, startup_bytes;
+    unsigned receive_first, receive_last, receive_gap;""")
+replace(session, "unsigned smart_udp_ip[6];", """#include "receive_window.h"
+unsigned smart_receive_hist[5];
+unsigned smart_udp_ip[6];""")
+replace(session, "        self->startup_bytes += (unsigned)res;", """        smart_receive_window(self->startup_bytes, res, smart_now_ms(),
+            &self->receive_first, &self->receive_last, &self->receive_gap, smart_receive_hist);
+        self->startup_bytes += (unsigned)res;""")
+replace(jni,"extern unsigned smart_udp_ip[6];", "extern unsigned smart_udp_ip[6], smart_receive_hist[5];")
+replace(jni,"    for (unsigned i=0;i<6;i++) __atomic_store_n(&smart_udp_ip[i],0,__ATOMIC_RELAXED);",
+    """    for (unsigned i=0;i<6;i++) __atomic_store_n(&smart_udp_ip[i],0,__ATOMIC_RELAXED);
+    for (unsigned i=0;i<5;i++) __atomic_store_n(&smart_receive_hist[i],0,__ATOMIC_RELAXED);""")
+replace(jni,"jlong array[38];","jlong array[43];")
+replace(jni,"    res = (*env)->NewLongArray (env, 38);", """    for (unsigned i=0;i<5;i++) array[38+i] = __atomic_load_n(&smart_receive_hist[i],__ATOMIC_RELAXED);
+    res = (*env)->NewLongArray (env, 43);""")
+replace(jni,"res, 0, 38, array","res, 0, 43, array")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

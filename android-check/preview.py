@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview29"
+package = "io.github.baseuslab.smartzapret.preview30"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -250,3 +250,4 @@ except Exception:
     raise
 finally:
     print(adb("logcat","-d","-s","SmartVPN:I","SmartDiag:I","AndroidRuntime:E","libc:F","Vpn:E")[-5500:])
+

@@ -102,16 +102,16 @@ class MainActivity : Activity() {
 
     private fun nowLabel() = android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()).toString()
     private fun lastTest() = VpnNote(prefs.getString("vpnTrialId",null).orEmpty(),
-        prefs.getString("vpnTrial",null).orEmpty(),prefs.getString("vpnChats",null).orEmpty())
+        prefs.getString("vpnTrial",null).orEmpty(),prefs.getString("vpnChats",null).orEmpty(),prefs.getString("vpnServices",null).orEmpty())
 
     private fun rememberTest(note: VpnNote) {
         prefs.edit().putString("vpnTrialId",note.session).putString("vpnTrial",note.video)
-            .putString("vpnChats",note.chats).apply()
+            .putString("vpnChats",note.chats).putString("vpnServices",note.services).apply()
     }
 
     private fun copyNote(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A29 · тест видео\n$value"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A30 · отчёт VPN\n$value"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -119,6 +119,48 @@ class MainActivity : Activity() {
         val note = lastTest()
         if (SmartVpn.matches(this) && note.forSession(SmartVpn.sessionId).isNotBlank()) copyNote(note.display())
         else lastTestDialog()
+    }
+
+    private fun checkBoth() {
+        val port = SmartVpn.activePort
+        if (!ready() || port <= 0 || trial != null || SmartVpn.activeScope.youtubeOnly) {
+            Toast.makeText(this,"Подключите VPN для всех приложений и завершите тест видео",Toast.LENGTH_LONG).show()
+            return
+        }
+        val original = stamp()
+        val id = SmartVpn.sessionId
+        val at = nowLabel()
+        val profile = SmartVpn.activePresetName
+        diagRunning = true
+        Toast.makeText(this,"Проверяю 4 узла YouTube и 2 адреса Telegram",Toast.LENGTH_SHORT).show()
+        Thread {
+            val value = runCatching {
+                val rows = DiagnosticsEngine.diagnoseAll(port,4000,0,
+                    checks=listOf(0,2,3,4,5,6).map { DiagnosticsEngine.targets[it] })
+                DiagnosticsEngine.serviceSummary(rows)
+            }.getOrNull()
+            runOnUiThread {
+                diagRunning = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (value == null || original != stamp() || id != SmartVpn.sessionId ||
+                    port != SmartVpn.activePort || !ready()) {
+                    Toast.makeText(this,"Проверка прервана. Повторите в текущей сети.",Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val report = "$at · $profile · сеанс $id\nHTTPS через ByeDPI · DNS системы\n$value"
+                val previous = lastTest()
+                val same = previous.session == id && previous.video.isNotBlank()
+                val result = if (same) previous.copy(services=report)
+                    else VpnNote(id,chats=SmartVpn.chatFeedback,services=report)
+                if (same) rememberTest(result)
+                if (!hasWindowFocus()) return@runOnUiThread
+                AlertDialog.Builder(this).setTitle("YouTube и Telegram")
+                    .setMessage(report + "\n\n" + SmartVpn.chatFeedback.ifBlank { "Чаты пока не оценены." } +
+                        if (same) "\nДобавлено в «Последний тест VPN»." else "\nВ этом сеансе нет видеотеста. Прошлый замер сохранён отдельно.")
+                    .setPositiveButton("Копировать") { _, _ -> copyNote(result.display()) }
+                    .setNegativeButton("Закрыть",null).show()
+            }
+        }.start()
     }
 
     private fun lastTestDialog() {
@@ -174,6 +216,7 @@ class MainActivity : Activity() {
             if (signals.mayTryV4(atStart,currentPath))
                 appendLine("Можно сравнить с «Только IPv4». Успех по IPv4 для конкретного приложения не гарантирован.")
             appendLine(finish.since(t.media))
+            appendLine("UDP учитывает весь VPN. Паузы могут зависеть от приложения. Время первого кадра не измеряется.")
         }
         if (!ready() || t.stamp != stamp() || id != SmartVpn.sessionId) return
         clearReport()
@@ -200,7 +243,7 @@ class MainActivity : Activity() {
                             if (accepted) StrategyStore.confirm(this, key, i)
                             Toast.makeText(this, if (accepted) "Запуск ${Playback.label(i)} · профиль закреплён" else "Получено меньше 64 КБ. Профиль не подтверждён", Toast.LENGTH_LONG).show()
                         }
-                        in 2..4 -> {
+                        in 2..4, TrialRow.SLOW_SHORTS -> {
                             StrategyStore.markSlow(this)
                             val next = StrategyStore.videoBackup(this)
                             val prompt = AlertDialog.Builder(this).setTitle("Медленный запуск")
@@ -427,7 +470,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A29", 13, dim))
+        header.add(text("v2.9.7 · A30", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -750,6 +793,7 @@ class MainActivity : Activity() {
         ctrl.add(text("Режим меняется вверху. В режимах «Только YouTube» остальные приложения идут напрямую. Выбор привязан к текущему подключению.", 12, dim), 6)
         option("Сравнить профили") { compareProfiles() }
         option("Последний тест VPN") { lastTestDialog() }
+        option("YouTube и Telegram · проверка") { checkBoth() }
         option("Рабочие настройки") { workingOptions(scroll.scrollY) }
         ctrl.add(text("Здесь можно закрепить профиль и сохранить набор для повторного подключения. Запоминаются последние 20 оценок на подключение.",12,dim),6)
         option("Сбросить исключения видео") {
@@ -1459,7 +1503,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.29")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.30")
                 appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
                 if (id == null) {
                     appendLine("VPN Smart Zapret выключен · проверка без профиля")
@@ -1490,6 +1534,7 @@ class MainActivity : Activity() {
                 }
                 appendLine("HTTPS · $modeNote")
                 appendLine(groupStatus)
+                appendLine(DiagnosticsEngine.serviceSummary(results))
                 val pageResult = results[4]
                 val html = when {
                     !pageResult.ok -> "сбой"
@@ -1747,7 +1792,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A29", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A30", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

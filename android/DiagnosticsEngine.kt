@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.29")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.30")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -253,6 +253,27 @@ object DiagnosticsEngine {
             checks.mapIndexed { i,job -> await(job) ?: "${hosts[i]} · превышено время проверки" }
                 .joinToString("\n")
         } finally { pool.shutdownNow() }
+    }
+
+    fun serviceSummary(rows: List<ServiceResult>): String {
+        val lookup = rows.associateBy { it.label }
+        fun group(title: String, indices: List<Int>): String {
+            val checks = indices.map { lookup[targets[it].label] }
+            val passed = checks.count { it != null && it.ok && it.statusCode in 200..399 }
+            return "$title · $passed из ${indices.size}\n" +
+                indices.joinToString("\n") { i ->
+                    val r = lookup[targets[i].label]
+                    val status = when {
+                        r == null -> "нет проверки"
+                        r.statusCode in 100..599 -> "HTTP ${r.statusCode} · ${r.elapsedMs} мс"
+                        else -> "${r.summary.take(180)} · ${r.elapsedMs} мс"
+                    }
+                    "${targets[i].label} · $status"
+                }
+        }
+        return group("YouTube · HTTPS",listOf(0,2,3,4)) + "\n\n" +
+            group("Telegram · HTTPS",listOf(5,6)) +
+            "\nПроверены веб-узлы. Запуск видео и доставку сообщений оценивает пользователь."
     }
 
     fun jointFailures(port: Int): String {
@@ -469,8 +490,13 @@ object DiagnosticsEngine {
         val changed = cm.activeNetwork != network || network == null
         val tested = Rating.ranked(focus, qualified)
         val ranking = if (focus.videoPriority) {
-            Playback.videoRank(tested, StrategyStore.grades(context),
-                StrategyStore.slow(context), rejected)
+            val grades = StrategyStore.grades(context)
+            val slow = StrategyStore.slow(context)
+            val ordered = Playback.videoRank(tested,grades,slow,rejected)
+            val weak = StrategyStore.repeatedProblems(context,StrategyStore.networkKey(context))
+            val result = Playback.breakTies(ordered,weak,grades,slow)
+            if (result != ordered) breakdown.add("При равных результатах учтены два последних теста с плохой оценкой и частыми ошибками TCP в VPN.")
+            result
 
         } else tested.filterNot { it.id in rejected }
         if (rejected.isNotEmpty()) breakdown.add("Исключено по вашим отметкам: ${rejected.size}")

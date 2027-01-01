@@ -383,6 +383,9 @@ object StrategyStore {
         val field = "history_" + key
         store.edit().putString(field,TrialRow.add(store.getString(field,"").orEmpty(),row)).apply()
     }
+    fun repeatedProblems(context: Context, key: String): Set<String> =
+        TrialRow.repeatedProblems(prefs(context).getString("history_" + key,"").orEmpty(),mode(context,key))
+
     fun comparison(context: Context, key: String): String =
         TrialRow.report(prefs(context).getString("history_" + key,"").orEmpty(),mode(context,key),
             builtInPresets.associate { it.id to it.name })

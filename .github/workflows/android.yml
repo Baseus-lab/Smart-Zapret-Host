@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/ip-fix-2.9.7-29]
+    branches: [android/service-checks-2.9.7-30]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -14,7 +14,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test TLS record boundaries and media host matching
-        run: gcc -Wall -Werror android/hello_test.c -o /tmp/hello_test && /tmp/hello_test
+        run: |
+          gcc -Wall -Werror android/hello_test.c -o /tmp/hello_test && /tmp/hello_test
+          gcc -Wall -Werror android/receive_window_test.c -o /tmp/window_test && /tmp/window_test
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

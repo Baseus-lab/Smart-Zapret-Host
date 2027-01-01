@@ -61,6 +61,22 @@ object Playback {
                 else -> 2
             } }
     }
+    // A warning breaks ties only within a matching web result and feedback class.
+    fun breakTies(ranked: List<Rating>, weak: Set<String>, grades: Map<String,Int>,
+                  slow: Set<String>): List<Rating> {
+        fun equivalent(a: Rating, b: Rating) = a.passed == b.passed &&
+            a.joint == b.joint && a.fullPages == b.fullPages &&
+            grades[a.id] == grades[b.id] && (a.id in slow) == (b.id in slow)
+        val result = mutableListOf<Rating>()
+        var i = 0
+        while (i < ranked.size) {
+            var end = i+1
+            while (end < ranked.size && equivalent(ranked[i],ranked[end])) end++
+            result.addAll(ranked.subList(i,end).sortedBy { it.id in weak })
+            i = end
+        }
+        return result
+    }
     fun unstable(dials: Long, errors: Long) = dials >= 20 && errors in 0..dials && errors * 2 >= dials
 
     fun qualifies(choice: Int, bytes: Long) = ProfileSafety.canConfirm(bytes, choice in 0..1)
@@ -149,8 +165,9 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val causes: List<Long> = List(6) { 0L },
                   private val paced: Long = 0L,
                   private val families: List<Long> = List(8) { 0L },
-                  private val udp: List<Long> = List(6) { 0L }) {
-    init { require(udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
+                  private val udp: List<Long> = List(6) { 0L },
+                  private val receive: List<Long> = List(5) { 0L }) {
+    init { require(receive.size == 5 && udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun signals(start: MediaPhases, elapsedMs: Long, forced: Boolean): TrialSignals =
         TrialSignals.measure(families.indices.map { families[it]-start.families[it] },
             udp.indices.map { udp[it]-start.udp[it] },elapsedMs,forced)
@@ -167,6 +184,14 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
         if (u.any { it < 0 } || f.any { it < 0 }) return "Замеры адресов сброшены"
         if (paced < start.paced || c.any { it < 0 }) return "Замеры ошибок сброшены"
         if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
+        val rx = receive.indices.map { receive[it] - start.receive[it] }
+        val count = rx.take(4).sum()
+        val window = when {
+            rx.any { it < 0 } || rx[4] > count -> "счётчики изменились, повторите замер"
+            count == 0L -> "нет завершённых замеров"
+            else -> "до 1 с / 1–<3 / 3–<5 / от 5 с · " + rx.take(4).joinToString(" / ") +
+                "\nПауза между пакетами от 1 с · ${rx[4]} из $count"
+        }
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
         fun buckets(i: Int) = if (merged[i]+merged[i+1]+merged[i+2] == 0L) "нет замеров"
             else "${merged[i]} / ${merged[i+1]} / ${merged[i+2]}"
@@ -180,6 +205,7 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +
             "\nПосле паузы до 8 КБ (<1 / 1–<3 / ≥3 с) · Googlevideo TCP: ${buckets(9)} · UDP/443 всего: ${buckets(12)}" +
+            "\nUDP/443 от первого пакета до 64 КБ · $window" +
             "\nБыстрый UDP · новых сеансов ${q[0]} · первых ответов ${q[7]} · ${q[8]/1024} КБ · возврат к SOCKS ${q[1]} · пропущено ${q[2]} · до отправки ≥10 мс ${q[6]}"
     }
 }
@@ -220,10 +246,11 @@ data class TrialRow(val mode: String, val id: String, val seconds: Int, val rati
     fun encode() = listOf(mode,id,seconds,rating,attempts,errors,bursts,delayed).joinToString("|")
     companion object {
         const val SHORTS = 7
+        const val SLOW_SHORTS = 8
         const val MIN_SECONDS = 15
         val labels = arrayOf("До 1 с, без остановок", "1–2 с, без остановок", "Задержка 3–5 с",
             "Дольше 5 с", "Задержка меняется", "Shorts постоянно зависают",
-            "Не запускается или зависает", "Иногда подвисают Shorts")
+            "Не запускается или зависает", "Иногда подвисают Shorts", "Старт 3–5 с и зависают Shorts")
         fun decode(line: String): TrialRow? {
             val f = line.split('|')
             if (f.size != 8 || f[0].isBlank() || f[1].isBlank()) return null
@@ -239,6 +266,17 @@ data class TrialRow(val mode: String, val id: String, val seconds: Int, val rati
             (listOf(row) + previous.lineSequence().mapNotNull { decode(it) }.take(19).toList())
                 .joinToString("\n") { it.encode() }
 
+        // The newest matching rating can clear a previous warning. No penalty for a
+        // short sample, positive feedback, aggregate errors alone or passive usage.
+        fun repeatedProblems(raw: String, mode: String): Set<String> =
+            raw.lineSequence().mapNotNull { decode(it) }.filter { it.mode == mode }
+                .groupBy { it.id }.filterValues { rows ->
+                    rows.size >= 2 && rows.take(2).all {
+                        it.seconds >= 30 && it.attempts >= 20 && it.errors >= (it.attempts+1)/2 &&
+                            (it.rating in 2..6 || it.rating == SLOW_SHORTS)
+                    }
+                }.keys
+
         fun report(raw: String, mode: String, names: Map<String,String>): String {
             val rows = raw.lines().mapNotNull { decode(it) }.filter { it.mode == mode && it.id in names }
             if (rows.isEmpty()) return "Нет оценок для этого подключения и режима. Нажмите «Проверить видео», посмотрите несколько Shorts и выберите оценку."
@@ -251,7 +289,7 @@ data class TrialRow(val mode: String, val id: String, val seconds: Int, val rati
                     appendLine("Последний · ${last.seconds} с · ${labels[last.rating]}")
                     if (valid.isNotEmpty()) {
                         appendLine("Запуск до 2 с без остановок · ${valid.count { it.rating <= 1 }}/${valid.size}")
-                        appendLine("Подвисания Shorts · ${valid.count { it.rating == SHORTS || it.rating == 5 }}/${valid.size}")
+                        appendLine("Подвисания Shorts · ${valid.count { it.rating == SHORTS || it.rating == 5 || it.rating == SLOW_SHORTS }}/${valid.size}")
                         appendLine("Ошибки TCP/443 · " + ratio(valid.sumOf { it.errors }, valid.sumOf { it.attempts }))
                         appendLine("UDP/443 до 64 КБ за ≥1 с · " + ratio(valid.sumOf { it.delayed }, valid.sumOf { it.bursts }))
                     }
