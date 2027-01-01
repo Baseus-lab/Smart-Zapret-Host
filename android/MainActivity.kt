@@ -108,7 +108,7 @@ class MainActivity : Activity() {
             return
         }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A24 · тест видео\n$text"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A25 · тест видео\n$text"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A24", 13, dim))
+        header.add(text("v2.9.7 · A25", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -883,6 +883,30 @@ class MainActivity : Activity() {
         Toast.makeText(this, if (failed) "Сбой Telegram отмечен" else "Исключение Telegram снято", Toast.LENGTH_SHORT).show()
     }
 
+    private fun dnsHistory() = prefs.getString("dnsRuns", "").orEmpty().lines().mapNotNull { DnsOptions.decode(it) }
+    private fun showDnsRun(run: DnsOptions.Run, prior: DnsOptions.Run?) {
+        val report = run.render(prior)
+        AlertDialog.Builder(this).setTitle("Стабильность DNS").setMessage(report)
+            .setNeutralButton("Копировать") { _, _ ->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DNS",report))
+            }.setPositiveButton("ОК", null).show()
+    }
+    private fun historyDialog(key: String) {
+        val history = dnsHistory().filter { it.network == key }
+        val dlg = AlertDialog.Builder(this).setTitle("История DNS · это подключение")
+            .setNegativeButton("Закрыть",null)
+        if (history.isEmpty()) dlg.setMessage("Для этого подключения замеров пока нет.")
+        else dlg.setItems(history.map { it.date + " · " + DnsOptions.label(it.dns) }.toTypedArray()) { _, i ->
+            showDnsRun(history[i],history.getOrNull(i+1))
+        }.setNeutralButton("Очистить") { _, _ ->
+            AlertDialog.Builder(this).setMessage("Удалить замеры DNS этого подключения?")
+                .setNegativeButton("Отмена",null).setPositiveButton("Удалить") { _, _ ->
+                    prefs.edit().putString("dnsRuns",dnsHistory().filterNot { it.network == key }.joinToString("\n") { it.encode() }).apply()
+                }.show()
+        }
+        dlg.show()
+    }
+
     private fun dnsDialog(y: Int) {
         val key = StrategyStore.networkKey(this)
         val current = StrategyStore.dns(this,key)
@@ -931,32 +955,53 @@ class MainActivity : Activity() {
                 }
             },4)
         }
+        box.add(Button(this).apply {
+            isAllCaps = false
+            text = "История DNS"
+            setOnClickListener { historyDialog(key) }
+        },4)
         val scroller = ScrollView(this)
         // Keep the choices reachable on compact displays.
         scroller.addView(box)
+        var probe: Thread? = null
+        dialog.setOnDismissListener { probe?.interrupt() }
         dialog.setView(scroller)
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             if (!stable()) return@setOnClickListener
             AlertDialog.Builder(this).setTitle("Сравнение DNS")
-                .setMessage("Отправить по два открытых запроса example.com напрямую по UDP/53 на адреса из списка, включая свои? Замер не меняет настройки и не проверяет видео или чаты.")
+                .setMessage("По 5 открытых запросов A для example.com напрямую по UDP/53 на IPv4 и IPv6 Яндекса, Cloudflare и Google, включая выбранные свои IPv4. Сохраняются последние 10 замеров на устройстве. DNS не меняется. Начать?")
                 .setNegativeButton("Отмена",null).setPositiveButton("Проверить") { _, _ ->
                     if (stable()) {
+                        val net = getSystemService(ConnectivityManager::class.java).activeNetwork
+                        if (net == null) {
+                            Toast.makeText(this, "Сеть недоступна", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
                         val button = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
                         button.isEnabled = false
                         button.text = "Проверка…"
-                        Thread {
-                            val result = runCatching { DnsOptions.compare(current) }.getOrDefault("Проверка прервана")
+                        probe = Thread {
+                            val result = runCatching { DnsOptions.compare(current) { socket -> net.bindSocket(socket) } }.getOrNull()
                             runOnUiThread {
                                 if (dialog.isShowing && !isDestroyed && !isFinishing) {
                                     button.isEnabled = true
                                     button.text = "Сравнить DNS"
-                                    AlertDialog.Builder(this).setTitle("Ответы DNS · среднее время")
-                                        .setMessage(if (stable()) result else "Сеть или профиль изменились. Повторите замер.")
-                                        .setPositiveButton("ОК",null).show()
+                                    if (!stable() || getSystemService(ConnectivityManager::class.java).activeNetwork != net) {
+                                        Toast.makeText(this,"Подключение изменилось. Замер отброшен",Toast.LENGTH_LONG).show()
+                                    } else if (result == null) {
+                                        Toast.makeText(this,"Тест не завершён. Повторите замер",Toast.LENGTH_LONG).show()
+                                    } else {
+                                        val history = dnsHistory()
+                                        val date = android.text.format.DateFormat.format("dd.MM HH:mm:ss",System.currentTimeMillis()).toString()
+                                        val run = DnsOptions.Run(key,date,current,result)
+                                        val saved = DnsOptions.record(run,history,StrategyStore.networkKey(this),stable()) ?: return@runOnUiThread
+                                        prefs.edit().putString("dnsRuns",saved.joinToString("\n") { it.encode() }).apply()
+                                        showDnsRun(run,history.firstOrNull { it.network == key })
+                                    }
                                 }
                             }
-                        }.start()
+                        }.also { it.start() }
                     }
                 }.show()
         }
@@ -1151,7 +1196,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.24")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.25")
                 appendLine("Подключение · " + SessionPolicy.group(checkedKey) + " · " +
                     android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis()))
                 appendLine("Исключения Telegram на этом подключении · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
@@ -1431,7 +1476,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A24", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A25", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

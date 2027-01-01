@@ -61,6 +61,27 @@ class RankingTest {
         assertTrue(SessionPolicy.checkLabel("",120000L).contains("устарел"))
         assertTrue(SessionPolicy.checkLabel("t.me",0L).contains("Сбой"))
     }
+    @Test fun comparesDnsOnSameNetworkOnly() {
+        val partial = DnsOptions.Row("1.1.1.1",listOf(10L,42L,-1L,-2L,-3L))
+        assertEquals(26L,partial.median!!)
+        assertEquals(1,partial.timeouts)
+        assertEquals(1,partial.invalid)
+        assertEquals(1,partial.errors)
+        val failed = DnsOptions.Row("::1",List(5){-3L})
+        assertNull(failed.median)
+        val run = DnsOptions.Run("wifi_1","01.01 00:01","",listOf(partial,failed))
+        val before = run.copy(rows=listOf(DnsOptions.Row("1.1.1.1",listOf(31L,34L,31L,39L,90L))))
+        assertTrue(run.render(before).contains("было 34 мс"))
+        assertFalse(run.render(before.copy(network="wifi_2")).contains("было"))
+        assertEquals(run,DnsOptions.decode(run.encode()))
+        assertNull(DnsOptions.record(run,listOf(before),"wifi_2",true))
+        assertNull(DnsOptions.record(run,listOf(before),"wifi_1",false))
+        val kept = DnsOptions.record(run,List(12){before},"wifi_1",true)!!
+        assertEquals(10,kept.size)
+        assertEquals(run,kept.first())
+        assertNull(DnsOptions.decode("bad"))
+        assertEquals(6,DnsOptions.ipv6.distinct().size)
+    }
     @Test fun validatesDnsReply() {
         val response = DnsOptions.query(33) + byteArrayOf(-64,12,0,1,0,1,0,0,0,60,0,4,93,0,0,1)
         response[2] = -127

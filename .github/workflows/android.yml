@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/dns-2.9.7-24]
+    branches: [android/dns-history-2.9.7-25]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

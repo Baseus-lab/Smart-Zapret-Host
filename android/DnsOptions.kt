@@ -46,33 +46,85 @@ object DnsOptions {
         }
         return word(pos) == 1 && word(pos+2) == 1 && word(pos+8) == 4 && u(pos+10) in 1..223 && u(pos+10) != 127
     }
-    private fun sample(ip: String): Long? = try {
+    val ipv6 = listOf("2a02:6b8::feed:0ff","2a02:6b8:0:1::feed:0ff",
+        "2606:4700:4700::1111","2606:4700:4700::1001","2001:4860:4860::8888","2001:4860:4860::8844")
+    const val attempts = 5
+    private val random = java.security.SecureRandom()
+    data class Row(val ip: String, val replies: List<Long>) {
+        val validTimes = replies.filter { it > 0L }.sorted()
+        val median = validTimes.takeIf { it.isNotEmpty() }?.let { (it[it.size/2]+it[(it.size-1)/2])/2 }
+        val timeouts = replies.count { it == -1L }
+        val invalid = replies.count { it == -2L }
+        val errors = replies.count { it == -3L }
+        fun summary(previous: Row? = null): String {
+            val before = previous?.takeIf { it.ip == ip }?.median
+            val change = if (before == null || median == null) "" else " · было $before мс"
+            val speed = if (median == null) "" else " · $median мс$change · макс. ${validTimes.last()} мс"
+            val counts = listOfNotNull(
+                if (timeouts > 0) "без ответа $timeouts" else null,
+                if (invalid > 0) "неподходящих ответов $invalid" else null,
+                if (errors > 0) "ошибок сокета $errors" else null).joinToString(" · ")
+            return "$ip\n${validTimes.size}/${replies.size}$speed" + if (counts.isEmpty()) "" else "\n$counts"
+        }
+    }
+    data class Run(val network: String, val date: String, val dns: String, val rows: List<Row>) {
+        fun encode() = listOf(network,date,dns,rows.joinToString(";") { it.ip + "/" + it.replies.joinToString(",") }).joinToString("|")
+        fun render(previous: Run? = null): String {
+            val prior = previous?.takeIf { it.network == network }
+            return buildString {
+                appendLine("$date · DNS VPN · " + display(dns))
+                if (prior != null) appendLine("Сравнение с ${prior.date} · " + display(prior.dns))
+                appendLine("Успешные ответы и медиана по UDP/53 напрямую")
+                for (v6 in listOf(false,true)) {
+                    appendLine(if (v6) "\nIPv6" else "\nIPv4")
+                    val sorted = rows.filter { (':' in it.ip) == v6 }.sortedWith(
+                        compareByDescending<Row> { it.validTimes.size }.thenBy { it.median ?: Long.MAX_VALUE })
+                    for (row in sorted) appendLine(row.summary(prior?.rows?.find { it.ip == row.ip }) + "\n")
+                }
+                append("Проверяется путь до DNS. Ошибки сокета не считаются потерей пакетов.")
+            }
+        }
+    }
+    fun record(run: Run, history: List<Run>, currentKey: String, unchanged: Boolean): List<Run>? {
+        if (!unchanged || currentKey != run.network || currentKey == "offline") return null
+        return listOf(run) + history.take(9)
+    }
+    fun decode(line: String): Run? = runCatching {
+        val f = line.split('|')
+        require(f.size == 4 && valid(f[2]))
+        Run(f[0],f[1],f[2],f[3].split(';').map {
+            val samples = it.substringAfter('/').split(',').map(String::toLong)
+            require(samples.size == attempts && samples.all { v -> v in -3L..60000L && v != 0L })
+            Row(it.substringBefore('/'),samples)
+        })
+    }.getOrNull()
+    private fun sample(ip: String, bind: (DatagramSocket) -> Unit): Long = try {
         DatagramSocket().use { socket ->
-            socket.soTimeout = 1500
+            bind(socket)
+            socket.soTimeout = 1200
             socket.connect(InetAddress.getByName(ip),53)
-            val id = java.security.SecureRandom().nextInt(65536)
+            val id = random.nextInt(65536)
             val data = query(id)
             val reply = DatagramPacket(ByteArray(1500),1500)
             val begin = System.nanoTime()
             socket.send(DatagramPacket(data,data.size))
             socket.receive(reply)
-            if (accepts(reply.data,reply.length,id)) ((System.nanoTime()-begin)/1000000).coerceAtLeast(1L) else null
+            if (accepts(reply.data,reply.length,id)) ((System.nanoTime()-begin)/1000000).coerceAtLeast(1L) else -2L
         }
-    } catch (_: Exception) { null }
-    fun compare(current: String): String {
-        val ips = (presets.values + current).flatMap { it.split(',') }.filter { it.isNotBlank() }.distinct()
+    } catch (_: java.net.SocketTimeoutException) { -1L }
+      catch (_: Exception) { -3L }
+    fun compare(current: String, bind: (DatagramSocket) -> Unit): List<Row> {
+        require(valid(current))
+        val ips = (presets.values + current).flatMap { it.split(',') }.filter { it.isNotBlank() }.distinct() + ipv6
         val pool = Executors.newFixedThreadPool(ips.size)
         return try {
             val tasks = pool.invokeAll(ips.map { ip -> Callable {
-                val times = List(2) { sample(ip) }.filterNotNull()
-                if (times.isEmpty()) null else times.size to times.average().toLong()
-            } }, 4, TimeUnit.SECONDS)
-            ips.mapIndexed { i, ip -> ip to runCatching { tasks[i].get() }.getOrNull() }
-                .sortedWith(compareByDescending<Pair<String,Pair<Int,Long>?>> { it.second?.first ?: 0 }
-                    .thenBy { it.second?.second ?: Long.MAX_VALUE })
-                .joinToString("\n") { (ip, result) ->
-                    ip + " · " + (result?.let { "${it.first}/2 · ${it.second} мс" } ?: "нет ответа A")
-                }
+                Row(ip,List(attempts) { i ->
+                    if (i > 0) Thread.sleep(150)
+                    sample(ip,bind)
+                })
+            } }, 10, TimeUnit.SECONDS)
+            tasks.map { it.get() }
         } finally { pool.shutdownNow() }
     }
 }
