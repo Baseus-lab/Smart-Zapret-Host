@@ -897,6 +897,7 @@ namespace SmartZapretHost
                 }
                 Directory.CreateDirectory(DataDir);
                 File.WriteAllText(PidPath, process.Id.ToString(), Encoding.ASCII);
+                try { RememberV2(process,args); } catch { RunningV2Args = null; }
                 process.Dispose();
                 _zapretStartedAt = DateTime.UtcNow;
                 RestoreHostsIfCached();
@@ -943,7 +944,7 @@ namespace SmartZapretHost
         {
             try
             {
-                using (Process process = GetOwnedZapretProcess())
+                using (Process process = exactV2 ?? GetOwnedZapretProcess())
                 {
                     if (process != null)
                     {

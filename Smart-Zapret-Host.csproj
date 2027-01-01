@@ -33,6 +33,15 @@
     <Compile Include="src\Program.cs" />
     <Compile Include="src\Models.cs" />
     <Compile Include="src\Engine.cs" />
+    <Compile Include="src\AutoTuneContract.cs" />
+    <Compile Include="src\DiagnosticProbe.cs" />
+    <Compile Include="src\NetworkFingerprint.cs" />
+    <Compile Include="src\ProfileCache.cs" />
+    <Compile Include="src\Winws2Adapter.cs" />
+    <Compile Include="src\RollbackManager.cs" />
+    <Compile Include="src\ManagedAutoTuneBackend.cs" />
+    <Compile Include="src\AutoTuneCoordinator.cs" />
+    <Compile Include="src\MainWindow.AutoTuneV2.cs" />
     <Compile Include="src\Engine.Update.cs" />
     <Compile Include="src\Win11Glass.cs" />
     <Compile Include="src\UiKit.cs" />

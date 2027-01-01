@@ -1,0 +1,108 @@
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace SmartZapretHost
+{
+    internal sealed class NetworkFingerprint : IDisposable
+    {
+        static long serial;
+        readonly CancellationTokenSource changed=new CancellationTokenSource();
+        readonly Timer poll;
+        internal readonly long Epoch=Interlocked.Increment(ref serial);
+        internal readonly string Signature, Description;
+        internal string Gateway;
+        internal readonly bool Mobile, VPN, V4, V6;
+        readonly string identity;
+        internal CancellationToken Token { get {return changed.Token;} }
+        internal bool Changed {get{return changed.IsCancellationRequested;}}
+        internal static bool Public(IPAddress ip)
+        {
+            if(IPAddress.IsLoopback(ip)||ip.IsIPv6LinkLocal||ip.IsIPv6Multicast||ip.IsIPv6SiteLocal)return false;
+            byte[] b=ip.GetAddressBytes();
+            if(b.Length==16)return (b[0]&224)==32;
+            return b[0]!=0&&b[0]!=10&&b[0]!=127&&b[0]<224&&!(b[0]==169&&b[1]==254)
+                &&!(b[0]==172&&b[1]>=16&&b[1]<=31)&&!(b[0]==192&&b[1]==168)&&!(b[0]==100&&b[1]>=64&&b[1]<=127);
+        }
+        static string Hash(string s){return DiagnosticProbe.Hash(Encoding.UTF8.GetBytes(s));}
+        static bool Virtual(NetworkInterface n)
+        {
+            return n.NetworkInterfaceType==NetworkInterfaceType.Tunnel ||
+                Regex.IsMatch(n.Name+" "+n.Description,@"vpn|wintun|wireguard|openvpn|tailscale|zerotier|\btap\b|amnezia|hiddify",RegexOptions.IgnoreCase);
+        }
+        static IPAddress Route(bool v6)
+        {
+            // UDP connect selects a source locally. No datagram is sent.
+            try
+            {
+                using(var s=new Socket(v6?AddressFamily.InterNetworkV6:AddressFamily.InterNetwork,SocketType.Dgram,ProtocolType.Udp))
+                {
+                    s.Connect(IPAddress.Parse(v6?"2606:4700:4700::1111":"1.1.1.1"),443);
+                    return ((IPEndPoint)s.LocalEndPoint).Address;
+                }
+            }catch(SocketException){return null;}
+        }
+        static string Read(out bool mobile,out bool vpn,out bool v4,out bool v6,out string desc,out string sig)
+        {
+            var a=Route(false); var b=Route(true);
+            var active=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
+            vpn=active.Any(Virtual);
+            var links=active.Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(a)||u.Address.Equals(b))).OrderBy(n=>n.Id).ToArray();
+            if(links.Length==0)throw new InvalidOperationException("NO_ROUTE");
+            v4=a!=null;v6=b!=null;
+            mobile=links.Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp||n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp2);
+            desc=(mobile?"Mobile":links.Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)?"Wi-Fi":"Ethernet/other")+
+                (v4?" IPv4":"")+(v6?" IPv6":"")+(vpn?" VPN":"");
+            string data=desc;
+            foreach(var n in links)
+            {
+                var p=n.GetIPProperties();
+                data+="|"+n.Id+"|"+String.Join(",",p.GatewayAddresses.Select(x=>x.Address.ToString()).OrderBy(x=>x));
+                foreach(var u in p.UnicastAddresses.Where(x=>x.Address.Equals(a)||x.Address.Equals(b)).OrderBy(x=>x.Address.ToString()))
+                {
+                    byte[] bytes=u.Address.GetAddressBytes();
+                    if(bytes.Length==4)
+                    {
+                        byte[] mask=u.IPv4Mask.GetAddressBytes();
+                        for(int i=0;i<4;i++)bytes[i]&=mask[i];
+                    }
+                    else Array.Clear(bytes,8,8);
+                    data+="|"+new IPAddress(bytes);
+                }
+            }
+            sig=Hash(data);
+            return Hash(data+"|"+a+"|"+b);
+        }
+        internal NetworkFingerprint()
+        {
+            identity=Read(out Mobile,out VPN,out V4,out V6,out Description,out Signature);
+            var route=Route(false)??Route(true);
+            Gateway=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(route))).SelectMany(n=>n.GetIPProperties().GatewayAddresses).Select(g=>g.Address.ToString()).FirstOrDefault();
+            NetworkChange.NetworkAddressChanged+=AddressChanged;
+            NetworkChange.NetworkAvailabilityChanged+=Availability;
+            poll=new Timer(delegate(object state){Verify();},null,500,500);
+        }
+        void AddressChanged(object sender,EventArgs e){Invalidate();}
+        void Availability(object sender,NetworkAvailabilityEventArgs e){Invalidate();}
+        void Invalidate(){try{changed.Cancel();}catch(ObjectDisposedException){}}
+        internal void Verify()
+        {
+            try
+            {
+                bool m,v,a,b;string d,s;
+                if(Read(out m,out v,out a,out b,out d,out s)!=identity)Invalidate();
+            }catch{Invalidate();}
+        }
+        public void Dispose()
+        {
+            NetworkChange.NetworkAddressChanged-=AddressChanged;
+            NetworkChange.NetworkAvailabilityChanged-=Availability;
+            poll.Dispose();
+        }
+    }
+}

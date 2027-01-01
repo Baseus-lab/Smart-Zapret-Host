@@ -123,6 +123,10 @@ namespace SmartZapretHost
                 out _actAutoBadge,
                 "Автоматически проверяет конфликты процессов, системные списки, DNS, Smart Hosts и доступность сервисов.");
             leftCol.Children.Add(UiFactory.Surface(autoTuneRow, new Thickness(0, 16, 0, 0), 4));
+            TextBlock badgeV2;
+            Border rowV2 = UiFactory.InteractiveActionRow(Icons.Activity, "AutoTune V2", "TCP и TLS · проверка по IPv4 и IPv6",
+                delegate { OpenAutoTuneV2(); }, out badgeV2, "Отдельный подбор с откатом и отчётом");
+            leftCol.Children.Add(UiFactory.Surface(rowV2, new Thickness(0, 8, 0, 0), 4));
             Grid.SetColumn(leftCol, 0);
 
             // Subtle vertical hairline divider

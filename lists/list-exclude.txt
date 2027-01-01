@@ -81,6 +81,7 @@ gov.ru
 nalog.ru
 spb.ru
 mos.ru
+mesh.edu.ru
 vk.ru
 vk.me
 vkvideo.ru
@@ -189,7 +190,6 @@ alfabank.su
 selectel.ru
 timeweb.ru
 beget.com
-mos.ru
 government.ru
 kremlin.ru
 ivi.ru

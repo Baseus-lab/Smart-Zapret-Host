@@ -157,6 +157,7 @@ namespace SmartZapretHost
             _trayMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             _trayMenu.Items.Add("Выход", null, async delegate
             {
+                if (_v2Open) { Toast("Закройте окно AutoTune V2 перед выходом"); return; }
                 try
                 {
                     await Task.Run(delegate

@@ -1,0 +1,63 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using SmartZapretHost;
+
+public static class Mock
+{
+    static int checks;
+    static void Assert(bool b,string test){if(!b)throw new Exception(test);checks++;}
+    sealed class FakeAdapter
+    {
+        public int Restores;
+        public string Active;
+        public RollbackManager Begin()
+        {
+            string snapshot=Active;
+            return new RollbackManager(delegate{Restores++;Active=snapshot;});
+        }
+    }
+    public static void Main()
+    {
+        Program.BaseDir=Directory.GetCurrentDirectory();
+        Run();
+    }
+    public static void Run()
+    {
+        Assert(AutoTuneCoordinator.Score(3,3,0)==100,"score max");
+        Assert(AutoTuneCoordinator.Score(0,0,0)==0,"empty");
+        Assert(AutoTuneCoordinator.Score(0,3,500)==0,"failed");
+        Assert(!AutoTuneCoordinator.Better(80,87,false),"hysteresis");
+        Assert(AutoTuneCoordinator.Better(80,88,false),"boundary");
+        Assert(!AutoTuneCoordinator.Better(50,99,true),"pinned");
+        Assert(AutoTuneCoordinator.Confirmed(2,3)&&AutoTuneCoordinator.Confirmed(2,2)&&!AutoTuneCoordinator.Confirmed(1,2),"quorum");
+        Assert(DiagnosticProbe.Stall(16384,2500,2500),"lower");
+        Assert(DiagnosticProbe.Stall(20480,4000,4000),"upper");
+        Assert(!DiagnosticProbe.Stall(16383,5000,2500),"too short");
+        Assert(!DiagnosticProbe.Stall(20481,5000,2500),"too long");
+        Assert(!DiagnosticProbe.Stall(18000,2499,2500),"too soon");
+        Assert(DiagnosticProbe.HttpOk(404,false)&&DiagnosticProbe.HttpOk(405,false),"web");
+        Assert(!DiagnosticProbe.HttpOk(404,true)&&!DiagnosticProbe.HttpOk(405,true)&&!DiagnosticProbe.HttpOk(302,true),"payload");
+        Assert(!NetworkFingerprint.Public(System.Net.IPAddress.Parse("192.168.0.1"))&&!NetworkFingerprint.Public(System.Net.IPAddress.IPv6Loopback),"LAN");
+        var a=new FakeAdapter{Active="original"};
+        using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
+        Assert(a.Active=="original"&&a.Restores==1,"idempotence");
+        a.Active=null;
+        try{using(var tx=a.Begin()){a.Active="test";throw new OperationCanceledException();}}catch(OperationCanceledException){}
+        Assert(a.Active==null&&a.Restores==2,"cancel stopped");
+        try{using(var tx=a.Begin()){a.Active="test";tx.Commit(delegate{throw new IOException();});}}catch(IOException){}
+        Assert(a.Active==null&&a.Restores==3,"failed commit");
+        using(var tx=a.Begin()){a.Active="winner";tx.Commit(delegate{});}
+        Assert(a.Active=="winner"&&a.Restores==3,"commit");
+        Assert(AutoTuneCoordinator.LoadTargets().Length>=7,"targets");
+        var fast=new Winws2Adapter("fast");
+        var std=new Winws2Adapter("standard");
+        var deep=new Winws2Adapter("deep");
+        Assert(fast.Order.Any(x=>x.StartsWith("preset/ALT17 "))&&fast.Order.Any(x=>x.StartsWith("preset/ALT18 "))&&fast.Order.Contains("preset/Flowseal General"),"presets");
+        Assert(!fast.Order.Contains("matrix/d1")&&std.Order.Contains("matrix/d1")&&deep.Order.Contains("matrix/fakeSeq"),"modes");
+        Assert(deep.Plans.Values.All(x=>!x.Contains("udp")&&!x.Contains("50000")&&!x.Contains("65535")&&x.Contains("--hostlist-exclude=")&&x.Contains("--ipset-exclude=")),"scope");
+        Assert(!deep.Order.Contains("matrix/retry")&&!deep.Order.Contains("matrix/window"),"CHECK");
+        Console.WriteLine("PASS "+checks+" assertions, plans "+fast.Order.Count+"/"+std.Order.Count+"/"+deep.Order.Count);
+    }
+}

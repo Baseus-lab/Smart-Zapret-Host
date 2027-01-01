@@ -1,0 +1,50 @@
+[
+  {
+    "Id": "youtube",
+    "Url": "https://www.youtube.com/generate_204",
+    "Group": "youtube"
+  },
+  {
+    "Id": "thumbnail",
+    "Url": "https://i.ytimg.com/",
+    "Group": "youtube"
+  },
+  {
+    "Id": "discord",
+    "Url": "https://discord.com/",
+    "Group": "discord"
+  },
+  {
+    "Id": "general",
+    "Url": "https://telegram.org/",
+    "Group": "general"
+  },
+  {
+    "Id": "ru",
+    "Url": "https://ya.ru/",
+    "Group": "ru"
+  },
+  {
+    "Id": "steam",
+    "Url": "https://store.steampowered.com/",
+    "Group": "game"
+  },
+  {
+    "Id": "cf",
+    "Url": "https://speed.cloudflare.com/__down?bytes=262144",
+    "Group": "payload",
+    "Payload": true
+  },
+  {
+    "Id": "ovh",
+    "Url": "https://proof.ovh.net/files/1Mb.dat",
+    "Group": "payload",
+    "Payload": true
+  },
+  {
+    "Id": "hetzner",
+    "Url": "https://fsn1-speed.hetzner.com/100MB.bin",
+    "Group": "payload",
+    "Payload": true
+  }
+]

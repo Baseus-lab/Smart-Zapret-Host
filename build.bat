@@ -14,6 +14,15 @@ set "FINAL_OUT=%ROOT%Smart-Zapret-Host.exe"
 if not exist "%ROOT%src\Program.cs" goto :missing_source
 if not exist "%ROOT%src\Models.cs" goto :missing_source
 if not exist "%ROOT%src\Engine.cs" goto :missing_source
+if not exist "%ROOT%src\AutoTuneContract.cs" goto :missing_source
+if not exist "%ROOT%src\DiagnosticProbe.cs" goto :missing_source
+if not exist "%ROOT%src\NetworkFingerprint.cs" goto :missing_source
+if not exist "%ROOT%src\ProfileCache.cs" goto :missing_source
+if not exist "%ROOT%src\Winws2Adapter.cs" goto :missing_source
+if not exist "%ROOT%src\RollbackManager.cs" goto :missing_source
+if not exist "%ROOT%src\ManagedAutoTuneBackend.cs" goto :missing_source
+if not exist "%ROOT%src\AutoTuneCoordinator.cs" goto :missing_source
+if not exist "%ROOT%src\MainWindow.AutoTuneV2.cs" goto :missing_source
 if not exist "%ROOT%src\Engine.Update.cs" goto :missing_source
 if not exist "%ROOT%src\Win11Glass.cs" goto :missing_source
 if not exist "%ROOT%src\UiKit.cs" goto :missing_source
@@ -71,7 +80,7 @@ echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"
 echo.
-"%CSC%" /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
+"%CSC%" /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\AutoTuneContract.cs" "%ROOT%src\DiagnosticProbe.cs" "%ROOT%src\NetworkFingerprint.cs" "%ROOT%src\ProfileCache.cs" "%ROOT%src\Winws2Adapter.cs" "%ROOT%src\RollbackManager.cs" "%ROOT%src\ManagedAutoTuneBackend.cs" "%ROOT%src\AutoTuneCoordinator.cs" "%ROOT%src\MainWindow.AutoTuneV2.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
 if errorlevel 1 goto :build_failed
 if not exist "%TEMP_OUT%" goto :output_missing
 

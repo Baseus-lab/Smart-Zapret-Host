@@ -29,6 +29,7 @@ namespace SmartZapretHost
         [STAThread]
         static void Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--autotune-guard") { RecoveryGuard.Watch(args[1]); return; }
             if (!IsAdmin)
             {
                 try

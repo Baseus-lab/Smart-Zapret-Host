@@ -1,0 +1,43 @@
+name: AutoTune V2 Windows tests
+on:
+  push:
+    branches: [windows/autotune-v2-preview]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v2
+      - run: python shared/validate_catalog.py --repo . --mode standard --self-test
+      - run: msbuild Smart-Zapret-Host.csproj /p:Configuration=Release /p:Platform=AnyCPU /nologo
+      - name: Fetch existing project runtime for presence checks only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.9.6 --repo "${{ github.repository }}" --pattern "*.zip" --dir _runtime
+          foreach ($z in Get-ChildItem _runtime/*.zip) {
+            if ($z.Name -match "Installer") {continue}
+            Expand-Archive -LiteralPath $z.FullName -DestinationPath "_runtime/$($z.BaseName)"
+            $exe=Get-ChildItem "_runtime/$($z.BaseName)" -Filter winws2.exe -Recurse | Select-Object -First 1
+            if ($exe) {
+              New-Item bin -ItemType Directory -Force | Out-Null
+              Copy-Item "$($exe.DirectoryName)/winws2.exe","$($exe.DirectoryName)/WinDivert.dll" bin/
+              break
+            }
+          }
+      - shell: cmd
+        run: call build.bat <nul
+      - run: ./tests/run-managed.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoTune-V2-test-only
+          retention-days: 7
+          path: |
+            Smart-Zapret-Host.exe
+            shared/
