@@ -33,13 +33,14 @@ class SmartVpn : VpnService() {
             val stats = TProxyService.TProxyGetStats()
             return MediaSnapshot(read(0),read(4),read(5),read(1),read(7),stats[4],
                 read(8),read(9),read(10),read(12),read(13),read(15),stats[10],stats[11],
-                MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31), (32..37).map { read(it) }, stats.getOrElse(31) { 0L }, (38..45).map { read(it) }))
+                MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31), (32..37).map { read(it) }, stats.getOrElse(31) { 0L }, (38..45).map { read(it) }, (32..37).map { stats[it] }))
         }
         fun mediaReport(detail: Boolean = false): String {
             val read = readMedia ?: return "VPN выключен"
             val stats = TProxyService.TProxyGetStats()
             val scope = activeScope.label
-            return "$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · локальных отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)}" +
+            val trend = SessionPolicy.trend(read(46),read(47))
+            return "$trend\n$scope · VPN ↑ ${stats[1]/1024} КБ ↓ ${stats[3]/1024} КБ · локальных отказов UDP/443 ${stats[4]}\nGooglevideo TCP · соединений ${read(0)} · получено ${read(1) / 1024} КБ\nTLS по частям (все сайты) · ${read(2)}" +
                 "\nGooglevideo TCP · первых ответов ${read(4)} из ${read(0)} · ≥1 с: ${read(5)} · максимум ${read(6)} мс" +
                 "\nЛимит ожидания очереди TCP · ${read(7)} раз (все сайты)" +
                 "\nUDP/443 · первых ответов ${stats[6]} из ${stats[5]} · ≥1 с: ${stats[7]} · максимум среди ответивших ${stats[8]} мс · пока без ответа ${SessionPolicy.noReply(stats[5], stats[6])}" +
@@ -48,7 +49,7 @@ class SmartVpn : VpnService() {
                     "\nTCP · первых ответов в очереди (все порты) ${read(15)}" +
                     "\nGooglevideo TCP до 64 КБ · ${read(12)} соединений · ≥1 с: ${read(13)} · максимум ${read(14)} мс" +
                     "\nUDP/443 до 64 КБ · ${stats[10]} сеансов · ≥1 с: ${stats[11]} · максимум ${stats[12]} мс" +
-                    "\n" + MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31), (32..37).map { read(it) }, stats.getOrElse(31) { 0L }, (38..45).map { read(it) }).since() +
+                    "\n" + MediaPhases((16..30).map { read(it) }, (13..21).map { stats[it] }, (22..30).map { stats[it] }, read(31), (32..37).map { read(it) }, stats.getOrElse(31) { 0L }, (38..45).map { read(it) }, (32..37).map { stats[it] }).since() +
                     "\n64 КБ считаются с открытия соединения, включая паузы. Это не время до первого кадра. Ноль сеансов означает отсутствие замера.")
         }
         @Volatile var state = State.OFF

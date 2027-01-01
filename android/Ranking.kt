@@ -93,6 +93,24 @@ object ProfileSafety {
 
 // A persistent transport preference must never stand in for a live test.
 object SessionPolicy {
+    fun trend(latest: Long, prior: Long): String {
+        val n = latest and 65535L
+        val errors = (latest ushr 16) and 65535L
+        val oldN = prior and 65535L
+        val oldErrors = (prior ushr 16) and 65535L
+        if (n < 10 || errors > n) return "TCP/443 · мало данных за завершённые 30 с"
+        val rate = errors * 100 / n
+        val compare = oldN >= 10 && oldErrors <= oldN && (latest ushr 32) == (prior ushr 32) + 1
+        val previous = if (compare) oldErrors * 100 / oldN else null
+        val warning = when {
+            previous != null && rate >= previous + 20 -> " · стало хуже"
+            rate >= 50 -> " · много ошибок"
+            previous != null && previous >= rate + 20 -> " · стало лучше"
+            else -> ""
+        }
+        return "TCP/443 · завершённые 30 с · ошибок $errors/$n ($rate%)" +
+            (previous?.let { " · ранее $it%" } ?: "") + warning
+    }
     fun checkLabel(failures: String, age: Long): String {
         if (age !in 0L..119999L) return "Результат устарел · нажмите «Проверить 12 узлов»"
         return if (failures.isEmpty()) "HTTPS YouTube и Telegram отвечает · чаты не проверялись"
@@ -130,8 +148,9 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val early: Long = 0L,
                   private val causes: List<Long> = List(6) { 0L },
                   private val paced: Long = 0L,
-                  private val families: List<Long> = List(8) { 0L }) {
-    init { require(families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
+                  private val families: List<Long> = List(8) { 0L },
+                  private val udp: List<Long> = List(6) { 0L }) {
+    init { require(udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun since(start: MediaPhases = MediaPhases()): String {
         val d = counts.indices.map { counts[it] - start.counts[it] }
         val q = quick.indices.map { quick[it] - start.quick[it] }
@@ -140,7 +159,9 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
         val c = causes.indices.map { causes[it] - start.causes[it] }
         val f = families.indices.map { families[it] - start.families[it] }
         fun family(i: Int) = "попыток ${f[i]} · ошибок ${f[i+1]} · таймаутов ${f[i+2]} · сеть недоступна ${f[i+3]}"
-        if (f.any { it < 0 }) return "Замеры адресов сброшены"
+        val u = udp.indices.map { udp[it] - start.udp[it] }
+        fun flow(i: Int) = "новых сеансов ${u[i]} · первых ответов ${u[i+1]} · ≥1 с ${u[i+2]}"
+        if (u.any { it < 0 } || f.any { it < 0 }) return "Замеры адресов сброшены"
         if (paced < start.paced || c.any { it < 0 }) return "Замеры ошибок сброшены"
         if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
         val merged = d.mapIndexed { i, n -> if (i >= 12) n + q[i-9] else n }
@@ -151,6 +172,7 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
             "\nTCP/443 в VPN · данные ждали подключения (<1 / 1–<3 / ≥3 с) · подключено: ${waits(0)} · сбой: ${waits(3)} · отмена: ${waits(6)}" +
             "\nTCP/443 · отказ ${c[0]} · сброс/закрытие ${c[1]} · таймаут ОС ${c[2]} · сеть недоступна ${c[3]} · локальные ошибки ${c[4]} · прочие ${c[5]}" +
             "\nTCP/443 IPv4 · ${family(0)}\nTCP/443 IPv6 · ${family(4)}" +
+            "\nUDP/443 IPv4 · ${flow(0)}\nUDP/443 IPv6 · ${flow(3)}" +
             "\nСерии быстрых сбоев на одном адресе · пауз до 120 мс: ${paced-start.paced}" +
             "\nUDP · пропусков при перегрузке ${d[4]} · серий по 32 пакета ${d[5]}" +
             "\nGooglevideo TCP до 64 КБ (<0,5 / 0,5–<3 / ≥3 с): ${buckets(6)}" +

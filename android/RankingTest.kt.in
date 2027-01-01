@@ -61,6 +61,28 @@ class RankingTest {
         assertTrue(SessionPolicy.checkLabel("",120000L).contains("устарел"))
         assertTrue(SessionPolicy.checkLabel("t.me",0L).contains("Сбой"))
     }
+    @Test fun dnsRecommendation() {
+        fun pair(name: String, ms: Long, good: Int = 5) = DnsOptions.presets.getValue(name).split(',').map { ip ->
+            DnsOptions.Row(ip,List(5){ if (it < good) ms else -1L })
+        }
+        val cloud = DnsOptions.presets.getValue("Cloudflare")
+        val ya = DnsOptions.presets.getValue("Яндекс DNS")
+        assertEquals(cloud,DnsOptions.recommend(pair("Cloudflare",25)+pair("Яндекс DNS",30)+pair("Google",42),""))
+        assertEquals(ya,DnsOptions.recommend(pair("Cloudflare",10,4)+pair("Яндекс DNS",30),cloud))
+        assertEquals(ya,DnsOptions.recommend(pair("Cloudflare",28)+pair("Яндекс DNS",30),ya))
+        assertNull(DnsOptions.recommend(pair("Google",20,3),""))
+        assertNull(DnsOptions.recommend(pair("Google",20).take(1),""))
+    }
+    @Test fun healthWindows() {
+        fun slot(t: Long, n: Long, bad: Long) = (t shl 32) or (bad shl 16) or n
+        assertTrue(SessionPolicy.trend(slot(5,20,10),slot(4,20,2)).contains("стало хуже"))
+        assertFalse(SessionPolicy.trend(slot(5,20,10),slot(2,20,2)).contains("стало хуже"))
+        assertTrue(SessionPolicy.trend(slot(5,9,9),0L).contains("мало данных"))
+        assertTrue(SessionPolicy.trend(slot(5,20,1),slot(4,20,15)).contains("стало лучше"))
+        val report = MediaPhases(udp=listOf(5L,4L,1L,3L,2L,0L)).since(MediaPhases(udp=List(6){0L}))
+        assertTrue(report.contains("UDP/443 IPv4 · новых сеансов 5 · первых ответов 4"))
+        assertTrue(report.contains("UDP/443 IPv6 · новых сеансов 3 · первых ответов 2"))
+    }
     @Test fun comparesDnsOnSameNetworkOnly() {
         val partial = DnsOptions.Row("1.1.1.1",listOf(10L,42L,-1L,-2L,-3L))
         assertEquals(26L,partial.median!!)

@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090725')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.25"')
+replace(build, 'versionCode = 10', 'versionCode = 2090726')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.26"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview25"\n            resValue("string", "app_name", "Smart Zapret A25")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview26"\n            resValue("string", "app_name", "Smart Zapret A26")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -143,12 +143,14 @@ replace(udp, "    if (pbuf_remove_header(p, UDP_HLEN)) {", """#if LWIP_ICMP && L
     if (pbuf_remove_header(p, UDP_HLEN)) {""")
 replace(jni, "#include <jni.h>", """#include <jni.h>
 extern int smart_udp_mode;
+extern unsigned smart_udp_ip[6];
 extern unsigned smart_rejected, smart_flows, smart_answers, smart_slow, smart_max_ms, smart_shared, smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;""")
 replace(jni, "    hev_socks5_tunnel_main (tdata->path, tdata->fd);", """    const char *name = strrchr(tdata->path, '/');
     smart_udp_mode = name && !strcmp(name, "/all-quic-tcp.yml") ? 3 :
                      name && (!strcmp(name, "/youtube-auto.yml") || !strcmp(name, "/youtube-auto-fast.yml")) ? 2 :
                          (name && !strcmp(name, "/youtube-tcp.yml"));
     __atomic_store_n(&smart_rejected, 0, __ATOMIC_RELAXED);
+    for (unsigned i=0;i<6;i++) __atomic_store_n(&smart_udp_ip[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&smart_flows, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_answers, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
@@ -216,6 +218,7 @@ replace(session.with_suffix(".h"), "    int frames;", """    int frames;
 replace(session, "#include <lwip/udp.h>", """#include <lwip/udp.h>
 #include <time.h>
 unsigned smart_flows, smart_answers, smart_slow, smart_max_ms;
+unsigned smart_udp_ip[6];
 unsigned smart_bulk_udp, smart_late_udp, smart_max_bulk_udp;
 static unsigned smart_now_ms (void)
 {
@@ -227,6 +230,7 @@ replace(session, "    self->pcb = pcb;", """    self->pcb = pcb;
     if (pcb->local_port == 443) {
         self->first_ms = smart_now_ms ();
         self->waiting_443 = 1;
+        __atomic_fetch_add (&smart_udp_ip[IP_IS_V6(&pcb->local_ip) ? 3 : 0], 1, __ATOMIC_RELAXED);
         __atomic_fetch_add (&smart_flows, 1, __ATOMIC_RELAXED);
     }""")
 replace(session, "    buf->tot_len = res;", """    buf->tot_len = res;
@@ -244,6 +248,9 @@ replace(session, "    buf->tot_len = res;", """    buf->tot_len = res;
     if (self->waiting_443) {
         unsigned elapsed = smart_now_ms () - self->first_ms;
         self->waiting_443 = 0;
+        unsigned idx = IP_IS_V6(&self->pcb->local_ip) ? 3u : 0u;
+        __atomic_fetch_add (&smart_udp_ip[idx+1], 1, __ATOMIC_RELAXED);
+        if (elapsed >= 1000) __atomic_fetch_add (&smart_udp_ip[idx+2], 1, __ATOMIC_RELAXED);
         __atomic_fetch_add (&smart_answers, 1, __ATOMIC_RELAXED);
         if (elapsed >= 1000)
             __atomic_fetch_add (&smart_slow, 1, __ATOMIC_RELAXED);
@@ -504,11 +511,12 @@ replace(tunnel, "        hev_socks5_session_run (s);", """        hev_socks5_ses
 replace(tunnel, "    tcp = tcp_new_ip_type (IPADDR_TYPE_ANY);", """    extern void smart_reset_runs(void);
     smart_reset_runs();
     tcp = tcp_new_ip_type (IPADDR_TYPE_ANY);""")
-replace(jni,"jlong array[31];","jlong array[32];")
+replace(jni,"jlong array[31];","jlong array[38];")
 replace(jni,"    res = (*env)->NewLongArray (env, 31);", """    extern unsigned smart_paced;
     array[31] = __atomic_load_n(&smart_paced,__ATOMIC_RELAXED);
-    res = (*env)->NewLongArray (env, 32);""")
-replace(jni,"res, 0, 31, array","res, 0, 32, array")
+    for (unsigned i=0;i<6;i++) array[32+i] = __atomic_load_n(&smart_udp_ip[i],__ATOMIC_RELAXED);
+    res = (*env)->NewLongArray (env, 38);""")
+replace(jni,"res, 0, 31, array","res, 0, 38, array")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

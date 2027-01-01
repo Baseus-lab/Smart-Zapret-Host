@@ -85,6 +85,21 @@ object DnsOptions {
             }
         }
     }
+    // A recommendation is restricted to the configured public IPv4 pairs.
+    fun recommend(rows: List<Row>, current: String): String? {
+        val byIP = rows.associateBy { it.ip }
+        data class Candidate(val value: String,val success: Int,val worst: Long,val peak: Long)
+        val options = presets.values.filter { it.isNotBlank() }.mapNotNull { pair ->
+            val samples = pair.split(',').mapNotNull { byIP[it] }
+            if (samples.size != 2 || samples.any { it.replies.size != attempts || it.validTimes.size < 4 }) null
+            else Candidate(pair,samples.sumOf { it.validTimes.size },samples.maxOf { it.median!! },
+                samples.maxOf { it.validTimes.last() })
+        }
+        val best = options.sortedWith(compareByDescending<Candidate> { it.success }
+            .thenBy { it.worst }.thenBy { it.peak }).firstOrNull() ?: return null
+        val live = options.firstOrNull { it.value == current }
+        return if (live != null && live.success == best.success && live.worst <= best.worst + 3L) current else best.value
+    }
     fun record(run: Run, history: List<Run>, currentKey: String, unchanged: Boolean): List<Run>? {
         if (!unchanged || currentKey != run.network || currentKey == "offline") return null
         return listOf(run) + history.take(9)

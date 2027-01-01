@@ -58,6 +58,9 @@ try:
         echo.close()
     assert list(metrics[:3])==[2,0,0] and metrics[7]==2, list(metrics)
     assert c.c_uint64.in_dll(lib,"smart_fast_bytes").value==2*72*1200
+    families = (c.c_uint * 6).in_dll(lib,"smart_udp_ip")
+    assert list(families)[0:2]==[1,1] and list(families)[3:5]==[1,1],list(families)
+    print("IPv4/IPv6 UDP counters passed",flush=True)
     var("fail_setup").value=1
     host.send(packet(True,40003,initial))
     for _ in range(40):

@@ -16,8 +16,29 @@ static uint64_t received;
 #include <errno.h>
 static unsigned causes[6];
 static unsigned family_stats[8];
+// Single network event loop writer. Each snapshot holds the 30s slot,
+// failure count and total. No timer or endpoint identifiers.
+static uint64_t health_slots[3];
+static unsigned health_tick(void) {
+    struct timespec t = {0};
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return (unsigned)(t.tv_sec / 30);
+}
+static void health_record(unsigned tick, int failed) {
+    uint64_t *slot = &health_slots[tick % 3];
+    uint64_t v = READ(*slot);
+    if ((unsigned)(v >> 32) != tick) v = (uint64_t)tick << 32;
+    if ((v & 65535u) == 65535u) return;
+    v += failed ? 65537u : 1u;
+    __atomic_store_n(slot,v,__ATOMIC_RELAXED);
+}
+static uint64_t health_read(unsigned tick) {
+    uint64_t v = READ(health_slots[tick % 3]);
+    return (unsigned)(v >> 32) == tick ? v : 0;
+}
 void smart_connected(unsigned elapsed, int failed, const struct sockaddr_in6 *peer) {
     unsigned base = peer->sin6_family == AF_INET6 && !IN6_IS_ADDR_V4MAPPED(&peer->sin6_addr) ? 4u : 0u;
+    health_record(health_tick(),failed);
     ADD(family_stats[base],1);
     ADD(dial_done, 1);
     if (failed) {
@@ -50,6 +71,7 @@ void smart_received(struct eval *val, size_t bytes) {
 JNIEXPORT jlong JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject obj, jint idx) {
     if (idx >= 25 && idx < 31) return READ(burst_counts[idx-25]);
+    if (idx == 46 || idx == 47) return health_read(health_tick() - (unsigned)(idx-45));
     if (idx >= 38 && idx < 46) return READ(family_stats[idx-38]);
     if (idx >= 32 && idx < 38) return READ(causes[idx-32]);
     switch (idx) {
@@ -90,6 +112,7 @@ Java_io_github_dovecoteescapee_byedpi_SmartVpn_resetMediaStats(JNIEnv *env, jobj
     __atomic_store_n(&smart_slow, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_max, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&smart_wait_caps, 0, __ATOMIC_RELAXED);
+    for (unsigned i=0;i<3;i++) __atomic_store_n(&health_slots[i],0,__ATOMIC_RELAXED);
     for (unsigned i=0;i<8;i++) __atomic_store_n(&family_stats[i],0,__ATOMIC_RELAXED);
     for (unsigned i=0;i<6;i++) __atomic_store_n(&causes[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&dial_done, 0, __ATOMIC_RELAXED);
