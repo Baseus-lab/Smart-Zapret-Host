@@ -1,5 +1,5 @@
 import os,sys,unittest,tempfile
-sys.path.insert(0,"app")
+sys.path.insert(0,os.environ.get("APP_DIR",os.path.join(os.path.dirname(__file__),"app")))
 from unittest.mock import patch, Mock
 import core,ui
 class Palette(unittest.TestCase):
