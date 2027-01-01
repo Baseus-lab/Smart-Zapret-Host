@@ -6,6 +6,9 @@ extern unsigned smart_wait_caps, media_nodes, media_reused, media_extras, media_
 static unsigned bulk_fast, bulk_mid, bulk_late;
 extern void media_early(const struct sockaddr_in6 *addr, unsigned now);
 extern void media_seen(const struct sockaddr_in6 *addr, unsigned now);
+extern unsigned smart_tls_read(unsigned);
+extern void smart_tls_reset(void);
+static unsigned answer_bins[4];
 static unsigned smart_answers, smart_slow, smart_max;
 #include "startup.h"
 static unsigned dial_done, dial_failed, dial_slow, dial_max, bulk_done, bulk_slow, bulk_max, first_queued;
@@ -70,6 +73,8 @@ void smart_received(struct eval *val, size_t bytes) {
 }
 JNIEXPORT jlong JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject obj, jint idx) {
+    if (idx == 48 || idx == 49) return smart_tls_read((unsigned)(idx-48));
+    if (idx >= 50 && idx <= 53) return READ(answer_bins[idx-50]);
     if (idx >= 25 && idx < 31) return READ(burst_counts[idx-25]);
     if (idx == 46 || idx == 47) return health_read(health_tick() - (unsigned)(idx-45));
     if (idx >= 38 && idx < 46) return READ(family_stats[idx-38]);
@@ -105,6 +110,8 @@ Java_io_github_dovecoteescapee_byedpi_SmartVpn_mediaValue(JNIEnv *env, jobject o
 }
 JNIEXPORT void JNICALL
 Java_io_github_dovecoteescapee_byedpi_SmartVpn_resetMediaStats(JNIEnv *env, jobject obj, jboolean early) {
+    smart_tls_reset();
+    for (unsigned i=0;i<4;i++) __atomic_store_n(&answer_bins[i],0,__ATOMIC_RELAXED);
     __atomic_store_n(&early_mode, early != 0, __ATOMIC_RELAXED);
     __atomic_store_n(&early_responses, 0, __ATOMIC_RELAXED);
     for (unsigned i=0;i<6;i++) __atomic_store_n(&burst_counts[i],0,__ATOMIC_RELAXED);

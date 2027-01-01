@@ -967,7 +967,7 @@ class MainActivity : Activity() {
                 prev == null -> "Ожидание"
                 prev.statusCode in listOf(404,405) -> "HTTP ${prev.statusCode} · только связь"
                 prev.ok -> "HTTP ${prev.statusCode} · ${prev.elapsedMs} мс"
-                else -> "Недоступен"
+                else -> "Сбой веб-теста"
             }
             val badgeColor = when {
                 prev == null -> dim
@@ -1493,6 +1493,7 @@ class MainActivity : Activity() {
         val modeNote = if (port != null) "через ByeDPI" else "без Smart Zapret"
         val id = if (port != null) SmartVpn.sessionId else null
         val saved = if (id == null) null else lastTest().takeIf { id == it.session }
+        val mediaBytes = if (port != null) SmartVpn.mediaSnapshot().bytes else 0L
         val before = if (port != null) SmartVpn.mediaReport(detail = true) else ""
         val routeNow = AndroidPath.read(this)
         val effective = if (port == null) null else SmartVpn.activeIp
@@ -1523,7 +1524,7 @@ class MainActivity : Activity() {
                     if (!isDestroyed && tab == 1) {
                         serviceBadges[res.label]?.apply {
                             val onlyHttp = res.statusCode in listOf(404,405)
-                            text = if (onlyHttp) "HTTP ${res.statusCode} · только связь" else if (res.ok) "HTTP ${res.statusCode} · ${res.elapsedMs} мс" else "Недоступен"
+                            text = if (onlyHttp) "HTTP ${res.statusCode} · только связь" else if (res.ok) "HTTP ${res.statusCode} · ${res.elapsedMs} мс" else "Сбой веб-теста"
                             setTextColor(if (onlyHttp) dim else if (res.ok) okGreen else errRed)
                         }
                         serviceDetails[res.label]?.text = res.summary
@@ -1536,6 +1537,7 @@ class MainActivity : Activity() {
                 SmartVpn.publishCheck(checkedSince,checkStart,errors)
             }
             val details = DiagnosticsEngine.stageReport(port,effective?.only4 == true)
+            val contextLine = webContext(mediaBytes, results[0].ok && results[2].ok && results[3].ok && results[4].ok)
             val groupStatus = SessionPolicy.coverage(ProfileSafety.videoWeb(results[0].ok, results[2].ok, results[3].ok, results[4].ok), results[5].ok,
                 results[6].ok, results[7].statusCode in 200..399)
             val okCount = results.count { it.ok }
@@ -1567,7 +1569,7 @@ class MainActivity : Activity() {
                     appendLine("Счётчики VPN до начала ручной проверки 12 узлов")
                     appendLine(before)
                     appendLine(SmartVpn.chatFeedback.ifBlank { "Чаты Telegram · нет оценки в этом сеансе" })
-                    appendLine(saved?.video ?: "Видео · нет замера в этом сеансе")
+                    appendLine(shortTrial(saved?.video))
                     appendLine("Отклонены для видео · " + StrategyStore.videoFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
                     appendLine("Исключения Telegram · " + StrategyStore.telegramFailures(this@MainActivity).joinToString().ifEmpty { "нет" })
                     appendLine("Медленный запуск · " + StrategyStore.slow(this@MainActivity).joinToString().ifEmpty { "нет отметок" })
@@ -1575,6 +1577,7 @@ class MainActivity : Activity() {
                 }
                 appendLine("HTTPS · $modeNote")
                 appendLine(groupStatus)
+                appendLine(contextLine)
                 appendLine(DiagnosticsEngine.serviceSummary(results))
                 val pageResult = results[4]
                 val html = when {
@@ -1588,7 +1591,7 @@ class MainActivity : Activity() {
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
                 appendLine("Успешные проверки: $okCount из ${results.size} · отдельно HTTP 404/405: ${results.count { it.statusCode == 404 || it.statusCode == 405 }}")
                 appendLine("HTTP 404/405 подтверждает только связь. HTTPS-тест не проверяет загрузку видео и чаты в приложениях.")
-                results.forEach { appendLine("${it.label}: ${it.summary}") }
+                listOf(1,7,8,9,10,11).forEach { i -> results.getOrNull(i)?.let { appendLine("${it.label}: ${it.summary}") } }
             }
             runOnUiThread {
                 diagRunning = false
@@ -1611,7 +1614,7 @@ class MainActivity : Activity() {
                         }.setNegativeButton("Закрыть", null).show()
                 }
                 if (!isDestroyed && tab == 1) {
-                    diagSummaryLabel?.text = "Проверка связи · $okCount из ${results.size} ($modeNote)\n$groupStatus"
+                    diagSummaryLabel?.text = "Проверка связи · $okCount из ${results.size} ($modeNote)\n$groupStatus\n$contextLine"
                 }
             }
             } catch (_: Exception) {

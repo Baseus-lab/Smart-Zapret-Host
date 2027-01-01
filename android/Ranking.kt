@@ -148,7 +148,7 @@ object SessionPolicy {
     fun coverage(youtube: Boolean, web: Boolean, links: Boolean, discord: Boolean): String {
         val n = listOf(youtube, web && links, discord).count { it }
         return when (n) {
-            0 -> "Ни одна группа не прошла все проверки. Возможен общий сбой связи."
+            0 -> "Ни одна группа не прошла все веб-проверки. Видео и чаты оцениваются отдельно."
             3 -> "Все три группы прошли проверку HTTPS."
             else -> "Частичная доступность. По этим проверкам нельзя подтвердить белый список."
         }
@@ -217,12 +217,34 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
     }
 }
 
+data class RustStats(val split: Long=0, val skip: Long=0,
+                     val bins: List<Long> = listOf(0L,0L,0L,0L)) {
+    fun report(base: RustStats = RustStats()): String {
+        if (split < base.split || skip < base.skip || bins.indices.any { bins[it] < base.bins[it] })
+            return "Счётчики Rust и времени ответа сброшены"
+        val ok = split-base.split
+        val no = skip-base.skip
+        val delta = bins.indices.map { bins[it]-base.bins[it] }
+        val times = if (delta.sum()==0L) "нет ответов" else delta.joinToString(" / ")
+        return "Rust TLS · вызовов ${ok+no} · разделено $ok · пропущено $no (весь VPN)\n" +
+            "Googlevideo TCP · первый ответ после запроса (<250 / 250–499 / 500–999 / ≥1000 мс) · $times"
+    }
+}
+
+fun webContext(bytes: Long, youtube: Boolean): String =
+    if (bytes>0L && !youtube) "До проверки Googlevideo передал ${bytes/1024} КБ в этом сеансе. Веб-тест YouTube пройден не полностью. Это разные замеры."
+    else "Веб-тест не проверяет воспроизведение и доставку сообщений."
+
+fun shortTrial(video: String?): String =
+    video.orEmpty().lineSequence().filter { it.startsWith("Тест ") || it.startsWith("Оценка видео ·") }
+        .joinToString("\n").ifBlank { "Видео · нет замера в этом сеансе" }
+
 data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
                          val bytes: Long, val caps: Long, val refused: Long = 0,
                          val dials: Long = 0, val failures: Long = 0, val late: Long = 0,
                          val bulk: Long = 0, val slowBulk: Long = 0, val buffered: Long = 0,
                          val udpBulk: Long = 0, val lateUdp: Long = 0,
-                         val phases: MediaPhases = MediaPhases()) {
+                         val phases: MediaPhases = MediaPhases(), val rust: RustStats = RustStats()) {
     fun since(start: MediaSnapshot): String {
         if (opened < start.opened || answers < start.answers || bytes < start.bytes ||
             slow < start.slow || caps < start.caps || refused < start.refused ||
@@ -231,7 +253,7 @@ data class MediaSnapshot(val opened: Long, val answers: Long, val slow: Long,
         return "Googlevideo TCP · новых ${opened-start.opened} · первых ответов ${answers-start.answers} · ≥1 с: ${slow-start.slow} · ${(bytes-start.bytes)/1024} КБ · лимит очереди (все сайты) ${caps-start.caps}\nVPN · локальных отказов UDP/443 за тест: ${refused-start.refused}" +
             "\nTCP/443 · завершённых попыток ${dials-start.dials} · ошибок ${failures-start.failures} · ≥1 с: ${late-start.late} · первых ответов в очереди (все порты) ${buffered-start.buffered}" +
             (if (Playback.unstable(dials-start.dials, failures-start.failures)) "\nМного ошибок TCP в VPN. Они могут относиться к другим сервисам." else "") +
-            "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})\n" + phases.since(start.phases)
+            "\nПорог 64 КБ · Googlevideo TCP: ${bulk-start.bulk} (≥1 с: ${slowBulk-start.slowBulk}) · UDP/443 всего: ${udpBulk-start.udpBulk} (≥1 с: ${lateUdp-start.lateUdp})\n" + phases.since(start.phases) + "\n" + rust.report(start.rust)
     }
 }
 

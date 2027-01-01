@@ -153,7 +153,7 @@ object DiagnosticsEngine {
                 ok = false,
                 statusCode = 0,
                 elapsedMs = ms,
-                summary = "Недоступен ($err)"
+                summary = "Сбой HTTPS-проверки ($err)"
             )
         } finally {
             runCatching { conn?.disconnect() }
@@ -221,7 +221,12 @@ object DiagnosticsEngine {
                 }
             }
         } catch (e: Exception) {
-            fields.add("$stage · ${e.javaClass.simpleName} за ${SystemClock.elapsedRealtime() - t} мс")
+            val reason = when {
+                stage == "TLS" -> "TLS после подключения"
+                port != null && e.message.orEmpty().contains("SOCKS", true) -> "SOCKS · " + e.message.orEmpty().take(70)
+                else -> stage
+            }
+            fields.add("$reason · ${e.javaClass.simpleName} за ${SystemClock.elapsedRealtime() - t} мс")
         }
         return fields.joinToString(" · ") to elapsed
     }
@@ -238,7 +243,7 @@ object DiagnosticsEngine {
     }
 
     fun stageReport(port: Int?, only4: Boolean): String {
-        val hosts = listOf("www.youtube.com","i.ytimg.com","web.telegram.org")
+        val hosts = listOf("www.youtube.com","i.ytimg.com","web.telegram.org","discord.com")
         val pool = Executors.newFixedThreadPool(hosts.size * 5)
         val deadline = SystemClock.elapsedRealtime() + 7800L
         fun <T> await(job: java.util.concurrent.Future<T>): T? = try {

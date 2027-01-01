@@ -1,7 +1,7 @@
-name: Android A34 Rust
+name: Android A35 Rust
 on:
   push:
-    branches: [android/rust-2.9.7-34]
+    branches: [android/rust-2.9.7-35]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

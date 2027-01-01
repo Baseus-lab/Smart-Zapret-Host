@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Smart Zapret A34. The caller owns the connection and the write buffer.
+//! Smart Zapret A35. The caller owns the connection and the write buffer.
 #![cfg_attr(not(test), no_std)]
 use core::ffi::{c_int,c_long};
 use core::ptr;
+use core::sync::atomic::{AtomicU32,Ordering};
+static SPLIT: AtomicU32 = AtomicU32::new(0);
+static SKIP: AtomicU32 = AtomicU32::new(0);
+#[no_mangle]
+pub extern "C" fn smart_tls_read(i:u32)->u32 {
+    if i==0 { SPLIT.load(Ordering::Relaxed) } else { SKIP.load(Ordering::Relaxed) }
+}
+#[no_mangle]
+pub extern "C" fn smart_tls_reset() {
+    SPLIT.store(0,Ordering::Relaxed);
+    SKIP.store(0,Ordering::Relaxed);
+}
 
 #[cfg(not(test))]
 #[panic_handler]
@@ -26,6 +38,13 @@ fn boundary(header: &[u8;5], len: usize, capacity: usize, pos: usize) -> Option<
 /// with its first len bytes initialized. No pointer is retained.
 #[no_mangle]
 pub unsafe extern "C" fn part_tls(buf:*mut u8, capacity:usize, len:isize, pos:c_long)->c_int {
+    let result=split_record(buf,capacity,len,pos);
+    let counter=if result==5 { &SPLIT } else { &SKIP };
+    counter.fetch_add(1,Ordering::Relaxed);
+    result
+}
+
+unsafe fn split_record(buf:*mut u8, capacity:usize, len:isize, pos:c_long)->c_int {
     if buf.is_null() || len<5 || pos<=0 || capacity>isize::MAX as usize ||
         len as usize>capacity {return 0;}
     let n=len as usize;

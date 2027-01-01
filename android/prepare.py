@@ -320,6 +320,7 @@ replace(extend, "            val->pair->smart_video = 1;", """            val->p
 replace(extend, "    if (val->smart_video) smart_received(n);", """    if (val->smart_video) {
         smart_received(n);
         unsigned ms = smart_clock() - val->smart_started;
+        ADD(answer_bins[ms < 250 ? 0 : ms < 500 ? 1 : ms < 1000 ? 2 : 3], 1);
         ADD(smart_answers, 1);
         if (ms >= 1000) ADD(smart_slow, 1);
         if (ms > READ(smart_max)) __atomic_store_n(&smart_max, ms, __ATOMIC_RELAXED);

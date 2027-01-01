@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview34"
+package = "io.github.baseuslab.smartzapret.preview35"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -66,6 +66,9 @@ try:
     wait("Подключено")
     time.sleep(2)
     snap("connected")
+    tap("Диагностика")
+    time.sleep(2)
+    snap("diagnostics")
 
 except Exception:
     snap("failure")
