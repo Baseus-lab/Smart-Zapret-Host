@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview26"
+package = "io.github.baseuslab.smartzapret.preview27"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -185,6 +185,42 @@ try:
     wait("Режим VPN · Только YouTube · TCP  ▾","Режим VPN · Только YouTube · TCP ▾")
     assert wait("Видео через TCP")["checked"]=="true"
     print("Scope persisted across process restart, connect/disconnect twice passed",flush=True)
+    # A27. Exercise a named slot and protection under the current Android connection.
+    def reveal(name):
+        for _ in range(7):
+            if any(n.get("text")==name and int(re.findall(r"\d+",n["bounds"])[-1]) < 2260 for n in ui()):
+                return
+            shell("input","swipe","540","1620","540","1000","400")
+            time.sleep(.8)
+        wait(name)
+    reveal("Сравнить профили")
+    tap("Сравнить профили")
+    wait("Сравнение профилей")
+    tap("Закрыть")
+    reveal("Рабочие настройки")
+    tap("Рабочие настройки")
+    tap("Закрепить профиль")
+    time.sleep(3)
+    tap("Рабочие настройки")
+    wait("Профиль закреплён")
+    tap("Сохранить набор")
+    tap("Место 1 · свободно")
+    tap("Сохранить","android:id/button1")
+    time.sleep(3)
+    tap("Рабочие настройки")
+    tap("Снять защиту")
+    time.sleep(3)
+    tap("Рабочие настройки")
+    wait("Закрепить профиль")
+    label = next(n["text"] for n in ui() if n["text"].startswith("Набор 1 · ALT"))
+    tap(label)
+    tap("Применить","android:id/button1")
+    time.sleep(3)
+    reveal("Рабочие настройки")
+    tap("Рабочие настройки")
+    wait("Снять защиту")
+    tap("Закрыть")
+    print("A27 comparison, profile lock and saved settings restore passed",flush=True)
 except Exception:
     snap("failure")
     print(shell("dumpsys","connectivity")[:2600])

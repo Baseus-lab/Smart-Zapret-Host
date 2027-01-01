@@ -58,6 +58,51 @@ t=threading.Thread(target=worker,daemon=True)
 t.start()
 time.sleep(.12)
 try:
+    # Two local SOCKS UDP streams. Send batches larger than the scheduler budget.
+    streams=[]
+    try:
+        for port in (41501,41502):
+            data=b"start"
+            udp=struct.pack("!HHHH",port,443,len(data)+8,0)+data
+            ip=struct.pack("!BBHHHBBH4s4s",69,0,20+len(udp),1,0,64,17,0,
+                s.inet_aton("10.10.10.10"),s.inet_aton("203.0.113.8"))
+            host.send(ip+udp)
+            conn,_=server.accept()
+            conn.settimeout(3)
+            assert get(conn,3)==bytes.fromhex("050100")
+            conn.sendall(bytes.fromhex("0500"))
+            assert get(conn,10)==bytes.fromhex("05030001000000000000")
+            echo=s.socket(s.AF_INET,s.SOCK_DGRAM)
+            echo.bind(("127.0.0.1",0))
+            echo.settimeout(3)
+            conn.sendall(bytes.fromhex("050000017f000001")+struct.pack("!H",echo.getsockname()[1]))
+            request,peer=echo.recvfrom(2048)
+            header=bytes.fromhex("00000001cb00710801bb")
+            assert request==header+data,request
+            streams.append((conn,echo,peer,port,ip))
+        for phase in range(3):
+            received={41501:[],41502:[]}
+            for i in range(40):
+                for _,echo,peer,port,ip in streams:
+                    body=struct.pack("!HBB",port,phase,i)+bytes(380)
+                    echo.sendto(header+body,peer)
+            for _ in range(80):
+                reply=host.recv(2048)
+                assert reply[9]==17 and len(reply)==412
+                port=struct.unpack_from("!H",reply,22)[0]
+                received[port].append(reply[28:])
+            for _,echo,peer,port,ip in streams:
+                assert received[port]==[struct.pack("!HBB",port,phase,i)+bytes(380) for i in range(40)]
+                for i in range(40):
+                    body=struct.pack("!HBBB",port,phase,i,1)
+                    host.send(ip+struct.pack("!HHHH",port,443,13,0)+body)
+                for i in range(40):
+                    assert echo.recvfrom(2048)[0]==header+struct.pack("!HBBB",port,phase,i,1)
+        print("Two concurrent UDP streams, 480 ordered packets passed",flush=True)
+    finally:
+        for conn,echo,*_ in streams:
+            conn.close()
+            echo.close()
     with start(40401)[0] as empty:
         response(empty,False)
         time.sleep(.08)

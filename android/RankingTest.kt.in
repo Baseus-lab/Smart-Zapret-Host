@@ -4,6 +4,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun protectionIsSpecificToTheCurrentSelection() {
+        assertTrue(ProfileGuard.hold("alt2","alt2","alt8"))
+        assertFalse(ProfileGuard.hold("alt2",null,"alt8"))
+        assertFalse(ProfileGuard.hold("alt2","alt1","alt8"))
+        assertFalse(ProfileGuard.hold("alt2","alt2","alt2"))
+        assertFalse(ProfileGuard.hold("alt2","alt2",null))
+        assertEquals(listOf("wifi_1","wifi_2","cell_3"),
+            ProfileGuard.recent("wifi_2,wifi_1,cell_3,wifi_2","wifi_1"))
+    }
+    @Test fun compareOnlyRatedSamplesFromMatchingConnectionAndMode() {
+        val scope = "wifi_1_dns1.1.1.1,1.0.0.1_auto_dualJOINT"
+        val first = TrialRow(scope,"alt2",7,0,8,0,2,0)
+        val longer = first.copy(seconds=15,rating=TrialRow.SHORTS,attempts=16,errors=2)
+        assertEquals(first,TrialRow.decode(first.encode()))
+        assertFalse(Playback.qualifies(TrialRow.SHORTS,999999))
+        val log = listOf(first,longer,longer.copy(mode="cell"),longer.copy(mode=scope+"tcp",id="alt1"),
+            longer.copy(id="alt1",rating=1,attempts=0,errors=0)).joinToString("\n") { it.encode() }
+        val text = TrialRow.report(log,scope,mapOf("alt2" to "ALT2","alt1" to "ALT1"))
+        assertTrue(text.contains("вне сравнения · 1"))
+        assertTrue(text.contains("Ошибки TCP/443 · 2/16"))
+        assertTrue(text.contains("Подвисания Shorts · 1/1"))
+        assertTrue(text.contains("Ошибки TCP/443 · нет замеров"))
+        assertTrue(text.contains("Запуск до 2 с без остановок · 1/1"))
+        assertTrue(TrialRow.report(log,"wifi_2",emptyMap()).startsWith("Нет оценок"))
+    }
+    @Test fun corruptOrResetTrialCountersAreDiscardedAndHistoryIsBounded() {
+        val item = TrialRow("mode","alt8",20,0,8,0,2,0)
+        for (invalid in listOf(item.copy(seconds=601),item.copy(rating=8),item.copy(attempts=-1),
+            item.copy(delayed=3),item.copy(errors=9))) assertNull(TrialRow.decode(invalid.encode()))
+        assertNull(TrialRow.decode("broken"))
+        var log = "junk"
+        for (i in 20..45) log=TrialRow.add(log,item.copy(seconds=i))
+        assertEquals(20,log.lines().size)
+        assertEquals(45,TrialRow.decode(log.lines().first())?.seconds)
+        assertEquals(26,TrialRow.decode(log.lines().last())?.seconds)
+    }
     @Test fun oneToTwoSecondsIsUsable() {
         for (choice in 0..1) {
             assertTrue(Playback.qualifies(choice,65536))

@@ -58,7 +58,7 @@ class PickerService : Service() {
                 when {
                     StrategyStore.networkKey(this) != key -> failure("Сеть изменилась. Результаты отброшены.")
                     cancel.get() -> failure("Подбор остановлен. Предыдущий профиль сохранён.")
-                    else -> test.also { StrategyStore.saveResult(this, key, it) }
+                    else -> StrategyStore.saveResult(this, key, test)
                 }
             } catch (e: Exception) {
                 failure("Не удалось завершить подбор · " + e.javaClass.simpleName)

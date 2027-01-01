@@ -51,10 +51,10 @@ replace(build, 'applicationId = "io.github.dovecoteescapee.byedpi"', 'applicatio
 replace(build, 'compileSdk = 34', 'compileSdk = 35\n    ndkVersion = "28.2.13676358"')
 replace(build, 'targetSdk = 34', 'targetSdk = 35')
 replace(build, 'minSdk = 21', 'minSdk = 26')
-replace(build, 'versionCode = 10', 'versionCode = 2090726')
-replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.26"')
+replace(build, 'versionCode = 10', 'versionCode = 2090727')
+replace(build, 'versionName = "1.2.0"', 'versionName = "2.9.7-android.27"')
 replace(build, '    implementation("com.takisoft.preferencex:preferencex:1.1.0")', '')
-replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview26"\n            resValue("string", "app_name", "Smart Zapret A26")')
+replace(build, '        debug {', '        debug {\n            applicationIdSuffix = ".preview27"\n            resValue("string", "app_name", "Smart Zapret A27")')
 native = main / "cpp/byedpi"
 
 shutil.copyfile(HERE / "media.h", native / "media.h")
@@ -517,6 +517,21 @@ replace(jni,"    res = (*env)->NewLongArray (env, 31);", """    extern unsigned 
     for (unsigned i=0;i<6;i++) array[32+i] = __atomic_load_n(&smart_udp_ip[i],__ATOMIC_RELAXED);
     res = (*env)->NewLongArray (env, 38);""")
 replace(jni,"res, 0, 31, array","res, 0, 38, array")
+# A27. Let other sessions run during long, continuous UDP bursts.
+# Yield outside the mutex and only after the current packet was released.
+for direction in ("b", "f"):
+    replace(session, f"""    for (;;) {{
+        if (hev_socks5_session_udp_fwd_{direction} (self) < 0)
+            break;
+    }}""", f"""    unsigned remaining = 32;
+    for (;;) {{
+        if (hev_socks5_session_udp_fwd_{direction} (self) < 0)
+            break;
+        if (--remaining == 0) {{
+            remaining = 32;
+            hev_task_yield (HEV_TASK_YIELD);
+        }}
+    }}""")
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
 (dst / "REVISIONS.txt").write_text(BASE + " ByeDPIAndroid\n" + revs)

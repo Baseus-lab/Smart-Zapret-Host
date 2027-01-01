@@ -134,39 +134,37 @@ object StrategyStore {
         if (key == "offline" || networkKey(context) != key || !DnsOptions.valid(value)) return false
         val store = prefs(context)
         val edit = store.edit()
-        val recent = store.getString("dnsRecent","").orEmpty().split(",").filter { it.isNotBlank() && it != key }
-        recent.drop(11).forEach { edit.remove("dns_" + it) }
-        edit.putString("dnsRecent",(listOf(key)+recent.take(11)).joinToString(","))
+        remember(context, key)
         if (value.isEmpty()) edit.remove("dns_" + key) else edit.putString("dns_" + key,value)
         if (networkKey(context) != key) return false
         edit.apply()
         return true
     }
 
-    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + group(context), false)
+    fun ipv4Only(context: Context) = prefs(context).getBoolean("ipv4_" + networkKey(context), false)
     fun setIpv4Only(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("ipv4_" + group(context), enabled).apply()
+        prefs(context).edit().putBoolean("ipv4_" + networkKey(context), enabled).apply()
     }
 
     fun vpnScope(context: Context): VpnScope {
-        val scope = prefs(context).getString("scope_" + group(context), null)
+        val scope = prefs(context).getString("scope_" + networkKey(context), null)
         return VpnScope.values().firstOrNull { it.name == scope } ?: VpnScope.ALL
     }
     fun setScope(context: Context, scope: VpnScope) =
-        prefs(context).edit().putString("scope_" + group(context), scope.name).apply()
+        prefs(context).edit().putString("scope_" + networkKey(context), scope.name).apply()
     fun isolated(context: Context) = vpnScope(context) != VpnScope.ALL
     fun forceTcp(context: Context) = when (vpnScope(context)) {
         VpnScope.ALL -> mediaTcp(context)
         VpnScope.AUTO -> false
         VpnScope.TCP -> true
     }
-    fun fastPref(context: Context) = prefs(context).getBoolean("fast_" + group(context), true)
+    fun fastPref(context: Context) = prefs(context).getBoolean("fast_" + networkKey(context), true)
     fun setFastPref(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("fast_" + group(context), enabled).apply()
+        prefs(context).edit().putBoolean("fast_" + networkKey(context), enabled).apply()
     }
-    fun earlyPref(context: Context) = prefs(context).getBoolean("early_" + group(context), true)
+    fun earlyPref(context: Context) = prefs(context).getBoolean("early_" + networkKey(context), true)
     fun setEarlyPref(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("early_" + group(context), enabled).apply()
+        prefs(context).edit().putBoolean("early_" + networkKey(context), enabled).apply()
     }
     private fun earlyMode(context: Context) = getHostFilterMode(context) == HostFilterMode.ALL && earlyPref(context)
     fun earlyTcp(context: Context) = getSelectedPresetId(context) == "alt10_tls" && earlyMode(context)
@@ -177,9 +175,9 @@ object StrategyStore {
     }
     fun fastUdp(context: Context) = Playback.quick(getSelectedPresetId(context),
         !forceTcp(context) && getHostFilterMode(context) == HostFilterMode.ALL, alt1Pref(context), fastPref(context))
-    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + group(context), false)
+    fun mediaTcp(context: Context) = prefs(context).getBoolean("media_" + networkKey(context), false)
     fun setMediaTcp(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("media_" + group(context), enabled).apply()
+        prefs(context).edit().putBoolean("media_" + networkKey(context), enabled).apply()
     }
 
     fun allPresets(context: Context): List<AltPreset> {
@@ -193,14 +191,20 @@ object StrategyStore {
         )
     }
 
-    private fun group(context: Context) = SessionPolicy.group(networkKey(context))
     fun settings(context: Context): String = listOf(
         getSelectedPresetId(context), vpnScope(context).name, forceTcp(context), ipv4Only(context),
         getHostFilterMode(context).name, dns(context), fastUdp(context), earlyTcp(context), prefs(context).getLong("revision", 0L)
     ).joinToString("|")
     private val processId = java.util.UUID.randomUUID().toString()
     private val boot by lazy { java.util.concurrent.atomic.AtomicReference<String>() }
+    // Only the synchronous UI draw uses this snapshot. Actions and workers read live state.
+    private val renderKey = ThreadLocal<String>()
+    fun renderFor(key: String, render: () -> Unit) {
+        renderKey.set(key)
+        try { render() } finally { renderKey.remove() }
+    }
     fun networkKey(context: Context): String {
+        renderKey.get()?.let { return it }
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val net = cm.activeNetwork ?: return "offline"
         val caps = cm.getNetworkCapabilities(net) ?: return "offline"
@@ -217,45 +221,71 @@ object StrategyStore {
     }
 
     fun priority(context: Context) = Focus.values().firstOrNull {
-        it.name == prefs(context).getString("focus_" + group(context), null)
+        it.name == prefs(context).getString("focus_" + networkKey(context), null)
     } ?: Focus.BALANCED
 
     fun setPriority(context: Context, focus: Focus) {
         val key = networkKey(context)
-        prefs(context).edit().putString("focus_" + SessionPolicy.group(key), focus.name).remove("rank_" + key).apply()
+        prefs(context).edit().putString("focus_" + key, focus.name).remove("rank_" + key).apply()
     }
 
-    fun saveResult(context: Context, key: String, result: AutoPickResult) {
-        if (key == "offline" || key != networkKey(context)) return
+    @Synchronized fun remember(context: Context, key: String) {
+        if (key == "offline") return
+        val store = prefs(context)
+        val old = store.getString("recent", "").orEmpty()
+        if (old.substringBefore(',') == key) return
+        val keys = ProfileGuard.recent(old, key)
+        val edit = store.edit()
+        for (stale in keys.drop(12)) {
+            val suffix = "failed_${stale}_dns"
+            store.all.keys.filter { it.endsWith("_" + stale) ||
+                it.startsWith(suffix) || it.startsWith("tgBad_" + suffix) ||
+                it.startsWith("slow_" + suffix) || it.startsWith("grades_" + suffix) }
+                .forEach { edit.remove(it) }
+            context.getSharedPreferences("appearance",Context.MODE_PRIVATE).edit().remove("lastTrial_" + stale).apply()
+        }
+        edit.putString("recent",keys.take(12).joinToString(",")).apply()
+    }
+
+    fun pinned(context: Context, key: String = networkKey(context)) =
+        key != "offline" && prefs(context).getString("pin_" + key, null) == getSelectedPresetId(context)
+    fun pin(context: Context, key: String, enabled: Boolean) {
+        if (key == "offline" || networkKey(context) != key) return
+        val id = getSelectedPresetId(context)
+        if (id == CUSTOM_ID) return
+        remember(context,key)
+        prefs(context).edit().putString("pin_" + key, if (enabled) id else null).apply()
+    }
+
+    fun saveResult(context: Context, key: String, result: AutoPickResult): AutoPickResult {
+        fun changed() = AutoPickResult(null,"Сеть изменилась. Результаты отброшены.",emptyList())
+        if (key == "offline" || key != networkKey(context)) return changed()
         val store = prefs(context)
         val edit = store.edit()
-        val list = store.getString("recent", "").orEmpty().split(",").filter { it.isNotBlank() && it != key }
-        for (old in list.drop(11)) {
-            store.all.keys.filter { it.startsWith("failed_${old}_dns") || it.startsWith("tgBad_failed_${old}_dns") ||
-                it.startsWith("slow_failed_${old}_dns") || it.startsWith("grades_failed_${old}_dns") }.forEach { edit.remove(it) }
-            edit.remove("rankmode_" + old).remove("rankTime_" + old)
-            for (prefix in listOf("pickInfo_", "revert_", "winner_", "rank_", "last_", "failed_", "good_", "goodMode_", "a1_", KEY_ALT + "_"))
-                edit.remove(prefix + old)
-        }
-        edit.putString("recent", (listOf(key) + list.take(11)).joinToString(","))
-        edit.putString("last_" + key, result.verdict + "\n\n" + result.details.joinToString("\n"))
+        remember(context, key)
         val current = getSelectedPresetId(context)
         val chosen = result.bestPreset
-        val label = chosen?.let { "выбран ${it.name}" } ?: "победителя нет, оставлен ${getSelectedPreset(context).name}"
+        val hold = ProfileGuard.hold(current, store.getString("pin_" + key, null), chosen?.id)
+        val outcome = if (hold) result.copy(bestPreset = null,
+            verdict = "Оставлен закреплённый ${getSelectedPreset(context).name}. Кандидат по HTTPS · ${chosen?.name}. Переключиться можно вручную.") else result
+        edit.putString("last_" + key, outcome.verdict + "\n\n" + outcome.details.joinToString("\n"))
+        val label = if (hold) outcome.verdict else chosen?.let { "выбран ${it.name}" } ?: "победителя нет, оставлен ${getSelectedPreset(context).name}"
         val time = android.text.format.DateFormat.format("dd.MM HH:mm:ss", System.currentTimeMillis())
         edit.putString("pickInfo_" + key, "$time · ${priority(context).title} · $label")
-        if (key != networkKey(context)) return
+        if (key != networkKey(context)) return changed()
         if (result.bestPreset != null) {
-            if (chosen != null && current != chosen.id) {
+            if (!hold && chosen != null && current != chosen.id) {
                 edit.putString("revert_" + key, current)
                 edit.putString("winner_" + key, chosen.id)
             }
             edit.putString("rankmode_" + key, mode(context, key))
             edit.putLong("rankTime_" + key, android.os.SystemClock.elapsedRealtime())
             edit.putString("rank_" + key, result.ranked.joinToString(","))
-            edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
+            if (!hold) edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
         } else edit.remove("rank_" + key)
+        if (key != networkKey(context)) return changed()
         edit.apply()
+        return outcome
     }
 
     fun pickInfo(context: Context) = prefs(context).getString("pickInfo_" + networkKey(context), null)
@@ -307,7 +337,8 @@ object StrategyStore {
         if (key != networkKey(context) || preset.isCustom) return
         val value = listOf(preset.id, mediaTcp(context), ipv4Only(context), vpnScope(context).name, fastPref(context), earlyPref(context), alt1Pref(context)).joinToString(",")
         val tag = failureKey(context, key)
-        prefs(context).edit().putStringSet("grades_" + tag, without(context,tag,preset.id) + (preset.id + ":" + grade))
+        remember(context,key)
+        prefs(context).edit().putString("pin_" + key,preset.id).putStringSet("grades_" + tag, without(context,tag,preset.id) + (preset.id + ":" + grade))
             .putStringSet("slow_" + failureKey(context, key), slow(context) - preset.id)
             .putString("good_" + key, value).putString("goodMode_" + key, tag)
             .putStringSet(failureKey(context, key), videoFailures(context) - preset.id).apply()
@@ -320,12 +351,12 @@ object StrategyStore {
         val fields = prefs(context).getString("good_" + key, null)?.split(",") ?: return false
         if (fields.size !in 4..7 || builtInPresets.none { it.id == fields[0] }) return false
         prefs(context).edit().putString(KEY_ALT + "_" + key, fields[0])
-            .putBoolean("media_" + SessionPolicy.group(key), fields[1].toBoolean())
-            .putBoolean("ipv4_" + SessionPolicy.group(key), fields[2].toBoolean())
-            .putBoolean("fast_" + SessionPolicy.group(key), fields.getOrNull(4)?.toBoolean() ?: false)
-            .putBoolean("early_" + SessionPolicy.group(key), fields.getOrNull(5)?.toBoolean() ?: false)
+            .putBoolean("media_" + key, fields[1].toBoolean())
+            .putBoolean("ipv4_" + key, fields[2].toBoolean())
+            .putBoolean("fast_" + key, fields.getOrNull(4)?.toBoolean() ?: false)
+            .putBoolean("early_" + key, fields.getOrNull(5)?.toBoolean() ?: false)
             .putBoolean("a1_" + key, fields.getOrNull(6)?.toBoolean() ?: false)
-            .putString("scope_" + SessionPolicy.group(key), fields[3]).apply()
+            .putString("scope_" + key, fields[3]).apply()
         return true
     }
 
@@ -336,6 +367,69 @@ object StrategyStore {
             VpnScope.AUTO -> if (fastMode(context)) "_autoQuick" else "_auto"
         } + (if (earlyMode(context)) "_early" else "") +
             (if (alt1Pref(context) && !forceTcp(context) && getHostFilterMode(context) == HostFilterMode.ALL) "_a1" else "")
+
+    fun recordTrial(context: Context, key: String, id: String, seconds: Int, rating: Int,
+                    start: MediaSnapshot, end: MediaSnapshot) {
+        if (key == "offline" || key != networkKey(context) || id == CUSTOM_ID) return
+        val row = TrialRow(mode(context,key),id,seconds,rating,end.dials-start.dials,end.failures-start.failures,
+            end.udpBulk-start.udpBulk,end.lateUdp-start.lateUdp)
+        if (TrialRow.decode(row.encode()) == null || key != networkKey(context)) return
+        remember(context,key)
+        val store = prefs(context)
+        val field = "history_" + key
+        store.edit().putString(field,TrialRow.add(store.getString(field,"").orEmpty(),row)).apply()
+    }
+    fun comparison(context: Context, key: String): String =
+        TrialRow.report(prefs(context).getString("history_" + key,"").orEmpty(),mode(context,key),
+            builtInPresets.associate { it.id to it.name })
+    fun clearHistory(context: Context, key: String) {
+        prefs(context).edit().remove("history_" + key).apply()
+    }
+
+    data class Saved(val name: String, val preset: AltPreset, val dns: String, val scope: VpnScope,
+                     val focus: Focus, val tcp: Boolean, val ipv4: Boolean, val fast: Boolean,
+                     val early: Boolean, val alt1: Boolean) {
+        val summary get() = "${preset.name}\n${scope.label} · ${focus.title}\nDNS · ${DnsOptions.display(dns)}\n" +
+            "Видео через TCP · ${if (scope == VpnScope.TCP || scope == VpnScope.ALL && tcp) "да" else "нет"}" +
+            "\nТолько IPv4 · ${if (ipv4) "да" else "нет"}"
+    }
+
+    fun snapshot(context: Context, key: String, name: String): Saved? {
+        val preset = getSelectedPreset(context)
+        if (key == "offline" || preset.isCustom) return null
+        return Saved(name,preset,dns(context,key),vpnScope(context),priority(context),mediaTcp(context),
+            ipv4Only(context),fastPref(context),earlyPref(context),alt1Pref(context))
+            .takeIf { key == networkKey(context) }
+    }
+    fun slot(context: Context, i: Int): Saved? {
+        val store = prefs(context)
+        val fields = store.getString("slot$i",null)?.split('|') ?: return null
+        if (fields.size != 9 || !DnsOptions.valid(fields[1])) return null
+        val preset = builtInPresets.find { it.id == fields[0] } ?: return null
+        return runCatching {
+            Saved(store.getString("name$i",null).orEmpty(),preset,fields[1],VpnScope.valueOf(fields[2]),Focus.valueOf(fields[3]),
+                fields[4].toBooleanStrict(),fields[5].toBooleanStrict(),fields[6].toBooleanStrict(),
+                fields[7].toBooleanStrict(),fields[8].toBooleanStrict())
+        }.getOrNull()
+    }
+    fun writeSlot(context: Context, i: Int, s: Saved?) {
+        val value = s?.run { listOf(preset.id,dns,scope.name,focus.name,tcp,ipv4,fast,early,alt1).joinToString("|") }
+        prefs(context).edit().putString("slot$i",value).putString("name$i",s?.name).apply()
+    }
+    fun loadSlot(context: Context, key: String, saved: Saved): Boolean {
+        if (key == "offline" || networkKey(context) != key || !DnsOptions.valid(saved.dns)) return false
+        remember(context,key)
+        val edit = prefs(context).edit()
+            .putString(KEY_ALT + "_" + key,saved.preset.id).putString("pin_" + key,saved.preset.id)
+            .putString("dns_" + key,saved.dns).putString("scope_" + key,saved.scope.name)
+            .putString("focus_" + key,saved.focus.name).putBoolean("media_" + key,saved.tcp)
+            .putBoolean("ipv4_" + key,saved.ipv4).putBoolean("fast_" + key,saved.fast)
+            .putBoolean("early_" + key,saved.early).putBoolean("a1_" + key,saved.alt1)
+            .remove("rank_" + key).remove("revert_" + key).remove("winner_" + key)
+        if (networkKey(context) != key) return false
+        edit.apply()
+        return true
+    }
 
     fun videoFailures(context: Context): Set<String> =
         prefs(context).getStringSet(failureKey(context, networkKey(context)), emptySet()).orEmpty().toSet()
@@ -372,6 +466,7 @@ object StrategyStore {
         val tag = failureKey(context, key)
         val edit = prefs(context).edit().putStringSet(tag, failed).putStringSet("slow_" + tag, slow(context) - current)
         edit.putStringSet("grades_" + tag, without(context,tag,current))
+        if (pinned(context,key)) edit.remove("pin_" + key)
         if (sameSaved(context,key,current))
             edit.remove("good_" + key)
         if (key != networkKey(context)) return null
@@ -427,7 +522,7 @@ object StrategyStore {
         val store = prefs(context)
         val edit = store.edit()
         edit.putLong("revision", store.getLong("revision", 0L) + 1L)
-        store.all.keys.filter { it.startsWith("rank_") || it.startsWith("revert_") || it.startsWith("winner_") || it.startsWith("tgBad_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
+        store.all.keys.filter { it.startsWith("history_") || it.startsWith("pin_") || it.startsWith("rank_") || it.startsWith("revert_") || it.startsWith("winner_") || it.startsWith("tgBad_") || it.startsWith("grades_") || it.startsWith("good_") || it.startsWith("goodMode_") || it.startsWith("played_") || it.startsWith("slow_") || it.startsWith("failed_") }.forEach { edit.remove(it) }
         edit.apply()
     }
 

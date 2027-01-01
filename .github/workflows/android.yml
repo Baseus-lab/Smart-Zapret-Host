@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/health-2.9.7-26]
+    branches: [android/profiles-2.9.7-27]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

@@ -210,3 +210,57 @@ object VideoPolicy {
         else -> ""
     }
 }
+
+// Comparisons are local to a connection and a complete set of playback options.
+data class TrialRow(val mode: String, val id: String, val seconds: Int, val rating: Int,
+                    val attempts: Long, val errors: Long, val bursts: Long, val delayed: Long) {
+    fun encode() = listOf(mode,id,seconds,rating,attempts,errors,bursts,delayed).joinToString("|")
+    companion object {
+        const val SHORTS = 7
+        const val MIN_SECONDS = 15
+        val labels = arrayOf("До 1 с, без остановок", "1–2 с, без остановок", "Задержка 3–5 с",
+            "Дольше 5 с", "Задержка меняется", "Shorts постоянно зависают",
+            "Не запускается или зависает", "Иногда подвисают Shorts")
+        fun decode(line: String): TrialRow? {
+            val f = line.split('|')
+            if (f.size != 8 || f[0].isBlank() || f[1].isBlank()) return null
+            return runCatching {
+                TrialRow(f[0], f[1], f[2].toInt(), f[3].toInt(), f[4].toLong(),
+                    f[5].toLong(), f[6].toLong(), f[7].toLong())
+            }.getOrNull()?.takeIf {
+                it.seconds in 2..600 && it.rating in labels.indices &&
+                    it.errors in 0L..it.attempts && it.delayed in 0L..it.bursts
+            }
+        }
+        fun add(previous: String, row: TrialRow) =
+            (listOf(row) + previous.lineSequence().mapNotNull { decode(it) }.take(19).toList())
+                .joinToString("\n") { it.encode() }
+
+        fun report(raw: String, mode: String, names: Map<String,String>): String {
+            val rows = raw.lines().mapNotNull { decode(it) }.filter { it.mode == mode && it.id in names }
+            if (rows.isEmpty()) return "Нет оценок для этого подключения и режима. Нажмите «Проверить видео», посмотрите несколько Shorts и выберите оценку."
+            fun ratio(part: Long, total: Long) = if (total == 0L) "нет замеров" else "$part/$total"
+            return rows.groupBy { it.id }.map { (id, all) ->
+                val valid = all.filter { it.seconds >= MIN_SECONDS }
+                val last = all.first()
+                buildString {
+                    appendLine(names[id])
+                    appendLine("Последний · ${last.seconds} с · ${labels[last.rating]}")
+                    if (valid.isNotEmpty()) {
+                        appendLine("Запуск до 2 с без остановок · ${valid.count { it.rating <= 1 }}/${valid.size}")
+                        appendLine("Подвисания Shorts · ${valid.count { it.rating == SHORTS || it.rating == 5 }}/${valid.size}")
+                        appendLine("Ошибки TCP/443 · " + ratio(valid.sumOf { it.errors }, valid.sumOf { it.attempts }))
+                        appendLine("UDP/443 до 64 КБ за ≥1 с · " + ratio(valid.sumOf { it.delayed }, valid.sumOf { it.bursts }))
+                    }
+                    if (valid.size < all.size) appendLine("Короче 15 с, вне сравнения · ${all.size - valid.size}")
+                }.trim()
+            }.joinToString("\n\n") + "\n\nСравниваются оценки от 15 с при одинаковых настройках. Сеть учитывает весь трафик VPN. Порог 64 КБ включает паузы и не измеряет время до первого кадра."
+        }
+    }
+}
+
+object ProfileGuard {
+    fun hold(current: String, pinned: String?, candidate: String?) =
+        pinned == current && candidate != null && current != candidate
+    fun recent(old: String, key: String) = (listOf(key) + old.split(',').filter { it.isNotBlank() }).distinct()
+}
