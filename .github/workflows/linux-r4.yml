@@ -1,0 +1,97 @@
+name: Linux r4 AutoTune V2
+on:
+  push:
+    branches: [publish/linux-r4-v2]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hufrea/byedpi
+          ref: 078842b084853bc30f33eaaec7acc510cf67e560
+          path: engine
+          persist-credentials: false
+      - name: Build and verify V2
+        run: |
+          set -euo pipefail
+          git -C engine archive --prefix=byedpi-src/ HEAD | tar xf - -C Smart-Zapret-Linux-r4
+          make -C engine
+          cd Smart-Zapret-Linux-r4
+          cp ../engine/ciadpi .
+          cp ../engine/LICENSE BYEDPI-LICENSE
+          rustc --test score.rs -o /tmp/tests
+          /tmp/tests
+          rustc -O score.rs -o score
+          chmod +x smart-zapret-host *.sh
+          ./smart-zapret-host --version
+          /usr/bin/python3 -B -m unittest -v test_v2 test_r3
+          HOME=$(mktemp -d) ./install.sh --local
+          xvfb-run -a /usr/bin/python3 -B - <<'PY'
+          import tkinter as tk,core,ui,tune_ui
+          root=tk.Tk()
+          p=ui.Panel(root,core.load())
+          p.navigate(1)
+          tune_ui.show(p)
+          root.update()
+          assert p.tune_win.winfo_exists()
+          p.close()
+          PY
+          cd ..
+          tar czf Smart-Zapret-Linux-r4.tar.gz Smart-Zapret-Linux-r4
+          sha256sum Smart-Zapret-Linux-r4.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-r4
+          path: Smart-Zapret-Linux-r4.tar.gz
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-r4
+      - name: Publish r4, check all downloads and retire r3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.9.7-preview.41
+          new=Smart-Zapret-Linux-r4.tar.gz
+          old=Smart-Zapret-Linux-r3.tar.gz
+          gh release view "$tag" --json body --jq .body > original.md
+          gh release download "$tag" -D orig
+          (cd orig && sha256sum -c SHA256SUMS.txt)
+          test -s "orig/$old"
+          grep -vF "$old" orig/SHA256SUMS.txt | grep -vF "$new" > SHA256SUMS.txt
+          sha256sum "$new" >> SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('original.md').read_text()
+          start=s.index('**Linux**')
+          end=s.index('\n\n',start)
+          text="""**Linux r4 x86-64** — Smart-Zapret-Linux-r4.tar.gz. Распакуйте и запустите `./smart-zapret-host` от обычного пользователя. «Сеть и hosts» → AutoTune V2 → «Подобрать». Локальный SOCKS5 запускается отдельно на 127.0.0.1:1088 для приложений с поддержкой прокси. Подбор не меняет системную службу и firewall. Включены ByeDPI, модуль оценки на Rust и исходники r4. Для управления службой необходим установленный zapret2 или zapret. Для трея нужны PyQt5 и поддержка рабочего окружения. Необязательная настройка --setup отключает автозапуск службы и разрешает программам активного локального пользователя управлять ею через polkit. Подробности и отмена в README.md внутри архива."""
+          Path('notes.md').write_text((s[:start]+text+s[end:]).replace('Исходники Windows и Linux доступны в архиве тега.', 'Исходники Windows доступны в архиве тега. Для Linux используйте архив r4, автоматический архив тега содержит прежнюю ревизию.'))
+          PY
+          if test -f "orig/$new"; then cmp "orig/$new" "$new"; else gh release upload "$tag" "$new"; fi
+          gh release download "$tag" -D check -p "$new"
+          cmp "$new" "check/$new"
+          tar tzf "check/$new" > files
+          grep -x "Smart-Zapret-Linux-r4/score" files
+          grep -x "Smart-Zapret-Linux-r4/ciadpi" files
+          gh release upload "$tag" SHA256SUMS.txt --clobber
+          gh release edit "$tag" --title 'Smart Zapret Host 2.9.7 · Android A41, Windows AutoTune V2, Linux r4' --notes-file notes.md
+          gh release download "$tag" -D verify
+          (cd verify && cmp SHA256SUMS.txt ../SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          gh release delete-asset "$tag" "$old" --yes
+          gh release view "$tag" --json url,name,assets,isPrerelease --jq '[.url,.name,.isPrerelease,.assets[].name]'
