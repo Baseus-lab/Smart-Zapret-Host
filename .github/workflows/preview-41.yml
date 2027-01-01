@@ -1,0 +1,108 @@
+name: Publish Android A41 Windows V2 Linux r3
+on:
+  push:
+    branches: [publish/preview-41]
+    paths: ['.github/workflows/preview-41.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.event.head_commit.message == 'Publish A41, Windows V2 and Linux r3 preview'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch tested builds and project runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir out win
+          gh run download 53202628334 -n android-build -D android41
+          gh run download 53173953665 -n AutoTune-V2-test-only -D windows41
+          echo 'f9f6cfa6793fe710bc17b884d4b07d6bb7a90f534b76f3754851577410b8babc  android41/Smart-Zapret-Preview.apk
+          741b7b0b163cd6a74ac2247926e5a491e93f88a2bc3d8f4ca64688148ba857da  android41/Smart-Zapret-Host-v2.9.7-android-source.zip
+          b017711766c07d1cb2b8054ff13e37bab3b5ecaf647ed5b8373fdd4100f1bb87  windows41/Smart-Zapret-Host.exe' | sha256sum -c -
+          cp android41/Smart-Zapret-Preview.apk out/Smart-Zapret-A41-Rust.apk
+          cp android41/*source.zip out/Smart-Zapret-A41-source.zip
+          gh release download v2.9.6 -p '*.zip' -D runtime
+          python3 - <<'PY'
+          import zipfile,pathlib
+          for p in pathlib.Path('runtime').glob('*.zip'):
+              if 'installer' in p.name.lower():continue
+              with zipfile.ZipFile(p) as z:
+                  paths={n.replace(chr(92),'/'):n for n in z.namelist()}
+                  if 'bin/winws2.exe' not in paths:continue
+                  print(p)
+                  for n,k in paths.items():
+                      if not n.startswith('bin/') or n.endswith('/'):continue
+                      assert '..' not in n.split('/')
+                      dst=pathlib.Path('win')/n
+                      dst.parent.mkdir(exist_ok=True,parents=True)
+                      dst.write_bytes(z.read(k))
+                  break
+          else: raise RuntimeError('No portable runtime')
+          PY
+      - name: Validate and package
+        run: |
+          set -euo pipefail
+          cp -r windows41/Smart-Zapret-Host.exe shared lua lists profiles win/
+          for f in README.md GUIDE.md THIRD_PARTY_NOTICES.md LICENSE CHANGELOG.md; do if test -f "$f"; then cp "$f" win/; fi; done
+          (
+            cd win
+            touch lists/ipset-exclude-user.txt lists/list-exclude-user.txt
+            for f in bin/{winws2.exe,WinDivert64.sys,WinDivert.dll,cygwin1.dll} lua/{blobs,zapret-lib,zapret-antidpi}.lua lists/{list-exclude,list-google,list-general}.txt shared/{catalog,probe-targets}.json; do test -s "$f" || { echo "Missing $f"; exit 1; }; done
+            ls profiles/ALT17* profiles/ALT18*
+            python3 shared/validate_catalog.py --repo . --mode standard --self-test
+            zip -qr ../out/Smart-Zapret-Windows-AutoTune-V2-x64.zip .
+          )
+          chmod +x Smart-Zapret-Linux-r3/{smart-zapret-host,install.sh,setup.sh}
+          Smart-Zapret-Linux-r3/smart-zapret-host --version
+          tar czf out/Smart-Zapret-Linux-r3.tar.gz Smart-Zapret-Linux-r3
+          cd out
+          unzip -tq Smart-Zapret-Windows-AutoTune-V2-x64.zip
+          unzip -tq Smart-Zapret-A41-source.zip
+          unzip -tq Smart-Zapret-A41-Rust.apk
+          tar tzf Smart-Zapret-Linux-r3.tar.gz
+          sha256sum Smart-* | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-41
+          path: out/*
+          retention-days: 7
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-41
+      - name: Publish new preview and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.9.7-preview.41
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'END'
+          Тестовые сборки для трёх платформ. Стабильный выпуск сохранён.
+
+          **Android** — Smart-Zapret-A41-Rust.apk. Устанавливается отдельно, подписан отладочным ключом. AutoTune V2 показывает веб-проверки по сервисам и дополнительно проверяет частичные результаты без автозамены. Воспроизведение и чаты проверяйте отдельно. Исходники Android в Smart-Zapret-A41-source.zip.
+
+          **Windows 10/11 x64** — Smart-Zapret-Windows-AutoTune-V2-x64.zip. Распакуйте в отдельную папку, закройте предыдущий клиент и запустите Smart-Zapret-Host.exe. Нужен .NET Framework 4.8. В комплекте bin из v2.9.6, Lua, профили, списки и каталог V2. Старый подбор сохранён. Проверены сборка и тесты с имитацией сети. Работа с реальным драйвером не проверялась.
+
+          **Linux** — Smart-Zapret-Linux-r3.tar.gz. Распакуйте и запустите ./smart-zapret-host от обычного пользователя. Нужна установленная служба zapret2 или zapret. Для трея нужны PyQt5 и поддержка рабочего окружения. Необязательная настройка --setup отключает автозапуск службы и разрешает программам текущего активного локального пользователя управлять этой службой через polkit. Подробности и отмена в README.md внутри архива.
+
+          Сверяйте файлы по SHA256SUMS.txt. Исходники Windows и Linux доступны в архиве тега.
+          END
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Smart Zapret Host 2.9.7 · Android A41, Windows AutoTune V2, Linux r3' --notes-file notes.md Smart-* SHA256SUMS.txt
+          gh release download "$tag" -D verify
+          (cd verify && sha256sum -c ../SHA256SUMS.txt && cmp SHA256SUMS.txt ../SHA256SUMS.txt)
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '[.url,.isDraft,.isPrerelease,.assets[].name]'
