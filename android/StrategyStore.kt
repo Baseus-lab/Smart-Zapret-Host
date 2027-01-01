@@ -305,7 +305,7 @@ object StrategyStore {
         if(result.details.any{it.startsWith("AutoTune V2 ·")}) {
             val applied = if(hold || chosen==null) current else chosen.id
             val change = if(applied==current) "оставлен $current" else "$current → $applied"
-            val brief = result.details.filter { it.startsWith("Выбор V2 ·") || it.startsWith("Проверка V2 ·") ||
+            val brief = result.details.filter { it.startsWith("Сеть V2 ·") || it.startsWith("Рейтинг ·") || it.startsWith("Выбор V2 ·") || it.startsWith("Проверка V2 ·") ||
                 it.startsWith("Перенос V2 ·") || it.startsWith("Контроль V2 ·") }.joinToString("\n")
             edit.putString("summary_"+key,"AutoTune V2 · $change\n"+brief)
             if(!hold && chosen!=null)topology(context,key)?.let { h ->

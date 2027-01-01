@@ -1711,7 +1711,7 @@ class MainActivity : Activity() {
             return
         }
         val v2 = CheckBox(this).apply {
-            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. Только веб-проверки. Снимите для классического подбора."
+            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. В полном режиме повторим до трёх лучших профилей, если хватит времени. Снимите для классического подбора."
             isChecked = true
             setPadding(36,16,24,16)
         }
@@ -1763,11 +1763,26 @@ class MainActivity : Activity() {
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
         dialog.setNegativeButton("Копировать") { _,_ ->
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("AutoTune A39",result.verdict+details))
+                ClipData.newPlainText("AutoTune A40",result.verdict+details))
         }
-        if (restore && result.bestPreset != null && StrategyStore.priority(this).videoPriority) {
+        if (SmartVpn.state==State.ON && result.bestPreset != null && (StrategyStore.priority(this).videoPriority || StrategyStore.priority(this)==Focus.BALANCED)) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->
                 if (StrategyStore.getSelectedPresetId(this) == result.bestPreset.id) videoTrial()
+            }
+        }
+        val trial=result.manual
+        if(trial!=null && !StrategyStore.pinned(this) && StrategyStore.networkKey(this)==result.checkedNetwork) {
+            dialog.setNeutralButton("Выбрать "+trial.name.substringBefore(" ·")) { _,_ ->
+                AlertDialog.Builder(this).setTitle("Ручной выбор · "+trial.name)
+                    .setMessage("Контрольные загрузки не подтверждены. "+result.verdict+
+                        "\n\nТекущий профиль: "+StrategyStore.getSelectedPreset(this).name+
+                        ". При включённом VPN он переподключится. Проверьте запуск видео и Shorts отдельно. Для возврата используйте «Выбрать Alt».")
+                    .setPositiveButton("Выбрать вручную"){ _,_ ->
+                        if(StrategyStore.networkKey(this)==result.checkedNetwork && !StrategyStore.pinned(this) &&
+                            SmartVpn.state!=State.STARTING && SmartVpn.state!=State.STOPPING && !autoPickRunning && !diagRunning)
+                            selectAltPreset(trial.id)
+                        else Toast.makeText(this,"Состояние изменилось. Профиль сохранён.",Toast.LENGTH_LONG).show()
+                    }.setNegativeButton("Отмена",null).show()
             }
         }
         dialog.show()

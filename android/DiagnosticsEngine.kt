@@ -44,7 +44,9 @@ data class AutoPickResult(
     val bestPreset: AltPreset?,
     val verdict: String,
     val details: List<String>,
-    val ranked: List<String> = emptyList()
+    val ranked: List<String> = emptyList(),
+    val manual: AltPreset? = null,
+    val checkedNetwork: String = ""
 )
 
 object DiagnosticsEngine {
@@ -428,6 +430,13 @@ object DiagnosticsEngine {
         }
         val breakdown = ArrayList<String>()
 
+        val scores=mutableMapOf<String,Int>()
+        val rows40=linkedMapOf<String,String>()
+        val offers=mutableSetOf<String>()
+        val grades40=StrategyStore.grades(context)
+        val slow40=StrategyStore.slow(context)
+        val finalists=mutableListOf<AltPreset>()
+        fun points40(r:Rating) = scores[r.id] ?: 0
         var tried = 0
         val tuning = if(v2) TuneV2(quick,isCancelled) else null
         if(preferred!=activeId)breakdown.add("Перенос V2 · повторная проверка $preferred по истории сети")
@@ -436,7 +445,20 @@ object DiagnosticsEngine {
             onProgress(AutoPickProgress(0,presets.size,"AutoTune V2","Прямая сеть · IPv4/IPv6 и 256 КиБ"))
             tuning.begin(focus,breakdown)
         }
-        for ((index, preset) in presets.withIndex()) {
+        val repeats=if(v2 && !quick)3 else 0
+        for (index in 0 until (presets.size+repeats)) {
+            val repeatTrial=index>=presets.size
+            if(index==presets.size) {
+                val top=qualified.sortedByDescending { points40(it) }.take(repeats)
+                finalists.addAll(top.mapNotNull { r -> presets.find { it.id==r.id } })
+            }
+            val preset=if(repeatTrial)finalists.getOrNull(index-presets.size)?:break else presets[index]
+            val progressSize=if(repeatTrial)presets.size+finalists.size else presets.size
+            if(repeatTrial && (tuning==null || !tuning.available() || tuning.remaining()<18000L)){
+                breakdown.add("Контроль V2 · на повторный замер не хватило времени или трафика")
+                break
+            }
+            if(repeatTrial)breakdown.add("Контроль V2 · повтор "+preset.name)
             if(tuning!=null && !tuning.available()) {
                 breakdown.add("Контроль V2 · лимит контрольных загрузок через профили. Не проверено: "+(presets.size-index))
                 break
@@ -446,7 +468,7 @@ object DiagnosticsEngine {
             onProgress(
                 AutoPickProgress(
                     index = index + 1,
-                    total = presets.size,
+                    total = progressSize,
                     presetName = preset.name,
                     detail = "Запуск ByeDPI…"
                 )
@@ -494,14 +516,14 @@ object DiagnosticsEngine {
                     )
                 )
 
-                tried++
+                if(!repeatTrial)tried++
                 val samples = mutableListOf<Round>()
                 val errors = linkedSetOf<String>()
                 for (round in 1..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
                     if (tuning!=null && tuning.remaining()<1500L)break
                     if (samples.count { !it.matches(focus) } >= 2) break
-                    onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "${focus.title} · попытка $round/3"))
+                    onProgress(AutoPickProgress(index + 1, progressSize, preset.name, "${focus.title} · попытка $round/3"))
                     if (round > 1) delay(350)
                     val row = withContext(Dispatchers.IO) {
                         diagnoseAll(port, 5000, 0, checks = checked, secondaryTelegram = focus == Focus.VIDEO)
@@ -511,16 +533,33 @@ object DiagnosticsEngine {
                 }
                 val rating = Rating.evaluate(preset.id, focus, samples)
                 val accepted = if(tuning==null) true else if(samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()){
-                    onProgress(AutoPickProgress(index+1,presets.size,preset.name,"V2 · проверка TLS и 256 КиБ"))
-                    webOnly.add(rating)
+                    onProgress(AutoPickProgress(index+1,progressSize,preset.name,"V2 · проверка TLS и 256 КиБ"))
+                    if(!repeatTrial)webOnly.add(rating)
                     breakdown.add("V2 · "+preset.name)
                     tuning.verify(port,breakdown)
                 } else false
+                val incomplete=repeatTrial && (samples.size<3 && samples.count{!it.matches(focus)}<2 ||
+                    tuning!=null && (tuning.remaining()<1500L || tuning.payload=="нет замера" && samples.size==3 && rating.passed>=2))
+                if(incomplete){breakdown.add("Контроль V2 · повтор не завершён, оставлен первый замер");break}
+                if(repeatTrial)qualified.removeAll { it.id==preset.id }
                 if(accepted)qualified.add(rating)
                 if(tuning!=null) {
                     val measured = samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()
                     val data = if(measured) tuning.payload else "контроль пропущен"
-                    val score = if(accepted) TunePolicy.score(rating).toString()+"/100" else "не подтверждён"
+                    val value=Score40.rate(focus,samples,if(measured)tuning.proof else null,grades40[preset.id],preset.id in slow40)
+                    val combined=if(repeatTrial)minOf(value,scores[preset.id]?:value) else value
+                    scores[preset.id]=combined
+                    if(!repeatTrial && measured && tuning.manualOnly)offers.add(preset.id)
+                    val score=if(accepted)"$combined/100" else "не подтверждён"
+                    val services=Score40.services(focus,samples).joinToString(" · ") { it.first+" "+it.second+"/"+samples.size }
+                    val state=when {
+                        accepted -> "подтверждён"
+                        preset.id in offers -> "только веб · оба файла недоступны"
+                        !measured -> "нет кворума HTTPS"
+                        else -> data
+                    }
+                    val label=preset.name.substringBefore(" · ")+if(repeatTrial)" (повтор)" else ""
+                    rows40[preset.id]="$label · $combined/100 · $state\n$services"
                     breakdown.add("Проверка V2 · "+preset.name.substringBefore(" ·")+" · "+score+" · HTTPS "+rating.passed+"/"+samples.size+" · "+data)
                 }
                 val total = samples.size
@@ -557,7 +596,7 @@ object DiagnosticsEngine {
         } finally { tuning?.close() }
         val changed = cm.activeNetwork != network || network == null
         val tested = Rating.ranked(focus, qualified)
-        val ranking = if (focus.videoPriority) {
+        val legacyRanking = if (focus.videoPriority) {
             val grades = StrategyStore.grades(context)
             val slow = StrategyStore.slow(context)
             val ordered = Playback.videoRank(tested,grades,slow,rejected)
@@ -568,24 +607,37 @@ object DiagnosticsEngine {
 
         } else tested.filterNot { it.id in rejected }
         if (rejected.isNotEmpty()) breakdown.add("Исключено по вашим отметкам: ${rejected.size}")
+        val ranking=if(v2)legacyRanking.sortedByDescending { points40(it) } else legacyRanking
         val first = ranking.firstOrNull()
         val active = ranking.find { it.id==activeId }
-        val best = if(v2 && active!=null && first!=null && active!=first && TunePolicy.keep(TunePolicy.score(active),TunePolicy.score(first))){
+        val best = if(v2 && active!=null && first!=null && active!=first && TunePolicy.keep(points40(active),points40(first))){
             breakdown.add("V2 · разница меньше 8 баллов, текущий профиль сохранён")
             active
         }else first
         val chosen = presets.firstOrNull { it.id == best?.id }
         if(tuning!=null) {
-            val currentScore=active?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
-            val candidateScore=best?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
+            val currentScore=active?.let { points40(it).toString()+"/100" } ?: "нет оценки"
+            val candidateScore=best?.let { points40(it).toString()+"/100" } ?: "нет оценки"
+            val passedIds=ranking.map{it.id}.toSet()
+            val order=rows40.keys.sortedWith(compareByDescending<String>{it in passedIds}.thenByDescending{scores[it]?:0})
+            val board=order.mapIndexed { i,id -> "Рейтинг · "+(i+1)+". "+rows40[id] }
+            val skipped=presets.filterNot{it.id in rows40}.map{it.name.substringBefore(" · ")}
+            if(skipped.isNotEmpty())breakdown.add("Контроль V2 · без оценки: "+skipped.joinToString())
+            breakdown.addAll(0,board)
+            breakdown.add(0,"Сеть V2 · "+SessionPolicy.group(localKey)+" · "+focus.title+" · "+(if(quick)"быстрый" else "полный"))
             breakdown.add(0,"Выбор V2 · до: $activeId ($currentScore) · рекомендация: "+(chosen?.id?:"нет")+" ($candidateScore)")
             breakdown.add("Контроль V2 · запущено профилей $tried из "+presets.size+" · подтверждено "+ranking.size)
             breakdown.add(tuning.summary())
         }
-        val webName = Rating.ranked(focus,webOnly).firstOrNull()?.let { row -> presets.find { it.id==row.id }?.name }
+        val web=Rating.ranked(focus,webOnly).sortedByDescending{points40(it)}.firstOrNull()
+        val webPreset=presets.find{it.id==web?.id}
+        val webName=webPreset?.name
+        val offer=webPreset?.takeIf{v2 && ranking.isEmpty() && it.id in offers && !changed && !isCancelled() && !StrategyStore.pinned(context)}
+        val failed=web?.let{ rows40[it.id]?.substringAfter('\n') }.orEmpty()
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
+            offer!=null -> "V2 · ${offer.name} · $failed. TLS частично или полностью доступен. Два контрольных файла не ответили. Автозамены нет."
             v2 && ranking.isEmpty() && webName!=null -> "V2 · по HTTPS лидирует $webName. TLS и 256 КиБ вместе не подтверждены. Профиль не изменён."
             v2 && ranking.isEmpty() -> "V2 · проверено профилей $tried из "+presets.size+". Нет подтверждённого результата HTTPS. Профиль не изменён."
             ranking.isEmpty() && focus == Focus.JOINT ->
@@ -603,6 +655,7 @@ object DiagnosticsEngine {
                 " Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." +
                 (if (best.joint < 2) "\nСовместная работа с Telegram Web нестабильна." else "") else "",
             details = breakdown,
+            manual = offer, checkedNetwork = localKey,
             ranked = (listOfNotNull(best?.id)+ranking.map { it.id }).distinct()
         )
     }

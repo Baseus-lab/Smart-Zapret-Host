@@ -353,7 +353,7 @@ object LocalSelection {
     }
 
     fun compact(report: String): String {
-        val fields = listOf("Контроль V2 ·", "Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
+        val fields = listOf("Сеть V2 ·","Рейтинг ·","Контроль V2 ·", "Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
             "IP в VPN ·", "Rust TLS ·", "Googlevideo TCP · соединений", "UDP/443 · первых",
             "TCP/443 IPv4 ·", "TCP/443 IPv6 ·", "UDP/443 до 64 КБ без", "Тест ", "Оценка видео",
             "YouTube · HTTPS ·", "Telegram · HTTPS ·", "Discord:", "Ответ HTTPS:", "Успешные проверки:",
@@ -428,4 +428,50 @@ internal class ControlPool(private val endpoints: List<String>, quick: Boolean) 
         }
         return false
     }
+}
+
+internal data class PathProof(val passed:Int, val total:Int, val at64:Int, val at256:Int) {
+    val complete get() = at64>=0 && at256>=at64
+}
+
+internal object Score40 {
+    fun services(focus:Focus, rows:List<Round>):List<Pair<String,Int>> {
+        val out=mutableListOf<Pair<String,Int>>()
+        if(focus.videoPriority || focus==Focus.BALANCED)out.add("YT" to rows.count{it.youtube})
+        if(focus!=Focus.CHAT){
+            out.add("TG Web" to rows.count{it.telegram})
+            out.add("t.me" to rows.count{it.links})
+        }
+        if(focus==Focus.CHAT || focus==Focus.BALANCED)out.add("Discord" to rows.count{it.discord})
+        return out
+    }
+    fun rate(focus:Focus,rows:List<Round>,proof:PathProof?,grade:Int?,slow:Boolean):Int {
+        if(rows.isEmpty())return 0
+        val stats=services(focus,rows)
+        val weights=stats.map { (name,_) -> when {
+            focus==Focus.VIDEO && name=="YT" -> 8
+            focus==Focus.JOINT && name=="YT" -> 2
+            focus==Focus.BALANCED && (name=="YT" || name=="Discord") -> 2
+            else -> 1
+        } }
+        val coverage=stats.indices.sumOf { weights[it]*stats[it].second }.toDouble()/(weights.sum()*3)
+        val successes=rows.filter{it.matches(focus)}
+        val stability=10.0*successes.size/3
+        val latency=if(successes.isEmpty())0.0 else {
+            val delays=successes.map { it.delayMs.coerceIn(0L,4000L) }.sorted()
+            10.0*(1.0-(delays[delays.size/2]+delays.last())/8000.0)
+        }
+        val path=if(proof==null || proof.total<=0)0.0 else 10.0*proof.passed/proof.total
+        val speed=if(proof==null || !proof.complete)0.0 else
+            5.0*(1.0-proof.at64.coerceIn(0,2000)/2000.0)+5.0*(1.0-proof.at256.coerceIn(0,4000)/4000.0)
+        val video=if(!focus.videoPriority && focus!=Focus.BALANCED)0 else when{
+            slow -> -10
+            grade==0 -> 3
+            grade==1 -> 1
+            else -> 0
+        }
+        return Math.round(60.0*coverage+stability+latency+path+speed+video).toInt().coerceIn(0,100)
+    }
+    fun manual(directWorked:Boolean,tls:Boolean,missing:Boolean,unsafe:Boolean) =
+        !directWorked && tls && missing && !unsafe
 }

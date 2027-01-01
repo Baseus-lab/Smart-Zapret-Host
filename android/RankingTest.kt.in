@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun a40Alt8MobileUnavailableControls() {
+        val mobile=List(3){Round(true,false,false,false,true,1183)}
+        val paths=PathProof(3,5,-1,-1)
+        assertEquals(3,mobile.count{it.matches(Focus.BALANCED)})
+        assertEquals(listOf(3,0,0,3),Score40.services(Focus.BALANCED,mobile).map{it.second})
+        assertFalse(paths.complete)
+        assertTrue(Score40.manual(false,true,true,false))
+        assertFalse(Score40.manual(true,true,true,false))
+        assertFalse(Score40.manual(false,false,true,false))
+        assertFalse(Score40.manual(false,true,true,true))
+        val discord=List(2){Round(false,false,false,false,true,160)}
+        assertTrue(Score40.rate(Focus.BALANCED,mobile,paths,null,false)>Score40.rate(Focus.BALANCED,discord,null,null,false))
+    }
+    @Test fun a40WifiBreaks98PointTie() {
+        val r=Round(true,false,true,true,true,580)
+        val all=listOf(r,r,r)
+        val p=PathProof(4,5,186,224)
+        fun score(rows:List<Round>,proof:PathProof)=Score40.rate(Focus.BALANCED,rows,proof,null,false)
+        assertTrue(score(all,p)>score(listOf(r,r,r.copy(links=false)),p))
+        assertTrue(score(all,p)>score(listOf(r,r,r.copy(youtube=false,delayMs=2824)),p))
+        assertTrue(score(all,p)>score(all,p.copy(passed=3)))
+        assertTrue(score(all,p)>score(all,p.copy(at64=1400,at256=2300)))
+        assertTrue(score(all,p)>Score40.rate(Focus.BALANCED,all,p,null,true))
+    }
     @Test fun a39CellBaseline1366AndZeroStillRuns() {
         val b=ControlPool(listOf("cf","ovh"),true)
         b.baseline { b.charge(true,if(it=="cf")1366 else 0);false }

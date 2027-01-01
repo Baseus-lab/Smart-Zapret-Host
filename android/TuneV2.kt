@@ -16,6 +16,12 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
     private var validSamples=0
     var payload = "нет замера"
         private set
+    var proof=PathProof(0,0,-1,-1)
+        private set
+    var manualOnly=false
+        private set
+    private var unsafe=false
+    private var timedOut=0
     var stalls = 0
         private set
     fun available() = budget.room()
@@ -55,11 +61,13 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
                 catch (_: Exception) { f.cancel(true); "TIMEOUT" }
             log.add(key+" · "+result)
             if (result.startsWith("OK ")) good.add(key)
+            if(port!=null && result=="TLS_HANDSHAKE_ERROR")unsafe=true
         }
         val families = listOf("IPv4","IPv6").joinToString(" · ") { f ->
             f+" "+NetworkReview.state(good.count { it.endsWith(f) }, work.keys.count { it.endsWith(f) })
         }
         log.add("TLS · "+families)
+        if(port!=null)proof=PathProof(good.size,work.size,-1,-1)
         if (port == null) baseline.addAll(good)
         if (!good.containsAll(baseline)) { log.add("Регрессия TLS · "+(baseline-good).joinToString()); return false }
         return good.isNotEmpty()
@@ -107,6 +115,11 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
         } catch (e: Exception) {status=e.javaClass.simpleName;return false}
         finally {
             if(status.startsWith("STALL_"))stalls++
+            if(port!=null) {
+                if(status=="OK")proof=proof.copy(at64=points[5],at256=points[7])
+                else if(status=="TIMEOUT" && bytes==0)timedOut++
+                else unsafe=true
+            }
             payload=dest.host+" · "+status+" · "+bytes+" Б · 64/256 КиБ "+listOf(points[5],points[7]).joinToString("/") { if(it<0)"–" else it.toString() }+" мс"
             c.disconnect()
             log.add(dest.host+" · "+status+" · "+bytes+" Б · мс "+points.joinToString("/") { if(it<0)"–" else it.toString() })
@@ -143,8 +156,12 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
     }
     fun verify(port: Int, log: MutableList<String>):Boolean {
         payload="нет замера"
+        manualOnly=false
+        unsafe=false
+        timedOut=0
+        proof=PathProof(0,0,-1,-1)
         if(stop() || !available() || remaining()<1500L)return false
-        if(!family(port,log)){
+        if(!family(port,log) || unsafe){
             payload="TLS не подтверждён · загрузка пропущена"
             return false
         }
@@ -154,6 +171,7 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             if(!passed)log.add("Контроль V2 · через профиль · "+payload)
             passed
         }
+        manualOnly=Score40.manual(!starting,true,!ok && timedOut==controls.size,unsafe || stop() || remaining()==0L)
         if(ok && starting)log.add("Контроль V2 · образец выбран через профиль · "+payload)
         return ok
     }
