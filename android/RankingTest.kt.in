@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun v2Limits() {
+        assertTrue(TunePolicy.stall(16384,3000L))
+        assertTrue(TunePolicy.stall(20480,4000L))
+        assertFalse(TunePolicy.stall(16383,5000L))
+        assertFalse(TunePolicy.stall(20481,5000L))
+        assertFalse(TunePolicy.stall(17000,2999L))
+        assertTrue(TunePolicy.keep(80,87))
+        assertFalse(TunePolicy.keep(80,88))
+        assertFalse(TunePolicy.keep(0,0))
+    }
     @Test fun connectionIsolationAndSelection() {
         assertNotEquals(LocalSelection.key("cell","1",20,0),LocalSelection.key("cell","1",20,1))
         assertEquals(LocalSelection.key("wifi","1",20,0),LocalSelection.key("wifi","1",20,1))

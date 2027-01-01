@@ -1692,23 +1692,29 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Для совместного подбора выберите режим VPN «Все приложения»", Toast.LENGTH_LONG).show()
             return
         }
+        val v2 = CheckBox(this).apply {
+            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. Только веб-проверки. Снимите для режима A36."
+            isChecked = true
+            setPadding(36,16,24,16)
+        }
         AlertDialog.Builder(this)
+            .setView(v2)
             .setTitle("Автоподбор стратегии")
             .setMessage((if (StrategyStore.pinned(this)) "Профиль закреплён. Покажем результат без автоматической замены. " else "") +
-                "Приоритет · ${StrategyStore.priority(this).title}. Быстрый подбор начнёт с текущего доступного профиля и остановится после трёх успешных раундов подряд до 1,8 с каждый с полным покрытием цели. Если подходящего варианта нет, продолжим перебор. Полный подбор сравнит до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два успешных раунда из трёх, включая последний. После подключения повторим HTTPS-проверку YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
+                "Приоритет · ${StrategyStore.priority(this).title}. Быстрый подбор начнёт с текущего доступного профиля и остановится после трёх успешных раундов подряд до 1,8 с каждый с полным покрытием цели. Если подходящего варианта нет, продолжим перебор. Полный подбор сравнит до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два успешных раунда из трёх, включая последний. После подключения повторим HTTPS-проверку YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} В V2 бюджет поиска 60 или 180 с плюс завершение текущего теста. Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
             .setNeutralButton("Быстрый") { _, _ ->
-                if (original == stamp()) launchAutoPickWorker(true)
+                if (original == stamp()) launchAutoPickWorker(true,v2.isChecked)
                 else Toast.makeText(this, "Подключение изменилось. Начните подбор снова", Toast.LENGTH_LONG).show()
             }
             .setPositiveButton("Полный") { _, _ ->
-                if (original == stamp()) launchAutoPickWorker()
+                if (original == stamp()) launchAutoPickWorker(false,v2.isChecked)
                 else Toast.makeText(this, "Подключение изменилось. Начните подбор снова", Toast.LENGTH_LONG).show()
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun launchAutoPickWorker(quick: Boolean = false) {
+    private fun launchAutoPickWorker(quick: Boolean = false, v2: Boolean = false) {
         if (StrategyStore.priority(this) == Focus.JOINT && StrategyStore.isolated(this)) {
             Toast.makeText(this, "Выберите режим VPN «Все приложения»", Toast.LENGTH_LONG).show()
             return
@@ -1718,7 +1724,7 @@ class MainActivity : Activity() {
         autoPickCancel.set(false)
         PickerService.status = "Подготовка…"
         try {
-            startForegroundService(Intent(this, PickerService::class.java).putExtra("localQuick",quick))
+            startForegroundService(Intent(this, PickerService::class.java).putExtra("localQuick",quick).putExtra("autoTuneV2",v2))
             page(false)
         } catch (_: RuntimeException) {
             PickerService.busy.set(false)

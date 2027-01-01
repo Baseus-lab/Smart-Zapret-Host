@@ -362,3 +362,10 @@ object LocalSelection {
             .distinct().joinToString("\n")
     }
 }
+
+internal object TunePolicy {
+    fun stall(bytes:Int,idle:Long) = bytes in 16384..20480 && idle>=3000L
+    fun score(r:Rating):Int = if(r.passed<2)0 else
+        (r.passed*25 + 25 - (r.median.coerceIn(0L,5000L)/200L).toInt()).coerceIn(0,100)
+    fun keep(active:Int, candidate:Int) = active>0 && candidate<active+8
+}

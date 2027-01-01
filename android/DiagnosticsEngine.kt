@@ -384,14 +384,15 @@ object DiagnosticsEngine {
         context: Context,
         onProgress: (AutoPickProgress) -> Unit,
         isCancelled: () -> Boolean,
-        quick: Boolean = false
+        quick: Boolean = false,
+        v2: Boolean = false
     ): AutoPickResult = runBlocking {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val focus = StrategyStore.priority(context)
         val rejected = focus.exclusions(StrategyStore.videoFailures(context), StrategyStore.telegramFailures(context))
         val eligible = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
-        val presets = if (!quick) eligible else {
+        val presets = if (!quick && !v2) eligible else {
             val ids = LocalSelection.order(eligible.map { it.id }, StrategyStore.getSelectedPresetId(context),
                 StrategyStore.ranked(context,StrategyStore.networkKey(context)))
             ids.mapNotNull { id -> eligible.find { it.id==id } }
@@ -419,7 +420,15 @@ object DiagnosticsEngine {
         }
         val breakdown = ArrayList<String>()
 
+        val tuning = if(v2) TuneV2(quick,isCancelled) else null
+        val activeId = StrategyStore.getSelectedPresetId(context)
+        try {
+        if(tuning!=null){
+            onProgress(AutoPickProgress(0,presets.size,"AutoTune V2","Прямая сеть · IPv4/IPv6 и 256 КиБ"))
+            tuning.begin(focus,breakdown)
+        }
         for ((index, preset) in presets.withIndex()) {
+            if(tuning!=null && tuning.remaining()<3500L){ breakdown.add("Бюджет V2 исчерпан · не проверено: "+(presets.size-index)); break }
             if (isCancelled() || network == null || cm.activeNetwork != network) break
             onProgress(
                 AutoPickProgress(
@@ -476,6 +485,7 @@ object DiagnosticsEngine {
                 val errors = linkedSetOf<String>()
                 for (round in 1..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
+                    if (tuning!=null && tuning.remaining()<1500L)break
                     if (samples.count { !it.matches(focus) } >= 2) break
                     onProgress(AutoPickProgress(index + 1, presets.size, preset.name, "${focus.title} · попытка $round/3"))
                     if (round > 1) delay(350)
@@ -486,7 +496,13 @@ object DiagnosticsEngine {
                     errors.addAll(row.filterNot { it.ok }.map { it.label })
                 }
                 val rating = Rating.evaluate(preset.id, focus, samples)
-                qualified.add(rating)
+                val accepted = if(tuning==null) true else if(samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()){
+                    onProgress(AutoPickProgress(index+1,presets.size,preset.name,"V2 · проверка TLS и 256 КиБ"))
+                    breakdown.add("V2 · "+preset.name)
+                    tuning.verify(port,breakdown)
+                } else false
+                if(accepted)qualified.add(rating)
+                if(tuning!=null)breakdown.add(if(accepted)"V2 · "+TunePolicy.score(rating)+"/100" else "V2 · не подтверждён")
                 val total = samples.size
                 val note = if (samples.any { it.youtube && !it.page }) " · HTML плеера" else ""
                 val finalNote = if (focus == Focus.JOINT) when {
@@ -505,7 +521,7 @@ object DiagnosticsEngine {
                 if (focus == Focus.CHAT || focus == Focus.BALANCED) points.add("Discord ${samples.count { it.discord }}/$total")
                 breakdown.add("${preset.name}$timing\n${points.joinToString(" · ")}$note$finalNote$tail")
                 if (cm.activeNetwork != network) break
-                if (quick && LocalSelection.sufficient(samples,focus)) {
+                if (accepted && quick && LocalSelection.sufficient(samples,focus)) {
                     breakdown.add("Быстрый подбор · три стабильных раунда. Проверено ${index+1} из ${presets.size}.")
                     break
                 }
@@ -518,6 +534,7 @@ object DiagnosticsEngine {
             }
         }
 
+        } finally { tuning?.close() }
         val changed = cm.activeNetwork != network || network == null
         val tested = Rating.ranked(focus, qualified)
         val ranking = if (focus.videoPriority) {
@@ -531,7 +548,12 @@ object DiagnosticsEngine {
 
         } else tested.filterNot { it.id in rejected }
         if (rejected.isNotEmpty()) breakdown.add("Исключено по вашим отметкам: ${rejected.size}")
-        val best = ranking.firstOrNull()
+        val first = ranking.firstOrNull()
+        val active = ranking.find { it.id==activeId }
+        val best = if(v2 && active!=null && first!=null && active!=first && TunePolicy.keep(TunePolicy.score(active),TunePolicy.score(first))){
+            breakdown.add("V2 · разница меньше 8 баллов, текущий профиль сохранён")
+            active
+        }else first
         val chosen = presets.firstOrNull { it.id == best?.id }
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
@@ -551,7 +573,7 @@ object DiagnosticsEngine {
                 " Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." +
                 (if (best.joint < 2) "\nСовместная работа с Telegram Web нестабильна." else "") else "",
             details = breakdown,
-            ranked = ranking.map { it.id }
+            ranked = (listOfNotNull(best?.id)+ranking.map { it.id }).distinct()
         )
     }
 }

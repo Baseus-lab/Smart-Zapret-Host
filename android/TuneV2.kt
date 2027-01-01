@@ -1,0 +1,125 @@
+// GPL-3.0
+package io.github.dovecoteescapee.byedpi
+
+import android.os.SystemClock
+import java.net.*
+import javax.net.ssl.*
+import java.util.concurrent.*
+
+internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolean) {
+    private val end = SystemClock.elapsedRealtime() + if (quick) 60000L else 180000L
+    private val pool = Executors.newFixedThreadPool(4)
+    private val addresses = linkedMapOf<String, InetAddress>()
+    private val baseline = mutableSetOf<String>()
+    private val controls = listOf("https://speed.cloudflare.com/__down?bytes=262144", "https://proof.ovh.net/files/1Mb.dat")
+    private var reference: String? = null
+    private var left = if (quick) 3 * 262144 else 10 * 262144
+    fun remaining() = (end - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    fun close() { pool.shutdownNow() }
+
+    private fun tls(key: String, ip: InetAddress, port: Int?): String {
+        val host = key.substringBefore(" ")
+        val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1",port))
+        val start = SystemClock.elapsedRealtime()
+        var stage = "TCP"
+        return try {
+            Socket(proxy).use { raw ->
+                raw.soTimeout = 2400
+                raw.connect(InetSocketAddress(ip,443),2400)
+                stage = "TLS"
+                (HttpsURLConnection.getDefaultSSLSocketFactory().createSocket(raw,host,443,true) as SSLSocket).use { ssl ->
+                    ssl.soTimeout=2400
+                    ssl.sslParameters=ssl.sslParameters.apply { endpointIdentificationAlgorithm="HTTPS" }
+                    ssl.startHandshake()
+                }
+            }
+            "OK " + (SystemClock.elapsedRealtime()-start) + " мс"
+        } catch (_: SSLHandshakeException) { "TLS_HANDSHAKE_ERROR" }
+          catch (_: SocketTimeoutException) { stage+"_TIMEOUT" }
+          catch (e: Exception) { stage+" "+e.javaClass.simpleName }
+    }
+
+    private fun family(port: Int?, log: MutableList<String>): Boolean {
+        val work = addresses.mapValues { (key, ip) -> pool.submit(Callable { tls(key,ip,port) }) }
+        val until = SystemClock.elapsedRealtime() + minOf(remaining(),5200L)
+        val good = mutableSetOf<String>()
+        for ((key,f) in work) {
+            val result = try { f.get((until-SystemClock.elapsedRealtime()).coerceAtLeast(1L),TimeUnit.MILLISECONDS) }
+                catch (_: Exception) { f.cancel(true); "TIMEOUT" }
+            log.add(key+" · "+result)
+            if (result.startsWith("OK ")) good.add(key)
+        }
+        if (port == null) baseline.addAll(good)
+        if (!good.containsAll(baseline)) { log.add("Регрессия TLS · "+(baseline-good).joinToString()); return false }
+        return good.isNotEmpty()
+    }
+
+    private fun transfer(url: String,port: Int?,log: MutableList<String>): Boolean {
+        if (stop() || remaining()<1500L || left<262144) return false
+        val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS,InetSocketAddress("127.0.0.1",port))
+        val start=SystemClock.elapsedRealtime()
+        val dest=URL(url+(if ('?' in url) "&" else "?")+"probe="+start)
+        val c=dest.openConnection(proxy) as HttpsURLConnection
+        val points=IntArray(8){-1}
+        val marks=intArrayOf(1,8,16,20,32,64,128,256)
+        var bytes=0
+        var last=start
+        var status="INCONCLUSIVE"
+        try {
+            c.connectTimeout=2400
+            c.readTimeout=3000
+            c.instanceFollowRedirects=false
+            c.useCaches=false
+            c.setRequestProperty("Connection","close")
+            c.setRequestProperty("Accept-Encoding","identity")
+            val code=c.responseCode
+            if(code!=200){ status="HTTP "+code; return false }
+            if(c.contentEncoding?.lowercase()?.let { it!="identity" }==true)return false
+            c.inputStream.use { input ->
+                val buffer=ByteArray(4096)
+                while(bytes<262144 && !stop() && remaining()>0 && SystemClock.elapsedRealtime()-start<10000L) {
+                    val n=input.read(buffer,0,minOf(buffer.size,262144-bytes))
+                    if(n<0)break
+                    bytes+=n; left-=n; last=SystemClock.elapsedRealtime()
+                    for(i in marks.indices) if(points[i]<0 && bytes>=marks[i]*1024)points[i]=(last-start).toInt()
+                }
+            }
+            if(bytes==262144)status="OK"
+            return bytes==262144
+        } catch (_: SocketTimeoutException) {
+            status=if(TunePolicy.stall(bytes,SystemClock.elapsedRealtime()-last)) "STALL_16_20_KIB · признак" else "TIMEOUT"
+            return false
+        } catch (e: Exception) {status=e.javaClass.simpleName;return false}
+        finally {
+            c.disconnect()
+            log.add(dest.host+" · "+status+" · "+bytes+" Б · мс "+points.joinToString("/") { if(it<0)"–" else it.toString() })
+        }
+    }
+
+    fun begin(focus: Focus, log: MutableList<String>) {
+        log.add("AutoTune V2 · до подбора без VPN · точки 1/8/16/20/32/64/128/256 КиБ")
+        val hosts = when(focus) {
+            Focus.MESSENGER -> listOf("web.telegram.org","t.me")
+            Focus.CHAT -> listOf("discord.com")
+            Focus.VIDEO -> listOf("www.youtube.com","i.ytimg.com")
+            else -> listOf("www.youtube.com","web.telegram.org")
+        }
+        val tasks=hosts.associateWith { h -> pool.submit(Callable { InetAddress.getAllByName(h).toList() }) }
+        for((host,f) in tasks) {
+            val ips=try{ f.get(2200,TimeUnit.MILLISECONDS) } catch (_:Exception){ f.cancel(true);emptyList() }
+            for(v6 in listOf(false,true)){
+                val key=host+if(v6)" IPv6" else " IPv4"
+                val address=ips.firstOrNull { (it is Inet6Address)==v6 && !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isSiteLocalAddress && !it.isLinkLocalAddress && !it.isMulticastAddress }
+                if(address!=null)addresses[key]=address else log.add(key+" · нет адреса")
+            }
+        }
+        family(null,log)
+        reference=controls.firstOrNull { transfer(it,null,log) }
+        if(reference==null)log.add("Контрольный объект недоступен. Автозамена отключена.")
+    }
+    fun verify(port: Int, log: MutableList<String>):Boolean {
+        val url=reference?:return false
+        if(stop() || left<262144 || remaining()<1500L)return false
+        return family(port,log) && transfer(url,port,log) && !stop() && remaining()>0
+    }
+}
