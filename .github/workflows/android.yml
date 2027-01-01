@@ -1,7 +1,7 @@
 name: Android package
 on:
   push:
-    branches: [android/startup-2.9.7-32]
+    branches: [android/visual-2.9.7-33]
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: read

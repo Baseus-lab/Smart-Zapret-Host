@@ -42,7 +42,15 @@ class MainActivity : Activity() {
     private val errRed = Color.rgb(255, 138, 138)
     private fun opaque(c: Int) = c or Color.BLACK
     private fun color(i: Int) = opaque(colors[themeIndex][i])
-    private val accent get() = opaque(accents[accentIndex])
+    private var custom: Int? = null
+    private fun hex(rgb: Int) = "#%06X".format(rgb and 0xffffff)
+    private fun readable(rgb: Int): Int {
+        var c = rgb
+        while (Color.luminance(c) < 0.39f)
+            c = Color.rgb((Color.red(c)+24).coerceAtMost(255), (Color.green(c)+24).coerceAtMost(255), (Color.blue(c)+24).coerceAtMost(255))
+        return c
+    }
+    private val accent get() = custom?.let { readable(it) } ?: opaque(accents[accentIndex])
 
     private lateinit var frame: FrameLayout
     private var power: Power? = null
@@ -111,7 +119,7 @@ class MainActivity : Activity() {
 
     private fun copyNote(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A32 · отчёт VPN\n$value"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A33 · отчёт VPN\n$value"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -419,6 +427,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         themeIndex = prefs.getInt("theme", 1).coerceIn(0, 3)
+        if (prefs.contains("customRgb")) custom = opaque(prefs.getInt("customRgb",0))
         accentIndex = prefs.getInt("accent", 0).coerceIn(0, 7)
         tab = savedInstanceState?.getInt("tab", 0)?.coerceIn(0, 2) ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -470,7 +479,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A32", 13, dim))
+        header.add(text("v2.9.7 · A33", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -503,7 +512,11 @@ class MainActivity : Activity() {
         if (old != null) {
             if (animate) {
                 scroll.alpha = 0f
-                scroll.animate().alpha(1f).setDuration(220).withEndAction { frame.removeView(old) }.start()
+                scroll.translationY = dp(12).toFloat()
+                scroll.scaleX = .985f
+                scroll.scaleY = .985f
+                scroll.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).setDuration(245).withEndAction { frame.removeView(old) }.start()
             } else frame.removeView(old)
         }
     }
@@ -1530,7 +1543,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.32")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.33")
                 appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
                 if (id == null) {
                     appendLine("VPN Smart Zapret выключен · проверка без профиля")
@@ -1801,26 +1814,32 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Акцент  ·  " + names[accentIndex], 18, white, true), 24)
+        root.add(text("Акцент  ·  " + (custom?.let { hex(it) } ?: names[accentIndex]), 18, white, true), 24)
         for (pair in 0..1) {
             val row = line()
             for (col in 0..3) {
                 val i = pair * 4 + col
-                row.add(text(if (i == accentIndex) "✓" else "", 22, Color.BLACK, true).apply {
+                row.add(text(if (custom == null && i == accentIndex) "✓" else "", 22, Color.BLACK, true).apply {
                     gravity = Gravity.CENTER
                     contentDescription = names[i]
-                    isSelected = i == accentIndex
+                    isSelected = custom == null && i == accentIndex
                     background = shape(opaque(accents[i]), 16)
                     setOnClickListener {
+                        custom = null
                         accentIndex = i
-                        prefs.edit().putInt("accent", i).apply()
+                        prefs.edit().remove("customRgb").putInt("accent", i).apply()
                         page(true, scroll.scrollY)
                     }
                 }, height = 48, weight = 1f, left = if (col > 0) 10 else 0)
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A32", 15, white, true), 24)
+        root.add(text("＋  Свой цвет", 16, accent, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(color(2),18)
+            setOnClickListener { palette(scroll.scrollY) }
+        },14,50)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A33", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {
@@ -1829,13 +1848,105 @@ class MainActivity : Activity() {
         }, 6, 48)
     }
 
+    private fun palette(offset: Int) {
+        val box = column().apply { setPadding(dp(20),dp(12),dp(20),dp(8)) }
+        val swatch = text("",16,Color.BLACK,true).apply { gravity = Gravity.CENTER }
+        box.add(swatch,0,56)
+        val field = EditText(this).apply {
+            hint = "#RRGGBB"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+        }
+        box.add(field,8)
+        val bars = List(3) { i ->
+            val title = listOf("Красный","Зелёный","Синий")[i]
+            val bar = SeekBar(this).apply {
+                max = 255
+                contentDescription = title
+                val tint = android.content.res.ColorStateList.valueOf(listOf(0xffff7777.toInt(),0xff59cb8a.toInt(),0xff619bff.toInt())[i])
+                progressTintList = tint
+                thumbTintList = tint
+            }
+            box.add(line().apply {
+                add(text(title,14,field.currentTextColor),weight=1f)
+                add(bar,height=48,weight=2.2f)
+            })
+            bar
+        }
+        var sync = false
+        fun parse(): Int? = field.text.toString().trim().removePrefix("#")
+            .takeIf { it.matches(Regex("[a-fA-F0-9]{6}")) }?.toInt(16)?.let { opaque(it) }
+        fun render(c: Int) {
+            val ink = readable(c)
+            swatch.background = shape(c,16)
+            swatch.setTextColor(if (Color.luminance(c) > .18f) Color.BLACK else Color.WHITE)
+            swatch.text = if (ink == c) hex(c) else "Акцент для текста  " + hex(ink)
+            bars.forEachIndexed { i,b -> b.progress = (c ushr (16-i*8)) and 255 }
+        }
+        field.addTextChangedListener(object: android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (sync) return
+                val c = parse() ?: return
+                sync = true
+                render(c)
+                sync = false
+            }
+        })
+        bars.forEach { bar -> bar.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(b: SeekBar) {}
+            override fun onStopTrackingTouch(b: SeekBar) {}
+            override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
+                if (fromUser && !sync) field.setText(hex(Color.rgb(bars[0].progress,bars[1].progress,bars[2].progress)))
+            }
+        }) }
+        field.setText(hex(custom ?: accent))
+        val dialog = AlertDialog.Builder(this).setTitle("Свой цвет")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Отмена",null).setPositiveButton("Применить",null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val c = parse()
+            if (c == null) field.error = "Введите шесть цифр HEX, например #83DBFF"
+            else {
+                custom = c
+                prefs.edit().putInt("customRgb",c).apply()
+                dialog.dismiss()
+                page(true,offset)
+            }
+        }
+    }
+
     private inner class Power(context: Context) : View(context) {
         var active = false
+            set(value) {
+                if (field == value) return
+                field = value
+                pulse?.cancel()
+                pulse = android.animation.ValueAnimator.ofFloat(0f,1f).apply {
+                    duration = 540
+                    addUpdateListener { wave = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            }
+        private var pulse: android.animation.ValueAnimator? = null
+        private var wave = 1f
+        override fun onDetachedFromWindow() {
+            pulse?.cancel()
+            super.onDetachedFromWindow()
+        }
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
             val unit = minOf(width, height) / 144f
             canvas.translate(width / 2f, height / 2f)
             canvas.scale(unit, unit)
+            if (wave < 1f) {
+                pen.style = Paint.Style.STROKE
+                pen.strokeWidth = 2.4f
+                pen.color = accent
+                pen.alpha = ((1f-wave)*200).toInt()
+                canvas.drawCircle(0f,0f,54f+16f*wave,pen)
+            }
             pen.style = Paint.Style.FILL
             pen.color = (accent and 0xffffff) or (if (active) 0x30000000 else 0x11000000)
             canvas.drawCircle(0f, 0f, 68f, pen)

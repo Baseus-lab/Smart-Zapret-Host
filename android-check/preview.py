@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview32"
+package = "io.github.baseuslab.smartzapret.preview33"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -59,6 +59,15 @@ try:
     tap("Мята")
     wait("Акцент  ·  Мята")
     snap("appearance")
+    shell("input","swipe","540","1550","540","550","350")
+    tap("＋  Свой цвет")
+    wait("Красный")
+    snap("custom")
+    tap("Применить")
+    tap("Мята")
+    wait("Акцент  ·  Мята")
+    shell("input","swipe","540","500","540","1800","250")
+    time.sleep(1)
     tap("Обзор")
     tap("Подключить")
     tap("Продолжить", "android:id/button1")
