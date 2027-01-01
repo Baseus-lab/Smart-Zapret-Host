@@ -115,6 +115,6 @@ data class VpnNote(val session: String, val video: String = "", val chats: Strin
         return existing.copy(video=test ?: existing.video, chats=telegram ?: existing.chats,
             services=if (test == null) existing.services else "")
     }
-    fun display() = listOf(video,chats,services).filter { it.isNotBlank() }.joinToString("\n\n")
+    fun display() = listOf(video,chats,services).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     fun forSession(id: String?) = if (!id.isNullOrBlank() && id == session) display() else ""
 }

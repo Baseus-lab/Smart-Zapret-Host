@@ -166,8 +166,9 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
                   private val paced: Long = 0L,
                   private val families: List<Long> = List(8) { 0L },
                   private val udp: List<Long> = List(6) { 0L },
-                  private val receive: List<Long> = List(5) { 0L }) {
-    init { require(receive.size == 5 && udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
+                  receive: List<Long> = List(9) { 0L }) {
+    private val rxAll = receive + List((9-receive.size).coerceAtLeast(0)) { 0L }
+    init { require(receive.size in listOf(5,9) && udp.size == 6 && families.size == 8 && causes.size == 6 && counts.size == 15 && quick.size == 9 && setup.size == 9) }
     fun signals(start: MediaPhases, elapsedMs: Long, forced: Boolean): TrialSignals =
         TrialSignals.measure(families.indices.map { families[it]-start.families[it] },
             udp.indices.map { udp[it]-start.udp[it] },elapsedMs,forced)
@@ -184,13 +185,14 @@ class MediaPhases(private val counts: List<Long> = List(15) { 0L },
         if (u.any { it < 0 } || f.any { it < 0 }) return "Замеры адресов сброшены"
         if (paced < start.paced || c.any { it < 0 }) return "Замеры ошибок сброшены"
         if (early < start.early || w.any { it < 0 } || q.any { it < 0 } || d.any { it < 0 }) return "Замеры запуска сброшены"
-        val rx = receive.indices.map { receive[it] - start.receive[it] }
+        val rx = rxAll.indices.map { rxAll[it] - start.rxAll[it] }
         val count = rx.take(4).sum()
         val window = when {
             rx.any { it < 0 } || rx[4] > count -> "счётчики изменились, повторите замер"
             count == 0L -> "нет завершённых замеров"
             else -> "до 1 с / 1–<3 / 3–<5 / от 5 с · " + rx.take(4).joinToString(" / ") +
-                "\nПауза между пакетами от 1 с · ${rx[4]} из $count"
+                "\nПауза между пакетами от 1 с · ${rx[4]} из $count" +
+                (if (rx.drop(5).sum()==count) "\nUDP/443 до 64 КБ без интервалов ≥1 с · до 1 / 1–<3 / 3–<5 / от 5 с · " + rx.drop(5).joinToString(" / ") else "")
         }
         val familyNote = when {
             f[0] >= 8 && f[4] >= 6 && f[2] >= 3 && f[2]*4 >= f[0] && f[5] == 0L ->
@@ -226,7 +228,7 @@ data class RustStats(val split: Long=0, val skip: Long=0,
         val no = skip-base.skip
         val delta = bins.indices.map { bins[it]-base.bins[it] }
         val times = if (delta.sum()==0L) "нет ответов" else delta.joinToString(" / ")
-        return "Rust TLS · вызовов ${ok+no} · разделено $ok · пропущено $no (весь VPN)\n" +
+        return "Rust TLS · вызовов ${ok+no} · разделено $ok · пропущено $no (весь VPN) · " + (if (ok+no==0L) "нет вызовов" else "разделено ${100L*ok/(ok+no)}%") + "\n" +
             "Googlevideo TCP · первый ответ после запроса (<250 / 250–499 / 500–999 / ≥1000 мс) · $times"
     }
 }
@@ -333,4 +335,30 @@ object ProfileGuard {
     fun hold(current: String, pinned: String?, candidate: String?) =
         pinned == current && candidate != null && current != candidate
     fun recent(old: String, key: String) = (listOf(key) + old.split(',').filter { it.isNotBlank() }).distinct()
+}
+
+object LocalSelection {
+    fun key(kind: String, boot: String, handle: Long, dataSim: Int): String {
+        val suffix = if (kind=="cell" && dataSim >= 0) "_sim$dataSim" else ""
+        return "${kind}_${boot}_$handle$suffix"
+    }
+
+    fun order(eligible: List<String>, current: String, recent: List<String>): List<String> =
+        (listOf(current)+recent+eligible).distinct().filter { it in eligible }
+
+    fun sufficient(rows: List<Round>, focus: Focus): Boolean = rows.size == 3 && rows.all {
+        it.matches(focus) && it.delayMs in 1L..1800L &&
+            (focus != Focus.BALANCED || (it.youtube && it.telegram && it.links && it.discord)) &&
+            (!(focus.videoPriority || focus == Focus.BALANCED) || it.page)
+    }
+
+    fun compact(report: String): String {
+        val fields = listOf("Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
+            "IP в VPN ·", "Rust TLS ·", "Googlevideo TCP · соединений", "UDP/443 · первых",
+            "TCP/443 IPv4 ·", "TCP/443 IPv6 ·", "UDP/443 до 64 КБ без", "Тест ", "Оценка видео",
+            "YouTube · HTTPS ·", "Telegram · HTTPS ·", "Discord:", "Ответ HTTPS:", "Успешные проверки:",
+            "До проверки Googlevideo")
+        return report.lineSequence().filter { line -> fields.any { line.startsWith(it) } }
+            .distinct().joinToString("\n")
+    }
 }

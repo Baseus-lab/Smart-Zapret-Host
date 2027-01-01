@@ -220,7 +220,13 @@ object StrategyStore {
         if (boot.get() == null) boot.compareAndSet(null, runCatching {
             android.provider.Settings.Global.getInt(context.contentResolver, "boot_count").toString()
         }.getOrDefault(processId))
-        return kind + "_" + boot.get() + "_" + net.networkHandle
+        val sim = if (kind=="cell") runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 30)
+                android.telephony.SubscriptionManager.getActiveDataSubscriptionId()
+            else android.telephony.SubscriptionManager.getDefaultDataSubscriptionId()
+        }.getOrDefault(-1) else -1
+        if (cm.activeNetwork != net) return "offline"
+        return LocalSelection.key(kind, boot.get() ?: processId, net.networkHandle, sim)
     }
 
     fun priority(context: Context) = Focus.values().firstOrNull {
@@ -302,7 +308,7 @@ object StrategyStore {
     fun lastReport(context: Context) = prefs(context).getString("last_" + networkKey(context), null)
 
     private fun mode(context: Context, key: String) = failureKey(context, key) + priority(context).name
-    private fun ranked(context: Context, key: String): List<String> {
+    fun ranked(context: Context, key: String): List<String> {
         val store = prefs(context)
         if (store.getString("rankmode_" + key, null) != mode(context, key)) return emptyList()
         if (!SessionPolicy.freshRanking(store.getLong("rankTime_" + key, 0L), android.os.SystemClock.elapsedRealtime())) return emptyList()
@@ -494,7 +500,7 @@ object StrategyStore {
     fun getSelectedPresetId(context: Context): String {
         val key = networkKey(context)
         val fallback = if (key.startsWith("cell_")) "alt9_mobile" else if (key.startsWith("wifi")) "alt1_auto" else "alt11_youtube"
-        return prefs(context).getString(KEY_ALT + "_" + key, prefs(context).getString(KEY_ALT, fallback)) ?: fallback
+        return prefs(context).getString(KEY_ALT + "_" + key, fallback) ?: fallback
     }
 
     fun setSelectedPresetId(context: Context, id: String) {

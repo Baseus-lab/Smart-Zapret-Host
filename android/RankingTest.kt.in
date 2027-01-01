@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun connectionIsolationAndSelection() {
+        assertNotEquals(LocalSelection.key("cell","1",20,0),LocalSelection.key("cell","1",20,1))
+        assertEquals(LocalSelection.key("wifi","1",20,0),LocalSelection.key("wifi","1",20,1))
+        assertNotEquals(LocalSelection.key("wifi","1",20,0),LocalSelection.key("wifi","1",21,0))
+        assertEquals(listOf("b","c","a"),LocalSelection.order(listOf("a","b","c"),"b",listOf("x","c","b")))
+        val row = Round(true,true,true,true,true,1800)
+        assertTrue(LocalSelection.sufficient(List(3){row},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(2){row},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(discord=false)},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(delayMs=1801)},Focus.VIDEO))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(page=false)},Focus.VIDEO))
+        assertTrue(LocalSelection.sufficient(List(3){row.copy(youtube=false)},Focus.CHAT))
+        assertEquals("Тест 78 с", LocalSelection.compact("Тест 78 с\nТест 78 с\n  IPv4 10.0.0.1"))
+        assertEquals("same",VpnNote("a","same","same","same").display())
+        assertTrue(MediaPhases(receive=listOf(1L,0L,0L,4L,4L,5L,0L,0L,0L)).since().contains("5 / 0 / 0 / 0"))
+    }
     @Test fun rustAndVideoAreSeparate() {
         val old = RustStats(4,2,listOf(1L,1L,0L,0L))
         val now = RustStats(6,3,listOf(2L,3L,0L,0L))

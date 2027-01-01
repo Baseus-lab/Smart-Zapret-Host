@@ -383,13 +383,19 @@ object DiagnosticsEngine {
     fun runAutoPick(
         context: Context,
         onProgress: (AutoPickProgress) -> Unit,
-        isCancelled: () -> Boolean
+        isCancelled: () -> Boolean,
+        quick: Boolean = false
     ): AutoPickResult = runBlocking {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork
         val focus = StrategyStore.priority(context)
         val rejected = focus.exclusions(StrategyStore.videoFailures(context), StrategyStore.telegramFailures(context))
-        val presets = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
+        val eligible = StrategyStore.builtInPresets.filterNot { it.id == ProfileSafety.MANUAL_ONLY || it.id in rejected }
+        val presets = if (!quick) eligible else {
+            val ids = LocalSelection.order(eligible.map { it.id }, StrategyStore.getSelectedPresetId(context),
+                StrategyStore.ranked(context,StrategyStore.networkKey(context)))
+            ids.mapNotNull { id -> eligible.find { it.id==id } }
+        }
         val core = targets.take(5).filterNot { it.label == "YouTube API" }
         val checked = when (focus) {
             Focus.VIDEO, Focus.JOINT -> core + targets.slice(5..6)
@@ -499,6 +505,10 @@ object DiagnosticsEngine {
                 if (focus == Focus.CHAT || focus == Focus.BALANCED) points.add("Discord ${samples.count { it.discord }}/$total")
                 breakdown.add("${preset.name}$timing\n${points.joinToString(" · ")}$note$finalNote$tail")
                 if (cm.activeNetwork != network) break
+                if (quick && LocalSelection.sufficient(samples,focus)) {
+                    breakdown.add("Быстрый подбор · три стабильных раунда. Проверено ${index+1} из ${presets.size}.")
+                    break
+                }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     runCatching { proxy.stopProxy() }

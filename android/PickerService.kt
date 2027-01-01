@@ -42,6 +42,7 @@ class PickerService : Service() {
         nm.createNotificationChannel(NotificationChannel("picker","Автоподбор",NotificationManager.IMPORTANCE_LOW))
         startForeground(82, notification())
         val key = StrategyStore.networkKey(this)
+        val quick = intent?.getBooleanExtra("localQuick",false) == true
         val wasOn = SmartVpn.state == SmartVpn.State.ON
         if (wasOn) startService(Intent(this, SmartVpn::class.java).setAction(SmartVpn.STOP))
         worker = Thread {
@@ -54,7 +55,7 @@ class PickerService : Service() {
                 val test = DiagnosticsEngine.runAutoPick(applicationContext, { p ->
                     status = "[${p.index}/${p.total}] ${p.presetName} · ${p.detail}"
                     if (p.detail.startsWith("Запуск")) runCatching { nm.notify(82, notification()) }
-                }, { cancel.get() || StrategyStore.networkKey(this) != key })
+                }, { cancel.get() || StrategyStore.networkKey(this) != key }, quick)
                 when {
                     StrategyStore.networkKey(this) != key -> failure("Сеть изменилась. Результаты отброшены.")
                     cancel.get() -> failure("Подбор остановлен. Предыдущий профиль сохранён.")

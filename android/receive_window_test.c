@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 int main(void) {
-    unsigned c[5]={0}, gap=0;
+    unsigned c[9]={0}, gap=0;
     uint32_t first=0,last=0;
     unsigned times[] = {0,999,1000,2999,3000,4999,5000,9700};
     for (unsigned i=0;i<8;i++) {
@@ -19,5 +19,11 @@ int main(void) {
     for (unsigned i=0;i<64;i++)
         smart_receive_window(1024*i,1024,i*100,&first,&last,&gap,c);
     assert(c[3]==3 && c[4]==6);
-    puts("A30 receive window boundaries, wrap, zero, duplicates and gaps passed");
+    assert(c[5]==9 && c[8]==1);
+    smart_receive_window(0,20000,100,&first,&last,&gap,c);
+    smart_receive_window(20000,20000,3100,&first,&last,&gap,c);
+    smart_receive_window(40000,10000,3510,&first,&last,&gap,c);
+    smart_receive_window(50000,15536,5510,&first,&last,&gap,c);
+    assert(gap==5000 && c[5]==10 && c[3]==4);
+    puts("A36 receive window boundaries, wrap, zero, duplicates and gaps passed");
 }

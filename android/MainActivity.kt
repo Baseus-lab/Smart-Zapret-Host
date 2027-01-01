@@ -809,7 +809,7 @@ class MainActivity : Activity() {
         option("Последний тест VPN") { lastTestDialog() }
         option("YouTube и Telegram · проверка") { checkBoth() }
         option("Рабочие настройки") { workingOptions(scroll.scrollY) }
-        ctrl.add(text("Здесь можно закрепить профиль и сохранить набор для повторного подключения. Запоминаются последние 20 оценок на подключение.",12,dim),6)
+        ctrl.add(text("У каждого подключения своя история. После смены сети или SIM проверьте профиль. Для повторного подключения сохраните набор вручную.",12,dim),6)
         option("Сбросить исключения видео") {
             StrategyStore.clearFailures(this)
             Toast.makeText(this, "Все профили доступны", Toast.LENGTH_SHORT).show()
@@ -934,6 +934,15 @@ class MainActivity : Activity() {
         }, height = 42, weight = 1f, left = 8)
         ctrl.add(rowBtns, 10)
 
+        option("Копировать краткий отчёт") {
+            if (lastReport.isBlank() || reportStamp != stamp() || diagRunning || autoPickRunning)
+                Toast.makeText(this,"Сначала проверьте 12 узлов",Toast.LENGTH_SHORT).show()
+            else {
+                val compact = LocalSelection.compact(lastReport)
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Smart Zapret", compact))
+                Toast.makeText(this,"Скопирована одна сводка",Toast.LENGTH_SHORT).show()
+            }
+        }
         option("Копировать замер видео") { copyVideoTrial() }
         ctrl.add(text("Копировать отчёт диагностики", 13, dim, true).apply {
             gravity = Gravity.CENTER
@@ -1686,8 +1695,12 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Автоподбор стратегии")
             .setMessage((if (StrategyStore.pinned(this)) "Профиль закреплён. Покажем результат без автоматической замены. " else "") +
-                "Приоритет · ${StrategyStore.priority(this).title}. Проверим до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два успешных раунда из трёх, включая последний. После подключения повторим HTTPS-проверку YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
-            .setPositiveButton("Начать") { _, _ ->
+                "Приоритет · ${StrategyStore.priority(this).title}. Быстрый подбор начнёт с текущего доступного профиля и остановится после трёх успешных раундов подряд до 1,8 с каждый с полным покрытием цели. Если подходящего варианта нет, продолжим перебор. Полный подбор сравнит до 11 профилей по выбранным сервисам до трёх раз. ${if (joint) "Нужны два успешных раунда из трёх, включая последний. После подключения повторим HTTPS-проверку YouTube, Telegram Web и t.me. Чаты и видео проверьте вручную." else "При выборе YouTube также проверим два веб-адреса Telegram."} Возможен расход трафика. Пока идёт подбор, VPN отключён для всех приложений. После смены сети подбор прервётся. Начать?")
+            .setNeutralButton("Быстрый") { _, _ ->
+                if (original == stamp()) launchAutoPickWorker(true)
+                else Toast.makeText(this, "Подключение изменилось. Начните подбор снова", Toast.LENGTH_LONG).show()
+            }
+            .setPositiveButton("Полный") { _, _ ->
                 if (original == stamp()) launchAutoPickWorker()
                 else Toast.makeText(this, "Подключение изменилось. Начните подбор снова", Toast.LENGTH_LONG).show()
             }
@@ -1695,7 +1708,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun launchAutoPickWorker() {
+    private fun launchAutoPickWorker(quick: Boolean = false) {
         if (StrategyStore.priority(this) == Focus.JOINT && StrategyStore.isolated(this)) {
             Toast.makeText(this, "Выберите режим VPN «Все приложения»", Toast.LENGTH_LONG).show()
             return
@@ -1705,7 +1718,7 @@ class MainActivity : Activity() {
         autoPickCancel.set(false)
         PickerService.status = "Подготовка…"
         try {
-            startForegroundService(Intent(this, PickerService::class.java))
+            startForegroundService(Intent(this, PickerService::class.java).putExtra("localQuick",quick))
             page(false)
         } catch (_: RuntimeException) {
             PickerService.busy.set(false)

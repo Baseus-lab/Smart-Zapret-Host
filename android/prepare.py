@@ -541,19 +541,19 @@ shutil.copyfile(HERE / "receive_window.h", session.parent / "receive_window.h")
 replace(session.with_suffix(".h"), "    unsigned first_ms, startup_bytes;", """    unsigned first_ms, startup_bytes;
     unsigned receive_first, receive_last, receive_gap;""")
 replace(session, "unsigned smart_udp_ip[6];", """#include "receive_window.h"
-unsigned smart_receive_hist[5];
+unsigned smart_receive_hist[9];
 unsigned smart_udp_ip[6];""")
 replace(session, "        self->startup_bytes += (unsigned)res;", """        smart_receive_window(self->startup_bytes, res, smart_now_ms(),
             &self->receive_first, &self->receive_last, &self->receive_gap, smart_receive_hist);
         self->startup_bytes += (unsigned)res;""")
-replace(jni,"extern unsigned smart_udp_ip[6];", "extern unsigned smart_udp_ip[6], smart_receive_hist[5];")
+replace(jni,"extern unsigned smart_udp_ip[6];", "extern unsigned smart_udp_ip[6], smart_receive_hist[9];")
 replace(jni,"    for (unsigned i=0;i<6;i++) __atomic_store_n(&smart_udp_ip[i],0,__ATOMIC_RELAXED);",
     """    for (unsigned i=0;i<6;i++) __atomic_store_n(&smart_udp_ip[i],0,__ATOMIC_RELAXED);
-    for (unsigned i=0;i<5;i++) __atomic_store_n(&smart_receive_hist[i],0,__ATOMIC_RELAXED);""")
-replace(jni,"jlong array[38];","jlong array[43];")
-replace(jni,"    res = (*env)->NewLongArray (env, 38);", """    for (unsigned i=0;i<5;i++) array[38+i] = __atomic_load_n(&smart_receive_hist[i],__ATOMIC_RELAXED);
-    res = (*env)->NewLongArray (env, 43);""")
-replace(jni,"res, 0, 38, array","res, 0, 43, array")
+    for (unsigned i=0;i<9;i++) __atomic_store_n(&smart_receive_hist[i],0,__ATOMIC_RELAXED);""")
+replace(jni,"jlong array[38];","jlong array[47];")
+replace(jni,"    res = (*env)->NewLongArray (env, 38);", """    for (unsigned i=0;i<9;i++) array[38+i] = __atomic_load_n(&smart_receive_hist[i],__ATOMIC_RELAXED);
+    res = (*env)->NewLongArray (env, 47);""")
+replace(jni,"res, 0, 38, array","res, 0, 47, array")
 subprocess.run([sys.executable, str(HERE / 'rust/apply.py'), str(dst)], check=True)
 # Bundle complete buildable sources including all pinned native submodules.
 revs = subprocess.check_output(["git","-C", str(dst),"submodule","status","--recursive"], text=True)
