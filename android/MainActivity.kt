@@ -111,7 +111,7 @@ class MainActivity : Activity() {
 
     private fun copyNote(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(
-            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A30 · отчёт VPN\n$value"))
+            ClipData.newPlainText("Smart Zapret · тест видео", "Smart Zapret A31 · отчёт VPN\n$value"))
         Toast.makeText(this, "Замер скопирован", Toast.LENGTH_SHORT).show()
     }
 
@@ -203,7 +203,7 @@ class MainActivity : Activity() {
         val summary = buildString {
             appendLine("Сеанс VPN $id · ${nowLabel()} · ${SessionPolicy.group(t.stamp.network)}")
             appendLine("${SmartVpn.activePresetName} · ${SmartVpn.activeScope.label} · ${StrategyStore.priority(this@MainActivity).title}")
-            appendLine("DNS VPN · ${DnsOptions.label(StrategyStore.dns(this@MainActivity,t.stamp.network))}")
+            appendLine("DNS VPN · ${DnsOptions.reportName(StrategyStore.dns(this@MainActivity,t.stamp.network))}")
             appendLine(atStart.report)
             if (currentPath != null && currentPath != atStart.routes) {
                 appendLine(currentPath.summary().replace("Сеть до VPN","Сеть в конце теста"))
@@ -470,7 +470,7 @@ class MainActivity : Activity() {
         val header = line()
         header.addView(ImageView(this).apply { setImageResource(R.drawable.shield); setColorFilter(accent) }, dp(28), dp(28))
         header.add(text("Smart Zapret", 21, white, true), weight = 1f, left = 10)
-        header.add(text("v2.9.7 · A30", 13, dim))
+        header.add(text("v2.9.7 · A31", 13, dim))
         content.add(header)
 
         val tabs = line().apply { background = shape(color(1), 15); setPadding(dp(4), dp(4), dp(4), dp(4)) }
@@ -1151,11 +1151,12 @@ class MainActivity : Activity() {
     private fun showDnsRun(run: DnsOptions.Run, prior: DnsOptions.Run?, onChoose: ((String) -> Unit)? = null) {
         val best = DnsOptions.recommend(run.rows,run.dns)
         val verdict = when {
+            DnsOptions.manual(run.dns) -> "Выбраны особые DNS. Смена только вручную."
             best == null -> "Надёжной пары нет. Настройки сохранены."
             best == run.dns -> "Рекомендуем оставить " + DnsOptions.display(best)
             else -> "Автоподбор DNS · " + DnsOptions.display(best)
         }
-        val report = verdict + "\nТолько публичные пары IPv4. Сначала учитываются ответы, затем задержка.\n\n" + run.render(prior)
+        val report = verdict + "\nДо 15 пар IPv4 из Cloudflare, Яндекса и Google. Оценка по замерам каждого сервера. Сначала учитываются ответы, затем задержка.\n\n" + run.render(prior)
         val box = AlertDialog.Builder(this).setTitle("Стабильность DNS").setMessage(report)
             .setNeutralButton("Копировать") { _, _ ->
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DNS",report))
@@ -1209,11 +1210,41 @@ class MainActivity : Activity() {
         })
         val dialog = AlertDialog.Builder(this).setTitle("DNS и IP")
             .setNegativeButton("Отмена",null).setNeutralButton("Сравнить DNS",null).create()
-        for ((i,label) in labels.withIndex()) {
+        box.add(Button(this).apply {
+            isAllCaps = false
+            text = "История DNS"
+            setOnClickListener { historyDialog(key) }
+        },4)
+        fun confirmPair(value: String) {
+            AlertDialog.Builder(this).setTitle("Выбрать пару DNS?")
+                .setMessage(DnsOptions.display(value) + "\nОба сервера могут получать запросы. У разных служб ответы и фильтры могут отличаться. Quad9 Secure и AdGuard используют фильтрацию. Активный VPN перезапустится.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Применить") { _, _ ->
+                    dialog.dismiss()
+                    applyDns(value)
+                }.show()
+        }
+        fun chooseServer(first: String?) {
+            val ips = DnsOptions.servers.filter { it != first }
+            AlertDialog.Builder(this).setTitle(if (first == null) "Первый DNS" else "Второй DNS к $first")
+                .setItems(ips.map { DnsOptions.provider(it) + " · " + it }.toTypedArray()) { _, i ->
+                    if (first == null) chooseServer(ips[i]) else confirmPair(first + "," + ips[i])
+                }.setNegativeButton("Отмена",null).show()
+        }
+        box.add(Button(this).apply {
+            text = "Составить пару DNS"
+            isAllCaps = false
+            setOnClickListener { chooseServer(null) }
+        },4)
+        for (i in listOf(labels.lastIndex) + options.indices.toList()) {
+            val label = labels[i]
             box.add(Button(this).apply {
                 text = label
                 isAllCaps = false
                 setOnClickListener {
+                    if (i < options.size && DnsOptions.manual(options[i])) {
+                        confirmPair(options[i])
+                        return@setOnClickListener
+                    }
                     dialog.dismiss()
                     if (i < options.size) applyDns(options[i])
                     else {
@@ -1233,11 +1264,6 @@ class MainActivity : Activity() {
                 }
             },4)
         }
-        box.add(Button(this).apply {
-            isAllCaps = false
-            text = "История DNS"
-            setOnClickListener { historyDialog(key) }
-        },4)
         val scroller = ScrollView(this)
         // Keep the choices reachable on compact displays.
         scroller.addView(box)
@@ -1248,7 +1274,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             if (!stable()) return@setOnClickListener
             AlertDialog.Builder(this).setTitle("Сравнение DNS")
-                .setMessage("По 5 открытых запросов A для example.com напрямую по UDP/53 на IPv4 и IPv6 Яндекса, Cloudflare и Google, включая выбранные свои IPv4. На устройстве сохраняются 10 замеров. Автоподбор предложит пару DNS, её применение нужно подтвердить. Начать?")
+                .setMessage("По 5 открытых запросов A для example.com напрямую по UDP/53 на IPv4 и IPv6 Яндекса, Cloudflare, Google, Quad9 и AdGuard, включая выбранные свои IPv4. На устройстве сохраняются 10 замеров. IPv6 только для сравнения. Смена DNS требует подтверждения. Начать?")
                 .setNegativeButton("Отмена",null).setPositiveButton("Проверить") { _, _ ->
                     if (stable()) {
                         val net = getSystemService(ConnectivityManager::class.java).activeNetwork
@@ -1503,7 +1529,7 @@ class MainActivity : Activity() {
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
                 if (outage) appendLine("Массовый сбой TLS. Проверьте профиль и сеть.")
-                appendLine("Smart Zapret Host Android · v2.9.7-android.30")
+                appendLine("Smart Zapret Host Android · v2.9.7-android.31")
                 appendLine("Подключение · ${SessionPolicy.group(checkedKey)} · начало проверки $captureTime")
                 if (id == null) {
                     appendLine("VPN Smart Zapret выключен · проверка без профиля")
@@ -1516,7 +1542,7 @@ class MainActivity : Activity() {
                     appendLine("Видео через TCP · ${StrategyStore.forceTcp(this@MainActivity)}")
                     appendLine(effective?.routes?.summary() ?: "Маршруты до VPN неизвестны")
                     if (routeChanged) appendLine("Маршруты изменились после запуска. Переподключите VPN для повторного выбора IP.")
-                    appendLine("DNS VPN · " + DnsOptions.label(StrategyStore.dns(this@MainActivity,checkedKey)) +
+                    appendLine("DNS VPN · " + DnsOptions.reportName(StrategyStore.dns(this@MainActivity,checkedKey)) +
                         " · проверка HTTPS использует системное разрешение имён")
                     appendLine("Последний подбор · " + (StrategyStore.pickInfo(this@MainActivity) ?: "нет данных"))
                     appendLine("Быстрый UDP · ${SmartVpn.activeFast} · ранний резерв TCP · ${SmartVpn.activeEarly}")
@@ -1542,7 +1568,7 @@ class MainActivity : Activity() {
                     else -> "главная HTML"
                 }
                 appendLine("YouTube · $html · лента приложения не проверялась · обложка: " + if (results[2].ok) "получена" else "сбой")
-                appendLine("Системный DNS · до одного адреса каждого семейства на узел")
+                appendLine("Системный DNS · до двух IPv4 и двух IPv6 на узел · замер TCP + TLS без смены адресов")
                 appendLine(details)
                 appendLine("Ответ HTTPS: ${results.count { it.statusCode in 100..599 }} из ${results.size}")
                 appendLine("Успешные проверки: $okCount из ${results.size} · отдельно HTTP 404/405: ${results.count { it.statusCode == 404 || it.statusCode == 405 }}")
@@ -1792,7 +1818,7 @@ class MainActivity : Activity() {
             }
             root.add(row, 12)
         }
-        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A30", 15, white, true), 24)
+        root.add(text("Smart Zapret Host  ·  Android 2.9.7 · A31", 15, white, true), 24)
         root.add(text("На основе ByeDPIAndroid, ByeDPI и hev-socks5-tunnel. Изменённая версия, GPL-3.0.", 13, dim), 8)
         root.add(text("Исходники и лицензии  ↗", 14, accent, true).apply {
             setOnClickListener {

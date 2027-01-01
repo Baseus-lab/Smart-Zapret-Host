@@ -81,7 +81,7 @@ object DiagnosticsEngine {
             conn.requestMethod = "GET"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.30")
+            conn.setRequestProperty("User-Agent", "SmartZapretHost-Android/2.9.7.31")
             conn.setRequestProperty("Connection", "close")
             val homepage = target.label == "YouTube · страница"
             if (homepage) {
@@ -192,8 +192,10 @@ object DiagnosticsEngine {
     }
 
     // Separate probes, not a reconstruction of another app's encrypted traffic.
-    private fun stages(host: String, port: Int?, address: InetAddress): String {
+    private fun stages(host: String, port: Int?, address: InetAddress): Pair<String,Long?> {
         val fields = mutableListOf<String>()
+        val started = SystemClock.elapsedRealtime()
+        var elapsed: Long? = null
         var stage = if (port == null) "TCP" else "TCP через SOCKS"
         var t = SystemClock.elapsedRealtime()
         fun finish() {
@@ -215,19 +217,29 @@ object DiagnosticsEngine {
                     tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                     tls.startHandshake()
                     finish()
+                    elapsed = t - started
                 }
             }
         } catch (e: Exception) {
             fields.add("$stage · ${e.javaClass.simpleName} за ${SystemClock.elapsedRealtime() - t} мс")
         }
-        return fields.joinToString(" · ")
+        return fields.joinToString(" · ") to elapsed
     }
 
-    // Resolve each host once with the system resolver, then try at most one address
-    // of each family. Checks stay on the selected proxy and retain HTTPS verification.
+    fun candidates(addresses: List<InetAddress>, only4: Boolean): List<InetAddress> {
+        val usable = addresses.distinct().filter {
+            !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress &&
+                !it.isSiteLocalAddress && !it.isMulticastAddress &&
+                (it !is java.net.Inet6Address || (it.address[0].toInt() and 0xe0) == 0x20) &&
+                (it !is java.net.Inet4Address || (it.address[0].toInt() and 255) in 1..223)
+        }
+        return usable.filterIsInstance<java.net.Inet4Address>().take(2) +
+            usable.filterIsInstance<java.net.Inet6Address>().take(if (only4) 0 else 2)
+    }
+
     fun stageReport(port: Int?, only4: Boolean): String {
         val hosts = listOf("www.youtube.com","i.ytimg.com","web.telegram.org")
-        val pool = Executors.newFixedThreadPool(6)
+        val pool = Executors.newFixedThreadPool(hosts.size * 5)
         val deadline = SystemClock.elapsedRealtime() + 7800L
         fun <T> await(job: java.util.concurrent.Future<T>): T? = try {
             job.get((deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0L),java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -238,16 +250,20 @@ object DiagnosticsEngine {
                 val addresses = try { InetAddress.getAllByName(host).toList() }
                 catch (_: Exception) { emptyList<InetAddress>() }
                 val time = SystemClock.elapsedRealtime()-start
-                val v4 = addresses.firstOrNull { it is java.net.Inet4Address }
-                val v6 = addresses.firstOrNull { it is java.net.Inet6Address }
-                val checks = listOfNotNull(v4,v6?.takeUnless { only4 }).map { address ->
+                val selected = candidates(addresses,only4)
+                val probes = selected.map { address ->
                     pool.submit(Callable { stages(host,port,address) })
                 }
+                val results = probes.map { await(it) }
+                val fastest = results.mapIndexedNotNull { i,r -> r?.second?.let { i to it } }.minByOrNull { it.second }
                 buildString {
                     append("$host · DNS $time мс")
-                    if (v4 == null && v6 == null) append(" · адресов нет")
-                    if (v6 != null && only4) append(" · IPv6 пропущен по режиму VPN")
-                    for (check in checks) append("\n  " + (await(check) ?: "превышено время проверки"))
+                    if (selected.isEmpty()) append(" · нет подходящих адресов")
+                    if (only4 && addresses.any { it is java.net.Inet6Address }) append(" · IPv6 пропущен по режиму VPN")
+                    for ((i,result) in results.withIndex()) {
+                        append("\n  " + (result?.first ?: "${selected[i].hostAddress} · превышено время проверки"))
+                        if (i == fastest?.first && selected.size > 1) append(" · лучший TCP + TLS ${result?.second} мс")
+                    }
                 }
             }) }
             checks.mapIndexed { i,job -> await(job) ?: "${hosts[i]} · превышено время проверки" }

@@ -13,9 +13,22 @@ object DnsOptions {
         "Системный" to "",
         "Яндекс DNS" to "77.88.8.8,77.88.8.1",
         "Cloudflare" to "1.1.1.1,1.0.0.1",
-        "Google" to "8.8.8.8,8.8.4.4"
+        "Google" to "8.8.8.8,8.8.4.4",
+        "Quad9 Secure" to "9.9.9.9,149.112.112.112",
+        "AdGuard DNS" to "94.140.14.14,94.140.15.15",
+        "Cloudflare + Quad9" to "1.1.1.1,9.9.9.9"
     )
-    fun label(value: String) = presets.entries.firstOrNull { it.value == value }?.key ?: "Свой DNS"
+    val servers = presets.values.flatMap { it.split(',') }.filter { it.isNotBlank() }.distinct()
+    private val standard = listOf("Cloudflare","Яндекс DNS","Google").flatMap { presets.getValue(it).split(',') }
+    val pairs = servers.flatMapIndexed { i,a -> servers.drop(i+1).map { b -> "$a,$b" } }
+    fun provider(ip: String) = presets.entries.first { ip in it.value.split(',') }.key
+    fun label(value: String): String {
+        presets.entries.firstOrNull { it.value == value }?.let { return it.key }
+        val ips = value.split(',')
+        return if (ips.all { it in servers }) ips.map { provider(it) }.distinct().joinToString(" + ") else "Свой DNS"
+    }
+    fun manual(value: String) = value.isNotBlank() && value.split(',').any { it !in standard }
+    fun reportName(value: String) = if (value.split(',').all { it in servers }) display(value) else label(value)
     fun valid(value: String): Boolean {
         if (value.isEmpty()) return true
         val ips = value.split(',')
@@ -47,7 +60,8 @@ object DnsOptions {
         return word(pos) == 1 && word(pos+2) == 1 && word(pos+8) == 4 && u(pos+10) in 1..223 && u(pos+10) != 127
     }
     val ipv6 = listOf("2a02:6b8::feed:0ff","2a02:6b8:0:1::feed:0ff",
-        "2606:4700:4700::1111","2606:4700:4700::1001","2001:4860:4860::8888","2001:4860:4860::8844")
+        "2606:4700:4700::1111","2606:4700:4700::1001","2001:4860:4860::8888","2001:4860:4860::8844",
+        "2620:fe::fe","2620:fe::9","2a10:50c0::ad1:ff","2a10:50c0::ad2:ff")
     const val attempts = 5
     private val random = java.security.SecureRandom()
     data class Row(val ip: String, val replies: List<Long>) {
@@ -85,11 +99,14 @@ object DnsOptions {
             }
         }
     }
-    // A recommendation is restricted to the configured public IPv4 pairs.
+    // Keep filtered and private configurations under manual control.
     fun recommend(rows: List<Row>, current: String): String? {
-        val byIP = rows.associateBy { it.ip }
+        if (manual(current)) return null
+        val byIP = rows.groupBy { it.ip }.mapValues { it.value.singleOrNull() }
         data class Candidate(val value: String,val success: Int,val worst: Long,val peak: Long)
-        val options = presets.values.filter { it.isNotBlank() }.mapNotNull { pair ->
+        val options = (pairs + current).distinct().filter {
+            it.isNotEmpty() && !manual(it) && valid(it)
+        }.mapNotNull { pair ->
             val samples = pair.split(',').mapNotNull { byIP[it] }
             if (samples.size != 2 || samples.any { it.replies.size != attempts || it.validTimes.size < 4 }) null
             else Candidate(pair,samples.sumOf { it.validTimes.size },samples.maxOf { it.median!! },

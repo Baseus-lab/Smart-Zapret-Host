@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview30"
+package = "io.github.baseuslab.smartzapret.preview31"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -105,6 +105,14 @@ try:
     wait("Для этого подключения замеров пока нет.")
     tap("Закрыть")
     print("DNS history dialog passed",flush=True)
+    tap("Составить пару DNS")
+    tap("Cloudflare · 1.1.1.1")
+    wait("Второй DNS к 1.1.1.1")
+    assert all(n.get('text') != 'Cloudflare · 1.1.1.1' for n in ui())
+    tap("Google · 8.8.8.8")
+    wait("Выбрать пару DNS?")
+    tap("Отмена","android:id/button2")
+    print("DNS combination and cancel passed",flush=True)
     tap("Свой DNS · один или два IPv4")
     wait("Адреса DNS через запятую")
     tap("Отмена","android:id/button2")
