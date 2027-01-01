@@ -12,13 +12,15 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
     private val addresses = linkedMapOf<String, InetAddress>()
     private val baseline = mutableSetOf<String>()
     private val controls = listOf("https://speed.cloudflare.com/__down?bytes=262144", "https://proof.ovh.net/files/1Mb.dat")
-    private var reference: String? = null
-    private var left = if (quick) 3 * 262144 else 10 * 262144
+    private val budget = ControlPool(controls,quick)
+    private var validSamples=0
     var payload = "нет замера"
         private set
     var stalls = 0
         private set
-    fun available() = reference!=null && left>=262144
+    fun available() = budget.room()
+    fun summary() = "Контроль V2 · получено без профиля "+budget.directBytes+" Б, через профили "+budget.profileBytes+
+        " Б · полных загрузок "+validSamples+" · паузы на 16–20 КиБ: "+(if(validSamples==0 && stalls==0)"нет оценки" else stalls.toString())
     fun remaining() = (end - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     fun close() { pool.shutdownNow() }
 
@@ -64,11 +66,15 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
     }
 
     private fun transfer(url: String,port: Int?,log: MutableList<String>): Boolean {
-        if (stop() || remaining()<1500L || left<262144) return false
+        if (stop() || remaining()<1500L || (port!=null && !available())) return false
         val proxy = if (port == null) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS,InetSocketAddress("127.0.0.1",port))
         val start=SystemClock.elapsedRealtime()
         val dest=URL(url+(if ('?' in url) "&" else "?")+"probe="+start)
-        val c=dest.openConnection(proxy) as HttpsURLConnection
+        val c=try { dest.openConnection(proxy) as HttpsURLConnection } catch(e: Exception) {
+            payload=dest.host+" · "+e.javaClass.simpleName
+            log.add(payload)
+            return false
+        }
         val points=IntArray(8){-1}
         val marks=intArrayOf(1,8,16,20,32,64,128,256)
         var bytes=0
@@ -89,11 +95,11 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
                 while(bytes<262144 && !stop() && remaining()>0 && SystemClock.elapsedRealtime()-start<10000L) {
                     val n=input.read(buffer,0,minOf(buffer.size,262144-bytes))
                     if(n<0)break
-                    bytes+=n; left-=n; last=SystemClock.elapsedRealtime()
+                    bytes+=n; budget.charge(port==null,n); last=SystemClock.elapsedRealtime()
                     for(i in marks.indices) if(points[i]<0 && bytes>=marks[i]*1024)points[i]=(last-start).toInt()
                 }
             }
-            if(bytes==262144)status="OK"
+            if(bytes==262144){status="OK";validSamples++}
             return bytes==262144
         } catch (_: SocketTimeoutException) {
             status=if(TunePolicy.stall(bytes,SystemClock.elapsedRealtime()-last)) "STALL_16_20_KIB · признак" else "TIMEOUT"
@@ -126,14 +132,29 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             }
         }
         family(null,log)
-        reference=controls.firstOrNull { transfer(it,null,log) }
-        log.add("Контроль V2 · без профиля · "+payload)
-        if(reference==null)log.add("Контрольный объект недоступен. Автозамена отключена.")
+        budget.baseline { url ->
+            if(stop() || remaining()<15000L)false else {
+                val ok=transfer(url,null,log)
+                log.add("Контроль V2 · без профиля · "+payload)
+                ok
+            }
+        }
+        if(budget.direct==null)log.add("Контроль V2 · прямой замер недоступен. Проверяем 256 КиБ через кандидатов после HTTPS.")
     }
     fun verify(port: Int, log: MutableList<String>):Boolean {
         payload="нет замера"
-        val url=reference?:return false
-        if(stop() || left<262144 || remaining()<1500L)return false
-        return family(port,log) && transfer(url,port,log) && !stop() && remaining()>0
+        if(stop() || !available() || remaining()<1500L)return false
+        if(!family(port,log)){
+            payload="TLS не подтверждён · загрузка пропущена"
+            return false
+        }
+        val starting=budget.through==null && budget.direct==null
+        val ok=budget.confirm(true,{!stop() && remaining()>0L}) { url ->
+            val passed=transfer(url,port,log)
+            if(!passed)log.add("Контроль V2 · через профиль · "+payload)
+            passed
+        }
+        if(ok && starting)log.add("Контроль V2 · образец выбран через профиль · "+payload)
+        return ok
     }
 }

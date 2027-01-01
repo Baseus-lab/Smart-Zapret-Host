@@ -353,7 +353,7 @@ object LocalSelection {
     }
 
     fun compact(report: String): String {
-        val fields = listOf("Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
+        val fields = listOf("Контроль V2 ·", "Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
             "IP в VPN ·", "Rust TLS ·", "Googlevideo TCP · соединений", "UDP/443 · первых",
             "TCP/443 IPv4 ·", "TCP/443 IPv6 ·", "UDP/443 до 64 КБ без", "Тест ", "Оценка видео",
             "YouTube · HTTPS ·", "Telegram · HTTPS ·", "Discord:", "Ответ HTTPS:", "Успешные проверки:",
@@ -391,4 +391,41 @@ internal object NetworkReview {
     fun candidate(active:String, saved:String?, explicit:Boolean, eligible:List<String>):String =
         if(!explicit && saved!=null && saved in eligible) saved else active
     fun fresh(now:Long, at:Long):Boolean = at>0L && now-at in 0L..604800000L
+}
+
+// A direct download is evidence about the original route, never an entry ticket to AutoTune.
+internal class ControlPool(private val endpoints: List<String>, quick: Boolean) {
+    companion object { const val SIZE = 262144 }
+    var direct: String? = null
+        private set
+    var through: String? = null
+        private set
+    var directBytes = 0
+        private set
+    var profileBytes = 0
+        private set
+    private val cap = (if(quick) 5 else 16) * SIZE
+    fun room() = cap - profileBytes >= SIZE
+    fun charge(isDirect:Boolean, n:Int) {
+        require(n>=0)
+        if(isDirect)directBytes+=n else profileBytes+=n
+    }
+    fun baseline(test:(String)->Boolean) {
+        direct=endpoints.firstOrNull(test)
+    }
+    // A reference that worked directly must still work. Otherwise choose the first
+    // complete transfer through an eligible profile and keep it for fair comparisons.
+    fun confirm(tls:Boolean, live:()->Boolean, test:(String)->Boolean):Boolean {
+        if(!tls || !live() || !room())return false
+        val fixed=direct?:through
+        val urls=if(fixed!=null) listOf(fixed) else endpoints
+        for(url in urls){
+            if(!live() || !room())return false
+            if(test(url) && live()){
+                through=url
+                return true
+            }
+        }
+        return false
+    }
 }

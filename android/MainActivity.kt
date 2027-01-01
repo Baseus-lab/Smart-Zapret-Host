@@ -1763,7 +1763,7 @@ class MainActivity : Activity() {
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
         dialog.setNegativeButton("Копировать") { _,_ ->
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("AutoTune A38",result.verdict+details))
+                ClipData.newPlainText("AutoTune A39",result.verdict+details))
         }
         if (restore && result.bestPreset != null && StrategyStore.priority(this).videoPriority) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->

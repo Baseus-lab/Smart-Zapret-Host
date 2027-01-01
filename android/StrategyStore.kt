@@ -329,7 +329,7 @@ object StrategyStore {
             edit.putLong("rankTime_" + key, android.os.SystemClock.elapsedRealtime())
             edit.putString("rank_" + key, result.ranked.joinToString(","))
             if (!hold) edit.putString(KEY_ALT + "_" + key, result.bestPreset.id)
-        } else edit.remove("rank_" + key)
+        } else if(result.details.none { it.startsWith("AutoTune V2 ·") }) edit.remove("rank_" + key)
         if (key != networkKey(context)) return changed()
         edit.apply()
         return outcome

@@ -4,6 +4,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun a39CellBaseline1366AndZeroStillRuns() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline { b.charge(true,if(it=="cf")1366 else 0);false }
+        assertNull(b.direct)
+        assertEquals(1366,b.directBytes)
+        assertTrue(b.room())
+        val seen=mutableListOf<String>()
+        assertTrue(b.confirm(true,{true}) {
+            seen.add(it)
+            if(it=="ovh")b.charge(false,262144)
+            it=="ovh"
+        })
+        assertEquals(listOf("cf","ovh"),seen)
+        assertEquals("ovh",b.through)
+        assertEquals(262144,b.profileBytes)
+        seen.clear()
+        assertFalse(b.confirm(true,{true}){seen.add(it);false})
+        assertEquals(listOf("ovh"),seen)
+    }
+    @Test fun a39NoAutomaticWinOnErrorsOrCancellation() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline {false}
+        assertFalse(b.confirm(true,{true}){false})
+        assertTrue(b.room())
+        assertFalse(b.confirm(false,{true}){error("no TLS")})
+        assertFalse(b.confirm(true,{false}){error("cancelled")})
+        var live=true
+        assertFalse(b.confirm(true,{live}){live=false;true})
+        assertNull(b.through)
+    }
+    @Test fun a39WifiReferenceAndQuota() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline {b.charge(true,262144);true}
+        assertFalse(b.confirm(true,{true}){it=="ovh"})
+        repeat(5) { assertTrue(b.confirm(true,{true}){b.charge(false,262144);true}) }
+        assertFalse(b.room())
+        assertFalse(b.confirm(true,{true}){error("quota")})
+    }
     @Test fun a38PartialPathsAndHints() {
         assertTrue(NetworkReview.families("tg",listOf(false),listOf(true),false).contains("только IPv6"))
         assertTrue(NetworkReview.families("yt",listOf(true,false),listOf(false),false).contains("частично 1/2"))

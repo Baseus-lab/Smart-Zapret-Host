@@ -401,7 +401,7 @@ object DiagnosticsEngine {
             StrategyStore.explicit(context,localKey),eligible.map { it.id }) else activeId
         val presets = if (!quick && !v2) eligible else {
             val ids = LocalSelection.order(eligible.map { it.id }, preferred,
-                StrategyStore.ranked(context,StrategyStore.networkKey(context)))
+                StrategyStore.ranked(context,localKey) + if(v2 && localKey.startsWith("cell_")) listOf("alt1_auto","alt12_compat") else emptyList())
             ids.mapNotNull { id -> eligible.find { it.id==id } }
         }
         val core = targets.take(5).filterNot { it.label == "YouTube API" }
@@ -411,6 +411,7 @@ object DiagnosticsEngine {
             Focus.MESSENGER -> targets.slice(5..6)
             Focus.BALANCED -> core + targets.slice(5..7)
         }
+        val webOnly = mutableListOf<Rating>()
         val qualified = mutableListOf<Rating>()
         fun measure(row: List<ServiceResult>): Round {
             val byLabel = row.associateBy { it.label }
@@ -427,6 +428,7 @@ object DiagnosticsEngine {
         }
         val breakdown = ArrayList<String>()
 
+        var tried = 0
         val tuning = if(v2) TuneV2(quick,isCancelled) else null
         if(preferred!=activeId)breakdown.add("Перенос V2 · повторная проверка $preferred по истории сети")
         try {
@@ -436,10 +438,10 @@ object DiagnosticsEngine {
         }
         for ((index, preset) in presets.withIndex()) {
             if(tuning!=null && !tuning.available()) {
-                breakdown.add("Контроль V2 · нет доступного объекта или исчерпан лимит трафика. Не проверено: "+(presets.size-index))
+                breakdown.add("Контроль V2 · лимит контрольных загрузок через профили. Не проверено: "+(presets.size-index))
                 break
             }
-            if(tuning!=null && tuning.remaining()<3500L){ breakdown.add("Бюджет V2 исчерпан · не проверено: "+(presets.size-index)); break }
+            if(tuning!=null && tuning.remaining()<3500L){ breakdown.add("Контроль V2 · время истекло · не проверено: "+(presets.size-index)); break }
             if (isCancelled() || network == null || cm.activeNetwork != network) break
             onProgress(
                 AutoPickProgress(
@@ -492,6 +494,7 @@ object DiagnosticsEngine {
                     )
                 )
 
+                tried++
                 val samples = mutableListOf<Round>()
                 val errors = linkedSetOf<String>()
                 for (round in 1..3) {
@@ -509,6 +512,7 @@ object DiagnosticsEngine {
                 val rating = Rating.evaluate(preset.id, focus, samples)
                 val accepted = if(tuning==null) true else if(samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()){
                     onProgress(AutoPickProgress(index+1,presets.size,preset.name,"V2 · проверка TLS и 256 КиБ"))
+                    webOnly.add(rating)
                     breakdown.add("V2 · "+preset.name)
                     tuning.verify(port,breakdown)
                 } else false
@@ -575,12 +579,15 @@ object DiagnosticsEngine {
             val currentScore=active?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
             val candidateScore=best?.let { TunePolicy.score(it).toString()+"/100" } ?: "нет оценки"
             breakdown.add(0,"Выбор V2 · до: $activeId ($currentScore) · рекомендация: "+(chosen?.id?:"нет")+" ($candidateScore)")
-            breakdown.add("Контроль V2 · паузы на 16–20 КиБ: "+tuning.stalls+" · только контрольные загрузки")
+            breakdown.add("Контроль V2 · запущено профилей $tried из "+presets.size+" · подтверждено "+ranking.size)
+            breakdown.add(tuning.summary())
         }
+        val webName = Rating.ranked(focus,webOnly).firstOrNull()?.let { row -> presets.find { it.id==row.id }?.name }
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
-            v2 && ranking.isEmpty() -> "V2 · нет подтверждённой замены. Проверьте результаты HTTPS и контрольной загрузки."
+            v2 && ranking.isEmpty() && webName!=null -> "V2 · по HTTPS лидирует $webName. TLS и 256 КиБ вместе не подтверждены. Профиль не изменён."
+            v2 && ranking.isEmpty() -> "V2 · проверено профилей $tried из "+presets.size+". Нет подтверждённого результата HTTPS. Профиль не изменён."
             ranking.isEmpty() && focus == Focus.JOINT ->
                 "Ни один профиль не прошёл два совместных раунда, включая последний. Оставлен ${StrategyStore.getSelectedPreset(context).name}. Проверьте исключения и результаты ниже."
             ranking.isEmpty() && rejected.isNotEmpty() ->
