@@ -185,7 +185,11 @@ class Panel:
                     msg = name + " · " + info
                 service = core.detect(pref)
                 journal = core.logs(service[0]) if log else None
-                self.results.put((service, core.network(), core.tg_proxy_running(), core.polkit_rule_installed(), msg, journal))
+                try:
+                    policy = core.polkit_rule_installed()
+                except OSError:
+                    policy = None
+                self.results.put((service, core.network(), core.tg_proxy_running(), policy, msg, journal))
             except Exception as exc:
                 self.results.put((None, None, None, None, str(exc), "Ошибка чтения данных"))
         threading.Thread(target=work, daemon=True).start()
@@ -201,7 +205,7 @@ class Panel:
             if service:
                 self.service, self.net, self.updated = service, net, core.stamp()
                 self.tg_on = bool(tg_on)
-                self.polkit_ok = bool(polkit_ok)
+                self.polkit_ok = polkit_ok
                 if self.access.process and (service[1] != "systemd" or
                                             service[2] == "missing" or
                                             not self.access.remaining(service[0])):
@@ -440,5 +444,8 @@ class Panel:
             self.button(239+153*i, 455, 143, "Авто" if i==0 else key,
                         lambda value=key: self.choose("service", value), not self.busy, self.preferred()==key)
         pk_label = "Без пароля: Вкл" if self.polkit_ok else "Без пароля (polkit)"
-        self.button(698, 455, 230, pk_label, lambda: self.refresh("polkit_toggle"), not self.busy, self.polkit_ok)
+        if self.polkit_ok is None:
+            pk_label = "Нет доступа к polkit"
+        self.button(698, 455, 230, pk_label, lambda: self.refresh("polkit_toggle"),
+                    not self.busy and self.polkit_ok is not None, bool(self.polkit_ok))
 
