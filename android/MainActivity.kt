@@ -1711,7 +1711,7 @@ class MainActivity : Activity() {
             return
         }
         val v2 = CheckBox(this).apply {
-            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare или OVH. В полном режиме повторим до трёх лучших профилей, если хватит времени. Снимите для классического подбора."
+            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare, OVH, Hetzner или Tele2. Частичные результаты не применяются автоматически. В полном режиме повторим до трёх лучших профилей, если хватит времени. Снимите для классического подбора."
             isChecked = true
             setPadding(36,16,24,16)
         }
@@ -1763,7 +1763,7 @@ class MainActivity : Activity() {
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
         dialog.setNegativeButton("Копировать") { _,_ ->
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("AutoTune A40",result.verdict+details))
+                ClipData.newPlainText("AutoTune A41",result.verdict+details))
         }
         if (SmartVpn.state==State.ON && result.bestPreset != null && (StrategyStore.priority(this).videoPriority || StrategyStore.priority(this)==Focus.BALANCED)) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->

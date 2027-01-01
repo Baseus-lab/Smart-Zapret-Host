@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun mobile41PartialNeverQualifies() {
+        val yt=Round(true,false,false,false,false,200)
+        val chat=Round(false,false,false,false,true,100)
+        val pair=listOf(yt,yt)
+        assertEquals(listOf("YT"),Service41.stable(Focus.BALANCED,pair))
+        assertTrue(Service41.stable(Focus.BALANCED,listOf(yt,chat)).isEmpty())
+        assertFalse(Service41.quorum(Focus.BALANCED,pair+yt))
+        assertFalse(Service41.quorum(Focus.BALANCED,pair+yt.copy(discord=true)))
+        assertTrue(Service41.quorum(Focus.BALANCED,List(3){yt.copy(discord=true)}))
+        val board=Service41.board(Focus.BALANCED,mapOf("ALT8" to pair,"ALT10" to List(3){chat}))
+        assertEquals(4,board.size)
+        assertTrue(board.first().contains("ALT8 2/2"))
+        assertTrue(board.last().contains("ALT10 3/3"))
+        assertTrue(board[1].contains("нет успешных"))
+        assertTrue(board[2].contains("нет успешных"))
+    }
+    @Test fun independentTelegram41() {
+        val web=Round(false,false,true,false,false,150)
+        assertEquals(listOf("TG Web"),Service41.stable(Focus.MESSENGER,List(3){web}))
+        assertFalse(Service41.quorum(Focus.MESSENGER,List(3){web}))
+        assertTrue(Service41.quorum(Focus.MESSENGER,List(3){web.copy(links=true)}))
+    }
     @Test fun a40Alt8MobileUnavailableControls() {
         val mobile=List(3){Round(true,false,false,false,true,1183)}
         val paths=PathProof(3,5,-1,-1)

@@ -431,6 +431,8 @@ object DiagnosticsEngine {
         val breakdown = ArrayList<String>()
 
         val scores=mutableMapOf<String,Int>()
+        val history41=linkedMapOf<String,List<Round>>()
+        val explored=mutableSetOf<String>()
         val rows40=linkedMapOf<String,String>()
         val offers=mutableSetOf<String>()
         val grades40=StrategyStore.grades(context)
@@ -522,7 +524,8 @@ object DiagnosticsEngine {
                 for (round in 1..3) {
                     if (isCancelled() || cm.activeNetwork != network) break
                     if (tuning!=null && tuning.remaining()<1500L)break
-                    if (samples.count { !it.matches(focus) } >= 2) break
+                    if (samples.count { !it.matches(focus) } >= 2 &&
+                        (tuning==null || Service41.stable(focus,samples).isEmpty())) break
                     onProgress(AutoPickProgress(index + 1, progressSize, preset.name, "${focus.title} · попытка $round/3"))
                     if (round > 1) delay(350)
                     val row = withContext(Dispatchers.IO) {
@@ -532,11 +535,19 @@ object DiagnosticsEngine {
                     errors.addAll(row.filterNot { it.ok }.map { it.label })
                 }
                 val rating = Rating.evaluate(preset.id, focus, samples)
-                val accepted = if(tuning==null) true else if(samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()){
+                val quorum=Service41.quorum(focus,samples)
+                val partial=Service41.stable(focus,samples).filterNot { it in explored }
+                val extra=tuning!=null && !quorum && !repeatTrial && partial.isNotEmpty() &&
+                    tuning.remaining()>=6000L && !isCancelled() && cm.activeNetwork==network
+                val accepted = if(tuning==null) true else if(quorum || extra){
                     onProgress(AutoPickProgress(index+1,progressSize,preset.name,"V2 · проверка TLS и 256 КиБ"))
-                    if(!repeatTrial)webOnly.add(rating)
+                    if(!repeatTrial && quorum)webOnly.add(rating)
                     breakdown.add("V2 · "+preset.name)
-                    tuning.verify(port,breakdown)
+                    if(extra){
+                        explored.addAll(partial)
+                        breakdown.add("Контроль V2 · частичный результат · "+partial.joinToString()+" · без автозамены")
+                    }
+                    tuning.verify(port,breakdown,extra) && quorum
                 } else false
                 val incomplete=repeatTrial && (samples.size<3 && samples.count{!it.matches(focus)}<2 ||
                     tuning!=null && (tuning.remaining()<1500L || tuning.payload=="нет замера" && samples.size==3 && rating.passed>=2))
@@ -544,23 +555,28 @@ object DiagnosticsEngine {
                 if(repeatTrial)qualified.removeAll { it.id==preset.id }
                 if(accepted)qualified.add(rating)
                 if(tuning!=null) {
-                    val measured = samples.size==3 && Rating.ranked(focus,listOf(rating)).isNotEmpty()
+                    val short=preset.name.substringBefore(" · ")
+                    history41[short]=history41[short].orEmpty()+samples
+                    val measured = quorum || extra
                     val data = if(measured) tuning.payload else "контроль пропущен"
                     val value=Score40.rate(focus,samples,if(measured)tuning.proof else null,grades40[preset.id],preset.id in slow40)
                     val combined=if(repeatTrial)minOf(value,scores[preset.id]?:value) else value
                     scores[preset.id]=combined
-                    if(!repeatTrial && measured && tuning.manualOnly)offers.add(preset.id)
+                    if(!repeatTrial && quorum && tuning.manualOnly)offers.add(preset.id)
                     val score=if(accepted)"$combined/100" else "не подтверждён"
                     val services=Score40.services(focus,samples).joinToString(" · ") { it.first+" "+it.second+"/"+samples.size }
                     val state=when {
                         accepted -> "подтверждён"
-                        preset.id in offers -> "только веб · оба файла недоступны"
-                        !measured -> "нет кворума HTTPS"
+                        preset.id in offers -> "только веб · файлы недоступны"
+                        extra -> "частично · нет кворума · $data"
+                        samples.size<2 -> "не хватает замеров"
+                        !measured && Service41.stable(focus,samples).isNotEmpty() -> "нет кворума · повтор или лимит диагностики"
+                        !measured -> "нет двух успешных раундов по приоритету"
                         else -> data
                     }
                     val label=preset.name.substringBefore(" · ")+if(repeatTrial)" (повтор)" else ""
                     rows40[preset.id]="$label · $combined/100 · $state\n$services"
-                    breakdown.add("Проверка V2 · "+preset.name.substringBefore(" ·")+" · "+score+" · HTTPS "+rating.passed+"/"+samples.size+" · "+data)
+                    breakdown.add("Проверка V2 · "+preset.name.substringBefore(" ·")+" · "+score+" · раунды по приоритету "+rating.passed+"/"+samples.size+" · "+data)
                 }
                 val total = samples.size
                 val note = if (samples.any { it.youtube && !it.page }) " · HTML плеера" else ""
@@ -624,6 +640,7 @@ object DiagnosticsEngine {
             val skipped=presets.filterNot{it.id in rows40}.map{it.name.substringBefore(" · ")}
             if(skipped.isNotEmpty())breakdown.add("Контроль V2 · без оценки: "+skipped.joinToString())
             breakdown.addAll(0,board)
+            breakdown.addAll(0,Service41.board(focus,history41))
             breakdown.add(0,"Сеть V2 · "+SessionPolicy.group(localKey)+" · "+focus.title+" · "+(if(quick)"быстрый" else "полный"))
             breakdown.add(0,"Выбор V2 · до: $activeId ($currentScore) · рекомендация: "+(chosen?.id?:"нет")+" ($candidateScore)")
             breakdown.add("Контроль V2 · запущено профилей $tried из "+presets.size+" · подтверждено "+ranking.size)
@@ -637,9 +654,9 @@ object DiagnosticsEngine {
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
-            offer!=null -> "V2 · ${offer.name} · $failed. TLS частично или полностью доступен. Два контрольных файла не ответили. Автозамены нет."
+            offer!=null -> "V2 · ${offer.name} · $failed. TLS частично или полностью доступен. Контрольные файлы не ответили. Автозамены нет."
             v2 && ranking.isEmpty() && webName!=null -> "V2 · по HTTPS лидирует $webName. TLS и 256 КиБ вместе не подтверждены. Профиль не изменён."
-            v2 && ranking.isEmpty() -> "V2 · проверено профилей $tried из "+presets.size+". Нет подтверждённого результата HTTPS. Профиль не изменён."
+            v2 && ranking.isEmpty() -> "V2 · проверено профилей $tried из "+presets.size+". Нет общего подтверждения по приоритету. См. результаты по сервисам. Профиль не изменён."
             ranking.isEmpty() && focus == Focus.JOINT ->
                 "Ни один профиль не прошёл два совместных раунда, включая последний. Оставлен ${StrategyStore.getSelectedPreset(context).name}. Проверьте исключения и результаты ниже."
             ranking.isEmpty() && rejected.isNotEmpty() ->

@@ -353,7 +353,7 @@ object LocalSelection {
     }
 
     fun compact(report: String): String {
-        val fields = listOf("Сеть V2 ·","Рейтинг ·","Контроль V2 ·", "Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
+        val fields = listOf("Сервисы V2 ·","Сеть V2 ·","Рейтинг ·","Контроль V2 ·", "Семейства ·", "Выбор V2 ·", "Проверка V2 ·", "Перенос V2 ·", "Smart Zapret Host Android", "Подключение ·", "Сеанс VPN ",
             "IP в VPN ·", "Rust TLS ·", "Googlevideo TCP · соединений", "UDP/443 · первых",
             "TCP/443 IPv4 ·", "TCP/443 IPv6 ·", "UDP/443 до 64 КБ без", "Тест ", "Оценка видео",
             "YouTube · HTTPS ·", "Telegram · HTTPS ·", "Discord:", "Ответ HTTPS:", "Успешные проверки:",
@@ -474,4 +474,22 @@ internal object Score40 {
     }
     fun manual(directWorked:Boolean,tls:Boolean,missing:Boolean,unsafe:Boolean) =
         !directWorked && tls && missing && !unsafe
+}
+
+internal object Service41 {
+    fun stable(focus:Focus, rows:List<Round>) =
+        Score40.services(focus,rows).filter { it.second>=2 }.map { it.first }
+    fun board(focus:Focus, history:Map<String,List<Round>>):List<String> =
+        Score40.services(focus,emptyList()).map { (name,_) ->
+            val results=history.mapNotNull { (label,rows) ->
+                val hits=Score40.services(focus,rows).first { it.first==name }.second
+                if(hits==0)null else Triple(label,hits,rows.size)
+            }.sortedWith(compareByDescending<Triple<String,Int,Int>> { it.second>=2 }
+                .thenByDescending { it.second.toDouble()/it.third }.thenByDescending { it.second })
+            "Сервисы V2 · $name · "+results.joinToString(" · ") { (label,hits,n) ->
+                "$label $hits/$n"
+            }.ifEmpty { if(history.values.all { it.isEmpty() })"нет замеров" else "нет успешных веб-проверок" }
+        }
+    fun quorum(focus:Focus,rows:List<Round>) = rows.size==3 &&
+        Rating.ranked(focus,listOf(Rating.evaluate("",focus,rows))).isNotEmpty()
 }
