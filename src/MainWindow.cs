@@ -256,7 +256,14 @@ namespace SmartZapretHost
 
             _tmrUptime = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _tmrUptime.Tick += delegate { UpdateLiveUptimeLabels(); };
-            _tmrUptime.Start();
+            Action syncTimers=delegate {
+                bool active=IsVisible && WindowState!=WindowState.Minimized;
+                _tmrStat.IsEnabled=active;
+                _tmrUptime.IsEnabled=active;
+            };
+            IsVisibleChanged+=delegate{syncTimers();};
+            StateChanged+=delegate{syncTimers();};
+            syncTimers();
 
             SwitchPage("Overview", false);
             RefreshStat();

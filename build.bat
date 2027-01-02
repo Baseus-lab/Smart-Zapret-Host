@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Build Smart-Zapret-Host v2.9.7
+title Build Smart-Zapret-Host v3.1.0
 
 rem Resolve all paths relative to this file.
 set "ROOT=%~dp0"
@@ -75,12 +75,12 @@ if not exist "%ROOT%lists\list-general-user.txt" type nul > "%ROOT%lists\list-ge
 if exist "%TEMP_OUT%" del /f /q "%TEMP_OUT%" >nul 2>&1
 
 echo.
-echo Building Smart-Zapret-Host v2.9.7...
+echo Building Smart-Zapret-Host v3.1.0...
 echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"
 echo.
-"%CSC%" /noconfig /nologo /target:winexe /platform:anycpu /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\AutoTuneContract.cs" "%ROOT%src\DiagnosticProbe.cs" "%ROOT%src\NetworkFingerprint.cs" "%ROOT%src\ProfileCache.cs" "%ROOT%src\Winws2Adapter.cs" "%ROOT%src\RollbackManager.cs" "%ROOT%src\ManagedAutoTuneBackend.cs" "%ROOT%src\AutoTuneCoordinator.cs" "%ROOT%src\MainWindow.AutoTuneV2.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
+"%CSC%" /noconfig /nologo /target:winexe /platform:x64 /codepage:65001 /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\AutoTuneContract.cs" "%ROOT%src\DiagnosticProbe.cs" "%ROOT%src\NetworkFingerprint.cs" "%ROOT%src\ProfileCache.cs" "%ROOT%src\Winws2Adapter.cs" "%ROOT%src\RollbackManager.cs" "%ROOT%src\ManagedAutoTuneBackend.cs" "%ROOT%src\AutoTuneCoordinator.cs" "%ROOT%src\MainWindow.AutoTuneV2.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
 if errorlevel 1 goto :build_failed
 if not exist "%TEMP_OUT%" goto :output_missing
 

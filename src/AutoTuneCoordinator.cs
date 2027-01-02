@@ -102,6 +102,13 @@ namespace SmartZapretHost
         }
         internal static bool Slow(string code){return code=="TCP_TIMEOUT"||code=="TLS_TIMEOUT";}
 
+        internal static string History()
+        {
+            string root=Path.GetDirectoryName(ProfileCache.FileFor("report"));
+            if(!Directory.Exists(root))return "История пуста";
+            var files=Directory.GetFiles(root,"scan-*.txt").OrderByDescending(x=>x).Take(20);
+            return String.Join("\r\n",files.Select(f=>File.GetLastWriteTime(f).ToString("g")+"\r\n"+File.ReadAllText(f)));
+        }
         internal static string SaveReport(string text)
         {
             string path=Path.Combine(Path.GetDirectoryName(ProfileCache.FileFor("report")),"last-report.txt");
@@ -113,6 +120,9 @@ namespace SmartZapretHost
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
             }
             finally{if(File.Exists(temp))File.Delete(temp);}
+            string root=Path.GetDirectoryName(path);
+            File.Copy(path,Path.Combine(root,"scan-"+DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+".txt"));
+            foreach(string f in Directory.GetFiles(root,"scan-*.txt").OrderByDescending(x=>x).Skip(20))File.Delete(f);
             return path;
         }
         void Board()
@@ -123,6 +133,8 @@ namespace SmartZapretHost
             var ranked=list.OrderByDescending(x=>x.Valid).ThenByDescending(x=>x.Finished).ThenByDescending(x=>x.Points).ThenBy(x=>x.Retries).ToList();
             var leader=ranked.FirstOrDefault(x=>x.Valid);
             if(leader!=null)Log("Лидер проверенных · "+leader.Id+" · "+leader.Mark+"/100 · "+(pending.Count>0?"сравнение неполное":"перебор завершён"));
+            var baselineMatch=System.Text.RegularExpressions.Regex.Match(report.ToString(),@"Baseline (\d+/100|INCONCLUSIVE)");
+            if(baselineMatch.Success) Log("Было → Стало (лучший тест) · "+baselineMatch.Groups[1].Value+" → "+(leader==null?"нет оценки":leader.Id+" · "+leader.Mark+"/100"));
             foreach(var r in ranked)
                 Log(r.Summary());
             Leaders("YouTube",x=>x.Yt,list);

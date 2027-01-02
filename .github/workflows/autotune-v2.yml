@@ -1,7 +1,8 @@
 name: AutoTune V2 Windows tests
 on:
   push:
-    branches: [windows/autotune-v2-5]
+    branches: [rc/v3.1.0]
+    paths: ['src/**','installer/**','build*.bat','tests/**','*.csproj','.github/workflows/autotune-v2.yml']
 permissions:
   contents: read
 jobs:
@@ -37,14 +38,18 @@ jobs:
       - name: Portable package
         run: |
           New-Item -ItemType Directory -Path portable | Out-Null
-          Copy-Item Smart-Zapret-Host.exe,bin,lua,lists,profiles,shared,README.md,THIRD_PARTY_NOTICES.md portable/ -Recurse
+          Copy-Item Smart-Zapret-Host.exe,bin,lua,lists,profiles,shared,CHANGELOG.md,README.md,THIRD_PARTY_NOTICES.md portable/ -Recurse
           foreach ($n in "winws2.exe","WinDivert.dll","WinDivert64.sys","cygwin1.dll") {
             if (!(Test-Path "portable/bin/$n")) { throw $n }
           }
-          Compress-Archive -Path portable/* -DestinationPath Smart-Zapret-Windows-AutoTune-V2.5-x64.zip
-          Get-FileHash Smart-Zapret-Windows-AutoTune-V2.5-x64.zip
+          Compress-Archive -Path portable/* -DestinationPath Smart-Zapret-Host-3.1.0-win-x64.zip
+          Get-FileHash Smart-Zapret-Host-3.1.0-win-x64.zip
+          if (!(Test-Path "C:/Program Files (x86)/Inno Setup 6/ISCC.exe")) { choco install innosetup -y --no-progress }
+      - shell: cmd
+        run: call build-installer.bat <nul
+      - run: Move-Item dist/*Installer-win64.zip Smart-Zapret-Host-3.1.0-Installer-win-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoTune-V2-5
+          name: windows310
           retention-days: 7
-          path: Smart-Zapret-Windows-AutoTune-V2.5-x64.zip
+          path: Smart-Zapret-Host-3.1.0-*.zip

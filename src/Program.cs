@@ -5,6 +5,8 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows;
 
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.1.0.0")]
 namespace SmartZapretHost
 {
     static class Program

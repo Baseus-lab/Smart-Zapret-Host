@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Build Smart-Zapret-Host v2.9.6 Installer
+title Build Smart-Zapret-Host v3.1.0 Installer
 
 set "ROOT=%~dp0"
 set "ISCC="
-set "VER=2.9.6"
+set "VER=3.1.0"
 
 if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"

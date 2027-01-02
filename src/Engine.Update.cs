@@ -221,7 +221,7 @@ namespace SmartZapretHost
             sb.AppendLine(")");
             string backupDir = Path.Combine(workDir, "backup");
             List<string> files = new List<string>();
-            foreach (string folder in new string[] { "bin", "lua", "profiles" })
+            foreach (string folder in new string[] { "bin", "lua", "profiles", "shared" })
             {
                 string source = Path.Combine(extDir, folder);
                 if (Directory.Exists(source))
@@ -234,6 +234,7 @@ namespace SmartZapretHost
             foreach (string file in files)
             {
                 if (!File.Exists(Path.Combine(extDir, file))) continue;
+                if (file.StartsWith("profiles\\", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(targetDir,file))) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(backupDir, file)));
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(targetDir, file)));
                 sb.AppendLine("call :put \"" + file + "\"");

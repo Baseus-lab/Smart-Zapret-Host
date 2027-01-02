@@ -47,6 +47,9 @@ namespace SmartZapretHost
             new Palette("Graphite", "Графит",  0x101113, 0x191B1E, 0x25282D),
             new Palette("Midnight", "Полночь", 0x0D111A, 0x171E2D, 0x252F43),
             new Palette("Pine",     "Хвоя",    0x0C1615, 0x162522, 0x243B35),
+            new Palette("Obsidian", "Обсидиан", 0x0B0E14, 0x151A24, 0x222B38),
+            new Palette("Ocean", "Океан", 0x071723, 0x102838, 0x16384C),
+            new Palette("Amethyst", "Аметист", 0x160F24, 0x241933, 0x362748),
             new Palette("Plum",     "Слива",   0x161019, 0x241B2A, 0x36283F)
         };
 
@@ -90,15 +93,28 @@ namespace SmartZapretHost
         {
             Palette theme = Array.Find(Themes, p => String.Equals(p.Id, themeId, StringComparison.OrdinalIgnoreCase));
             Swatch accent = Array.Find(Accents, a => String.Equals(a.Id, accentId, StringComparison.OrdinalIgnoreCase));
+            int rgb;
+            if (accent == null && accentId != null && System.Text.RegularExpressions.Regex.IsMatch(accentId, @"\A#[a-fA-F0-9]{6}\z") &&
+                Int32.TryParse(accentId.Substring(1), System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out rgb)) accent = Custom(rgb);
             Apply(theme ?? Themes[0], accent ?? Accents[0], false);
+        }
+
+        public static Swatch Custom(int rgb)
+        {
+            string code = "#" + rgb.ToString("X6");
+            return new Swatch(code, code, rgb);
         }
 
         public static void Apply(Palette theme, Swatch accent, bool animate)
         {
             CurrentTheme = theme;
             CurrentAccent = accent;
-            int ms = animate && SystemParameters.ClientAreaAnimation ? 320 : 0;
+            int ms = animate && SystemParameters.ClientAreaAnimation ? 200 : 0;
             Color c = accent.Color;
+            if (accent.Id.StartsWith("#"))
+                while (c.R * .213 + c.G * .715 + c.B * .072 < 162)
+                    c = Mix(c, Colors.White, .12);
             Set(BgBase, theme.Base, ms);
             Set(BgSidebar, Mix(theme.Base, Colors.Black, 0.16), ms);
             Set(BgSurface, theme.Surface, ms);
@@ -228,7 +244,7 @@ namespace SmartZapretHost
         public AppearancePicker(Action save)
         {
             Children.Add(UiFactory.FieldLabel("Тема окна", new Thickness(0, 0, 0, 8)));
-            UniformGrid themes = new UniformGrid { Rows = 1, Margin = new Thickness(-6, 0, -6, 16) };
+            UniformGrid themes = new UniformGrid { Columns = 4, Margin = new Thickness(-6, 0, -6, 16) };
             foreach (UiTheme.Palette theme in UiTheme.Themes)
             {
                 Path check = Icons.Make(Icons.Check, 14, UiTheme.Accent, 2.2);
@@ -283,6 +299,38 @@ namespace SmartZapretHost
             row.Children.Add(colors);
             row.Children.Add(label);
             Children.Add(row);
+            Button custom = UiFactory.SecondaryButton("＋  Свой цвет", 156, 36);
+            custom.HorizontalAlignment = HorizontalAlignment.Left;
+            custom.Margin = new Thickness(0, 10, 0, 0);
+            custom.Click += delegate {
+                using (var dialog = new System.Windows.Forms.ColorDialog())
+                {
+                    Color raw = UiTheme.CurrentAccent.Color;
+                    dialog.Color = System.Drawing.Color.FromArgb(raw.R, raw.G, raw.B);
+                    dialog.FullOpen = true;
+                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    UiTheme.Swatch chosen = UiTheme.Custom(dialog.Color.ToArgb() & 0xFFFFFF);
+                    foreach (RadioButton item in colors.Children) item.IsChecked = false;
+                    label.Text = chosen.Name;
+                    UiTheme.Apply(UiTheme.CurrentTheme, chosen, true);
+                    save();
+                    UiFactory.AnimatePageEnter(label);
+                }
+            };
+            var hex = new TextBox { Width=95, VerticalContentAlignment=VerticalAlignment.Center, Margin=new Thickness(10,10,0,0), MaxLength=7, ToolTip="#RRGGBB" };
+            hex.Text = UiTheme.CurrentAccent.Color.ToString().Replace("#FF", "#");
+            hex.TextChanged += delegate {
+                int rgb;
+                if (hex.Text.Length!=7 || hex.Text[0]!='#' || !Int32.TryParse(hex.Text.Substring(1), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out rgb))return;
+                foreach(RadioButton item in colors.Children)item.IsChecked=false;
+                UiTheme.Swatch chosen=UiTheme.Custom(rgb);
+                label.Text=chosen.Name;
+                UiTheme.Apply(UiTheme.CurrentTheme,chosen,true);
+                save();
+            };
+            var customBar=new StackPanel{Orientation=Orientation.Horizontal};
+            customBar.Children.Add(custom);customBar.Children.Add(hex);
+            Children.Add(customBar);
             Children.Add(new Border { Background = UiTheme.BorderSubtle, Height = 1, Margin = new Thickness(0, 16, 0, 16) });
         }
 
@@ -1194,18 +1242,23 @@ namespace SmartZapretHost
         public static void AnimatePageEnter(UIElement element)
         {
             if (!SystemParameters.ClientAreaAnimation) return;
-            TranslateTransform tt = new TranslateTransform(0, 10);
-            element.RenderTransform = tt;
-            element.Opacity = 0;
-
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220));
-            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            DoubleAnimation slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220));
-            slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            element.BeginAnimation(UIElement.OpacityProperty, fade);
-            tt.BeginAnimation(TranslateTransform.YProperty, slide);
+            var group = new TransformGroup();
+            var scale = new ScaleTransform(1, 1);
+            var move = new TranslateTransform();
+            group.Children.Add(scale);
+            group.Children.Add(move);
+            element.RenderTransformOrigin = new Point(.5, .15);
+            element.RenderTransform = group;
+            element.Opacity = 1;
+            var duration = TimeSpan.FromMilliseconds(200);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var zoom = new DoubleAnimation(.985, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
+            move.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(12, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            element.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(0, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
         }
 
         public static void AnimateCardAppear(UIElement element, int delayMs)
@@ -1290,7 +1343,7 @@ namespace SmartZapretHost
                 _label.Foreground = UiTheme.PureWhite;
                 DoubleAnimation pulse = new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(520));
                 pulse.AutoReverse = true;
-                pulse.RepeatBehavior = RepeatBehavior.Forever;
+                pulse.RepeatBehavior = new RepeatBehavior(3);
                 _dot.BeginAnimation(UIElement.OpacityProperty, pulse);
             }
             else if (active)
@@ -1410,9 +1463,10 @@ namespace SmartZapretHost
             DoubleAnimation spin = null;
             if (pending && SystemParameters.ClientAreaAnimation)
             {
-                spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1000)) { RepeatBehavior = RepeatBehavior.Forever };
+                spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1000)) { RepeatBehavior = new RepeatBehavior(3) };
             }
             _rotation.BeginAnimation(RotateTransform.AngleProperty, spin);
         }
     }
 }
+

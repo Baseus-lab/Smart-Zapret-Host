@@ -1,6 +1,6 @@
-; Smart-Zapret-Host Windows Desktop Installer (Inno Setup 6)
+﻿; Smart-Zapret-Host Windows Desktop Installer (Inno Setup 6)
 #ifndef AppVersion
-  #define AppVersion "2.9.7"
+  #define AppVersion "3.1.0"
 #endif
 #ifndef SourceDir
   #define SourceDir ".."
@@ -42,11 +42,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Запускать Smart-Zapret-Host вместе с Windows (в трее)"; GroupDescription: "Дополнительно:"; Flags: unchecked
 
 [Files]
+Source: "{#SourceDir}\shared\*"; DestDir: "{app}\shared"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\lists\*-user.txt"; DestDir: "{app}\lists"; Flags: onlyifdoesntexist uninsneveruninstall skipifsourcedoesntexist
 Source: "{#SourceDir}\Smart-Zapret-Host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\lua\*"; DestDir: "{app}\lua"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#SourceDir}\lists\*"; DestDir: "{app}\lists"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#SourceDir}\profiles\*"; DestDir: "{app}\profiles"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\lists\*"; Excludes: "*-user.txt"; DestDir: "{app}\lists"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\profiles\*"; DestDir: "{app}\profiles"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -64,6 +66,4 @@ Filename: "schtasks.exe"; Parameters: "/create /tn SmartZapretHost /tr ""\""{app
 Filename: "{app}\Smart-Zapret-Host.exe"; Description: "Запустить Smart-Zapret-Host"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallRun]
-Filename: "taskkill.exe"; Parameters: "/F /IM winws2.exe"; Flags: runhidden; RunOnceId: "KillWinws2"
-Filename: "taskkill.exe"; Parameters: "/F /IM Smart-Zapret-Host.exe"; Flags: runhidden; RunOnceId: "KillApp"
 Filename: "schtasks.exe"; Parameters: "/delete /tn SmartZapretHost /f"; Flags: runhidden; RunOnceId: "DelAutostart"
