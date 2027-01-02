@@ -67,16 +67,26 @@ namespace SmartZapretHost
         {
             return code=="TCP_RST"||code=="TCP_TIMEOUT"||code=="TLS_ERROR"||code=="TLS_TIMEOUT";
         }
+        internal bool prefer12;
+        internal ProbeResult WithRetry(Func<bool,ProbeResult> attempt,Func<bool> room,string host)
+        {
+            bool first12=prefer12;
+            var r=attempt(first12);
+            if(!Retry(r.ErrorCode)||!room())return r;
+            bool tls=first12||r.ErrorCode=="TLS_ERROR"||r.ErrorCode=="TLS_TIMEOUT";
+            bool compatibility=r.SystemTlsArgumentError && r.ErrorCode=="TLS_ERROR";
+            Log("Повтор · "+host+(tls?" · TLS 1.2":" · системный TLS"));
+            var next=attempt(tls);
+            if(compatibility && next.CertificateOk==true && next.TlsMs.HasValue)
+            {
+                prefer12=true;
+                Log("TLS 1.2 · режим совместимости до конца проверки, включая загрузки");
+            }
+            return next;
+        }
         ProbeResult Probe(string id,ProbeTarget t,string family)
         {
-            var r=Attempt(id,t,family,false);
-            if(!t.Payload && Retry(r.ErrorCode) && budget.Remaining>1800)
-            {
-                bool tls=r.ErrorCode=="TLS_ERROR" || r.ErrorCode=="TLS_TIMEOUT";
-                Log("Повтор · "+t.Address.Host+(tls?" · TLS 1.2":" · системный TLS"));
-                r=Attempt(id,t,family,tls);
-            }
-            return r;
+            return WithRetry(use12=>Attempt(id,t,family,use12),()=>budget.Remaining>1800,t.Address.Host);
         }
         ProbeResult Attempt(string id,ProbeTarget t,string family,bool tls12)
         {
@@ -188,11 +198,15 @@ namespace SmartZapretHost
             {
                 using(net=new NetworkFingerprint())
                 {
-                    Log("AutoTune V2.1 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
+                    Log("AutoTune V2.2 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
                     Log("Маршрут проверки · "+net.RouteNames);
                     if(!String.IsNullOrEmpty(net.VirtualNames))Log("Виртуальные адаптеры · "+net.VirtualNames+
                         (net.VPN?" · маршрут через туннель":" · вне проверяемых маршрутов"));
-                    if(net.VPN)throw new InvalidOperationException("VPN_CONFLICT");
+                    if(net.VPN)
+                    {
+                        pinned=true; apply=false;
+                        Log("VPN_ROUTE · только диагностика текущего подключения. Для сравнения профилей отключите VPN.");
+                    }
                     pinned=pinned||File.Exists(Winws2Adapter.Root("data/autotune-v2.pin"));
                     targets=LoadTargets();
                     var adapter=new Winws2Adapter(mode);
@@ -205,7 +219,7 @@ namespace SmartZapretHost
                         int idx=cached.Plan.StartsWith("preset/",StringComparison.Ordinal)?0:adapter.Order.TakeWhile(x=>x.StartsWith("preset/",StringComparison.Ordinal)).Count();
                         adapter.Order.Insert(idx,cached.Plan);
                     }
-                    pending.AddRange(adapter.Order);
+                    if(!pinned)pending.AddRange(adapter.Order);
                     var backend=new ManagedAutoTuneBackend(net,adapter,budget,targets,cancel,pinned);
                     using(session=(ManagedSession)backend.Begin(run,net.Epoch,budget.Remaining))
                     {
@@ -263,6 +277,7 @@ namespace SmartZapretHost
             }
             if(lastStarted!=null)Log("Проверить исходный профиль после завершения · последний тест "+lastStarted);
             if(pending.Count>0)Log("NOT_TESTED / незавершённые · "+String.Join(", ",pending));
+            Log("Полных контрольных загрузок · "+completedPayloads);
             Log("16–20 КиБ · "+(stalls.Values.Any(x=>x>=2)?"повторная остановка":stallCount>0?"единичный признак":completedPayloads>0?"не наблюдалось":"нет данных"));
             Log("TLS I/O "+(bytes-budget.Left)+" B · "+budget.Clock.ElapsedMilliseconds+" ms");
             Log("HTTP не подтверждает Voice, игровые сессии и запуск видео. QUIC не тестируется.");

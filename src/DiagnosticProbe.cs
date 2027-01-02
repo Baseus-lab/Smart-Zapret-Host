@@ -227,6 +227,8 @@ namespace SmartZapretHost
                 int gap=last<0?0:(int)clock.ElapsedMilliseconds-last;
                 r.MaxIdleMs=Math.Max(r.MaxIdleMs.Value,gap);
                 r.ErrorDetail=Details(e,r.ErrorDetail);
+                r.SystemTlsArgumentError=r.Stage=="TLS" && q.Stack=="schannel" &&
+                    root is ArgumentException && root.HResult==unchecked((int)0x80070057) && r.CertificateOk==null;
                 bool timed=fired!=0||root is TimeoutException||(sock!=null&&sock.SocketErrorCode==SocketError.TimedOut);
                 if(r.CertificateOk==false)Fail(r,"CERT_ERROR");
                 else if(root.Message=="BUDGET"||budget.Left==0)Fail(r,"BUDGET");

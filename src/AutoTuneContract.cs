@@ -20,6 +20,7 @@ namespace SmartZapretHost
 
     public sealed class ProbeResult
     {
+        internal bool SystemTlsArgumentError;
         public string RunId { get; set; }
         public long NetworkEpoch { get; set; }
         public string RecipeId { get; set; }

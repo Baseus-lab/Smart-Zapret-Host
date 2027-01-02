@@ -20,7 +20,7 @@ namespace SmartZapretHost
         internal string Gateway, VirtualNames, RouteNames;
         internal static bool TunnelName(string label)
         {
-            return Regex.IsMatch(label,@"vpn|wintun|wireguard|openvpn|tailscale|zerotier|\btap\b|amnezia|hiddify|hamachi",RegexOptions.IgnoreCase);
+            return Regex.IsMatch(label,@"vpn|wintun|wireguard|openvpn|tailscale|zerotier|\btap\b|amnezia|hiddify|hamachi|stealthsurf",RegexOptions.IgnoreCase);
         }
         internal static bool UsesTunnel(IEnumerable<string> owners,IEnumerable<string> tunnels)
         {return owners.Intersect(tunnels).Any();}

@@ -54,6 +54,23 @@ public static class Mock
         Assert(detail.Contains("native=0x0000007B")&&!detail.Contains("private"),"redacted detail");
         Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="ru")==2,"RU backup");
         Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="game")==2,"game backup");
+        Assert(NetworkFingerprint.TunnelName("StealthSurf-7001"),"StealthSurf");
+        var co=new AutoTuneCoordinator(delegate(string line){});
+        int calls=0;
+        var payload=co.WithRetry(delegate(bool compat) {
+            calls++;
+            return compat ? new ProbeResult{CertificateOk=true,TlsMs=80,BodyBytes=262144,Status="OK"} :
+                new ProbeResult{ErrorCode="TLS_ERROR",SystemTlsArgumentError=true};
+        },()=>true,"speed.cloudflare.com");
+        Assert(calls==2&&payload.BodyBytes==262144&&co.prefer12,"payload fallback");
+        co.WithRetry(delegate(bool compat){Assert(compat,"cached tls12");return new ProbeResult();},()=>true,"next");
+        var fresh=new AutoTuneCoordinator(delegate(string line){});
+        Assert(!fresh.prefer12,"per run");
+        calls=0;
+        fresh.WithRetry(delegate(bool compat){calls++;return new ProbeResult{ErrorCode="CERT_ERROR"};},()=>true,"cert");
+        Assert(calls==1&&!fresh.prefer12,"no cert retry");
+        fresh.WithRetry(delegate(bool compat){calls++;return new ProbeResult{ErrorCode="TLS_ERROR"};},()=>false,"budget");
+        Assert(calls==2,"no budget");
         var a=new FakeAdapter{Active="original"};
         using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
         Assert(a.Active=="original"&&a.Restores==1,"idempotence");
