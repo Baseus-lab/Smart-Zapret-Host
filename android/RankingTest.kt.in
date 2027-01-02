@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun trial42RequiresThreeRoundsAndSafeVideoPath() {
+        val rows=List(3){Round(true,false,false,false,false,200)}
+        fun trial(r:List<Round> = rows,tls:Boolean=true,control:Boolean=true,blocked:Boolean=false,
+                  focus:Focus=Focus.BALANCED)=Trial42.video(focus,r,tls,control,blocked)
+        assertTrue(trial())
+        assertFalse(Service41.quorum(Focus.BALANCED,rows))
+        assertFalse(trial(rows.take(2)))
+        assertFalse(trial(rows.take(2)+rows.last().copy(youtube=false)))
+        assertFalse(trial(tls=false))
+        assertFalse(trial(control=false))
+        assertFalse(trial(blocked=true))
+        assertFalse(trial(focus=Focus.JOINT))
+        assertTrue(Trial42.unreachable("SocketException",0))
+        assertFalse(Trial42.unreachable("TIMEOUT",1373))
+        assertFalse(Trial42.unreachable("SSLHandshakeException",0))
+        assertFalse(Trial42.unreachable("HTTP 404",0))
+    }
     @Test fun mobile41PartialNeverQualifies() {
         val yt=Round(true,false,false,false,false,200)
         val chat=Round(false,false,false,false,true,100)

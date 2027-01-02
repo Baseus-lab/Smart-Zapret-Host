@@ -1711,7 +1711,7 @@ class MainActivity : Activity() {
             return
         }
         val v2 = CheckBox(this).apply {
-            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare, OVH, Hetzner или Tele2. Частичные результаты не применяются автоматически. В полном режиме повторим до трёх лучших профилей, если хватит времени. Снимите для классического подбора."
+            text = "AutoTune V2 · IPv4/IPv6 и 256 КиБ\nКонтроль Cloudflare, OVH, Hetzner или Tele2. При частичном результате YouTube 3/3 в режиме «Баланс» возможен ручной выбор после проверки TLS. Автозамены по частичным данным нет. В полном режиме повторим до трёх лучших профилей, если хватит времени. Снимите для классического подбора."
             isChecked = true
             setPadding(36,16,24,16)
         }
@@ -1763,7 +1763,7 @@ class MainActivity : Activity() {
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
         dialog.setNegativeButton("Копировать") { _,_ ->
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("AutoTune A41",result.verdict+details))
+                ClipData.newPlainText("AutoTune A42",result.verdict+details))
         }
         if (SmartVpn.state==State.ON && result.bestPreset != null && (StrategyStore.priority(this).videoPriority || StrategyStore.priority(this)==Focus.BALANCED)) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->
@@ -1774,7 +1774,7 @@ class MainActivity : Activity() {
         if(trial!=null && !StrategyStore.pinned(this) && StrategyStore.networkKey(this)==result.checkedNetwork) {
             dialog.setNeutralButton("Выбрать "+trial.name.substringBefore(" ·")) { _,_ ->
                 AlertDialog.Builder(this).setTitle("Ручной выбор · "+trial.name)
-                    .setMessage("Контрольные загрузки не подтверждены. "+result.verdict+
+                    .setMessage("Профиль не прошёл полную проверку. "+result.verdict+
                         "\n\nТекущий профиль: "+StrategyStore.getSelectedPreset(this).name+
                         ". При включённом VPN он переподключится. Проверьте запуск видео и Shorts отдельно. Для возврата используйте «Выбрать Alt».")
                     .setPositiveButton("Выбрать вручную"){ _,_ ->

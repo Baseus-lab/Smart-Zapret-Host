@@ -22,6 +22,11 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
         private set
     var manualOnly=false
         private set
+    var videoControlReady=false
+        private set
+    var videoTls=false
+        private set
+    private var unreachableCount=0
     private var unsafe=false
     private var timedOut=0
     var stalls = 0
@@ -69,6 +74,7 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             f+" "+NetworkReview.state(good.count { it.endsWith(f) }, work.keys.count { it.endsWith(f) })
         }
         log.add("TLS · "+families)
+        if(port!=null)videoTls=good.any { it.startsWith("www.youtube.com ") }
         if(port!=null)proof=PathProof(good.size,work.size,-1,-1)
         if (port == null) baseline.addAll(good)
         if (!good.containsAll(baseline)) { log.add("Регрессия TLS · "+(baseline-good).joinToString()); return false }
@@ -123,8 +129,9 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
         finally {
             if(status.startsWith("STALL_"))stalls++
             if(port!=null) {
+                if(Trial42.unreachable(status,bytes))unreachableCount++
                 if(status=="OK")proof=proof.copy(at64=points[5],at256=points[7])
-                else if(status=="TIMEOUT" && bytes==0)timedOut++
+                else if(Trial42.unreachable(status,bytes)){ if(status=="TIMEOUT")timedOut++ }
                 else unsafe=true
             }
             payload=dest.host+" · "+status+" · "+bytes+" Б · 64/256 КиБ "+listOf(points[5],points[7]).joinToString("/") { if(it<0)"–" else it.toString() }+" мс"
@@ -164,6 +171,9 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
     fun verify(port: Int, log: MutableList<String>, diagnostic:Boolean=false):Boolean {
         payload="нет замера"
         manualOnly=false
+        videoControlReady=false
+        videoTls=false
+        unreachableCount=0
         unsafe=false
         timedOut=0
         proof=PathProof(0,0,-1,-1)
@@ -177,13 +187,18 @@ internal class TuneV2(private val quick: Boolean, private val stop: () -> Boolea
             // Diagnostics may spend bytes but cannot set the comparison reference.
             val reference=budget.direct?:budget.through
             val urls=if(reference!=null)listOf(reference) else controls
-            return urls.any { url ->
+            val loaded=urls.any { url ->
                 if(stop() || !available() || remaining()<1500L)false else {
                     val ok=transfer(url,port,log)
                     log.add("Контроль V2 · только диагностика · "+payload)
                     ok
                 }
             }
+            videoControlReady=!unsafe && !stop() && remaining()>0L &&
+                (loaded || (starting && unreachableCount==controls.size))
+            if(!loaded && starting && unreachableCount==controls.size)
+                log.add("Контроль V2 · все контрольные узлы недоступны · 0 Б · скорость не оценена")
+            return loaded
         }
         val ok=budget.confirm(true,{!stop() && remaining()>0L}) { url ->
             val passed=transfer(url,port,log)

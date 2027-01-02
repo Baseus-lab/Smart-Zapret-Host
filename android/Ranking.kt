@@ -493,3 +493,13 @@ internal object Service41 {
     fun quorum(focus:Focus,rows:List<Round>) = rows.size==3 &&
         Rating.ranked(focus,listOf(Rating.evaluate("",focus,rows))).isNotEmpty()
 }
+
+internal object Trial42 {
+    // This only enables an explicit manual choice, never the confirmed ranking.
+    fun video(focus:Focus, rows:List<Round>, tls:Boolean, control:Boolean, blocked:Boolean) =
+        focus==Focus.BALANCED && rows.size==3 && rows.all { it.youtube } &&
+        tls && control && !blocked
+
+    fun unreachable(status:String, bytes:Int) = bytes==0 &&
+        status in setOf("TIMEOUT","ConnectException","SocketException","NoRouteToHostException")
+}

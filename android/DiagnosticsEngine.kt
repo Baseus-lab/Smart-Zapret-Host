@@ -435,6 +435,7 @@ object DiagnosticsEngine {
         val explored=mutableSetOf<String>()
         val rows40=linkedMapOf<String,String>()
         val offers=mutableSetOf<String>()
+        val videoTrials=mutableSetOf<String>()
         val grades40=StrategyStore.grades(context)
         val slow40=StrategyStore.slow(context)
         val finalists=mutableListOf<AltPreset>()
@@ -563,6 +564,10 @@ object DiagnosticsEngine {
                     val combined=if(repeatTrial)minOf(value,scores[preset.id]?:value) else value
                     scores[preset.id]=combined
                     if(!repeatTrial && quorum && tuning.manualOnly)offers.add(preset.id)
+                    if(repeatTrial) { offers.remove(preset.id); videoTrials.remove(preset.id) }
+                    if(extra && Trial42.video(focus,samples,tuning.videoTls,tuning.videoControlReady,
+                            preset.id in rejected || preset.id in slow40 || grades40[preset.id]==2))
+                        videoTrials.add(preset.id)
                     val score=if(accepted)"$combined/100" else "не подтверждён"
                     val services=Score40.services(focus,samples).joinToString(" · ") { it.first+" "+it.second+"/"+samples.size }
                     val state=when {
@@ -649,11 +654,17 @@ object DiagnosticsEngine {
         val web=Rating.ranked(focus,webOnly).sortedByDescending{points40(it)}.firstOrNull()
         val webPreset=presets.find{it.id==web?.id}
         val webName=webPreset?.name
-        val offer=webPreset?.takeIf{v2 && ranking.isEmpty() && it.id in offers && !changed && !isCancelled() && !StrategyStore.pinned(context)}
+        val allowManual=v2 && ranking.isEmpty() && !changed && !isCancelled() &&
+            !StrategyStore.pinned(context) && StrategyStore.networkKey(context)==localKey
+        val videoTrial=presets.firstOrNull { allowManual && web==null && it.id in videoTrials }
+        val offer=webPreset?.takeIf{allowManual && it.id in offers} ?: videoTrial
         val failed=web?.let{ rows40[it.id]?.substringAfter('\n') }.orEmpty()
         val verdict = when {
             changed -> "Сеть изменилась. Профиль не изменён."
             isCancelled() -> "Автоподбор остановлен."
+            videoTrial!=null -> "V2 · "+videoTrial.name+" · YouTube 3/3, TLS отвечает. Общий результат не подтверждён. "+
+                (if(videoTrial.id==activeId)"Этот профиль уже выбран." else "Доступен ручной выбор.")+
+                " Профиль не изменён. Проверьте запуск видео и Shorts отдельно."
             offer!=null -> "V2 · ${offer.name} · $failed. TLS частично или полностью доступен. Контрольные файлы не ответили. Автозамены нет."
             v2 && ranking.isEmpty() && webName!=null -> "V2 · по HTTPS лидирует $webName. TLS и 256 КиБ вместе не подтверждены. Профиль не изменён."
             v2 && ranking.isEmpty() -> "V2 · проверено профилей $tried из "+presets.size+". Нет общего подтверждения по приоритету. См. результаты по сервисам. Профиль не изменён."
@@ -672,7 +683,7 @@ object DiagnosticsEngine {
                 " Видео и лента не проверены.\nYouTube и оба узла Telegram вместе: ${best.joint}/3. Чаты не проверялись." +
                 (if (best.joint < 2) "\nСовместная работа с Telegram Web нестабильна." else "") else "",
             details = breakdown,
-            manual = offer, checkedNetwork = localKey,
+            manual = offer?.takeUnless { it.id==activeId }, checkedNetwork = localKey,
             ranked = (listOfNotNull(best?.id)+ranking.map { it.id }).distinct()
         )
     }

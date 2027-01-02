@@ -28,7 +28,7 @@ s=p.read_text()
 if 'A34 checked' not in s:
     edit(p,'if (!part_tls(buffer + lp,','if (lp < 0 || lp > n || (size_t)lp > bfsize || /* A34 checked */\n                !part_tls(buffer + lp,')
 for p in (app/'build.gradle.kts',k/'MainActivity.kt'):
-    for a,b in [('2090733','2090741'),('android.33','android.41'),('preview33','preview41'),('A33','A41 Rust')]:
+    for a,b in [('2090733','2090742'),('android.33','android.42'),('preview33','preview42'),('A33','A42 Rust')]:
         if a in p.read_text():edit(p,a,b)
 p=k/'StrategyStore.kt'
 if 'ALT12 · Совместимость' in p.read_text():
