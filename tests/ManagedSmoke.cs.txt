@@ -81,6 +81,26 @@ public static class Mock
         Assert(!NetworkFingerprint.IsTeredo("Teredo",System.Net.NetworkInformation.NetworkInterfaceType.Ethernet,transition),"name alone");
         Assert(!NetworkFingerprint.IsTeredo("StealthSurf-7001",type,transition),"protect VPN v6");
         Assert(!NetworkFingerprint.SkipTransition(true,false),"native IPv6");
+        var r24=new AutoTuneCoordinator.Row();
+        Assert(r24.Add("Баланс",true,true,false,true),"ALT18 first round");
+        Assert(!r24.Valid,"no one-shot confirmation");
+        r24.Add("Баланс",true,true,false,true);r24.Finished=true;r24.Rate(200);
+        Assert(r24.Valid&&r24.Yt==2&&r24.Tg==0&&r24.Dc==2&&r24.Points>70,"ALT18 with Telegram timeout");
+        r24.Veto=true;
+        Assert(!r24.Valid,"control veto");
+        Assert(!AutoTuneCoordinator.Meets("Telegram",true,true,false),"telegram priority");
+        Assert(AutoTuneCoordinator.Meets("Discord",false,true,false),"discord priority");
+        Assert(AutoTuneCoordinator.Meets("YouTube",true,false,false),"youtube priority");
+        Assert(!AutoTuneCoordinator.Meets("Баланс",false,true,false),"baseline discord only");
+        Assert(!new AutoTuneCoordinator.Row().Add("Баланс",true,true,true,false),"payload missing");
+        var partial=new AutoTuneCoordinator.Row();
+        partial.Add("YouTube",true,true,false,true);
+        Assert(!partial.Valid&&partial.Summary().Contains("1/1"),"partial report");
+        int attempts24=0;
+        co.WithRetry(delegate(bool compat){attempts24++;return new ProbeResult{ErrorCode="TCP_TIMEOUT"};},()=>true,"tg",true);
+        Assert(attempts24==1,"defer slow web probe");
+        Assert(AutoTuneCoordinator.WebLimit(true)<AutoTuneCoordinator.WebLimit(false),"shorter next attempt");
+        Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="telegram-extra")==2,"extra TG");
         var a=new FakeAdapter{Active="original"};
         using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
         Assert(a.Active=="original"&&a.Restores==1,"idempotence");

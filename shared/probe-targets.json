@@ -20,6 +20,16 @@
     "Group": "general"
   },
   {
+    "Id": "tg_web",
+    "Group": "telegram-extra",
+    "Url": "https://web.telegram.org/"
+  },
+  {
+    "Id": "tg_links",
+    "Group": "telegram-extra",
+    "Url": "https://t.me/"
+  },
+  {
     "Id": "ru",
     "Url": "https://ya.ru/",
     "Group": "ru"
