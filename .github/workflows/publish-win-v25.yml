@@ -1,0 +1,60 @@
+name: Publish verified Windows AutoTune V2.5
+on:
+  push:
+    branches: [publish/windows-v2-5]
+    paths: ['.github/workflows/publish-win-v25.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host' && github.event.head_commit.message == 'Publish verified Windows V2.5 from run 53301087239'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify tested zip, attach to preview and check downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.9.7-preview.41
+          exe=Smart-Zapret-Windows-AutoTune-V2.5-x64.zip
+          gh release view "$tag" --json isDraft,isPrerelease,body,name > before.json
+          python3 - <<'PY'
+          import json,pathlib
+          r=json.load(open('before.json'))
+          assert r['isPrerelease'] and not r['isDraft']
+          notes=r['body'].replace('\r\n','\n')
+          start=notes.index('**Windows')
+          end=notes.index('**Linux',start)
+          section="""**Windows 10/11 x64 · AutoTune V2.5** — скачайте [Smart-Zapret-Windows-AutoTune-V2.5-x64.zip](https://github.com/Baseus-lab/Smart-Zapret-Host/releases/download/v2.9.7-preview.41/Smart-Zapret-Windows-AutoTune-V2.5-x64.zip). Закройте старую версию через трей, распакуйте в отдельную папку и запустите Smart-Zapret-Host.exe. Нужен .NET Framework 4.8.
+
+          На странице «Обзор» выберите AutoTune V2. Заголовок окна должен содержать V2.5. Для полного сравнения выберите deep и «Баланс», оставьте обе галочки снятыми. Во время проверки возможен краткий перерыв связи. В конце программа восстанавливает прежнее состояние. При включении применения подбор останавливается на первом подтверждённом улучшении.
+
+          В этой сборке есть отдельные приоритеты, диагностика IPv4 и IPv6, повтор TLS 1.2, проверка маршрутов с Radmin VPN и Teredo, рейтинг с учётом задержек и повторов, адаптивное ожидание и частичный отчёт. Веб-проверки не оценивают воспроизведение, голосовые чаты и игровые сессии.
+
+          [Исходники Windows V2.5](https://github.com/Baseus-lab/Smart-Zapret-Host/tree/19d15a414213d5d8a7fab4e836d290c41d8a36af) · [Сборка и проверки](https://github.com/Baseus-lab/Smart-Zapret-Host/actions/runs/53301087239). Архив Smart-Zapret-Windows-AutoTune-V2-x64.zip сохранён для отката.
+
+          """
+          notes=notes[:start]+section+notes[end:]
+          notes=notes.replace('Исходники Windows доступны в архиве тега.', 'Автоматический архив тега содержит прежнюю версию Windows. Ссылка на исходники V2.5 приведена выше.')
+          pathlib.Path('notes.md').write_text(notes)
+          PY
+          gh release download "$tag" -D orig
+          (cd orig && sha256sum -c SHA256SUMS.txt)
+          test -s orig/Smart-Zapret-Linux-r4.tar.gz
+          test -s orig/Smart-Zapret-A41-Rust.apk
+          test -s orig/Smart-Zapret-Windows-AutoTune-V2-x64.zip
+          gh run download 53301087239 -n AutoTune-V2-5
+          echo "088aafe3dc1254b0f46cb83b1b4027c232ce73c9fb4c0a924b8e6f9a7e7ea2ff  $exe" | sha256sum -c -
+          unzip -tq "$exe"
+          grep -vF "$exe" orig/SHA256SUMS.txt > SHA256SUMS.txt
+          sha256sum "$exe" >> SHA256SUMS.txt
+          if test -f "orig/$exe"; then cmp "orig/$exe" "$exe"; else gh release upload "$tag" "$exe"; fi
+          gh release download "$tag" -p "$exe" -D check
+          cmp "check/$exe" "$exe"
+          gh release upload "$tag" SHA256SUMS.txt --clobber
+          gh release edit "$tag" --title 'Smart Zapret Host 2.9.7 · Android A41, Windows AutoTune V2.5, Linux r4' --notes-file notes.md
+          gh release download "$tag" -D verify
+          (cd verify && cmp SHA256SUMS.txt ../SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          gh release view "$tag" --json name,url,assets,isDraft,isPrerelease --jq '[.name,.url,.isDraft,.isPrerelease,.assets[].name]'
