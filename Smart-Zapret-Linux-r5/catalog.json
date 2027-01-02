@@ -1,0 +1,1211 @@
+{
+  "version": "1.1",
+  "kind": "autotune.candidate_catalog",
+  "default": "direct",
+  "units": "argv fragments, one candidate on one isolated probe at a time",
+  "source": {
+    "android": "14d31722f3c76443f32b3bcda0e13763d1db808c",
+    "byedpi": "078842b084853bc30f33eaaec7acc510cf67e560 + A36 overlay",
+    "windows": "e0f82375d1e5ad6d153d19cee46503e7d13fdf33",
+    "nfqws1": "bol-van/zapret v1 docs; runtime build required"
+  },
+  "policy": {
+    "mode": "probe_only",
+    "max_risk_auto": 2,
+    "deep_max_risk": 4,
+    "allow_check": false,
+    "require_runtime_attestation": true,
+    "deny_unclassified": true,
+    "deny_voice_udp": true,
+    "exclusions": [
+      "lan",
+      "router_admin",
+      "banks",
+      "government",
+      "marketplaces",
+      "steamcontent.com",
+      "steampowered.com",
+      "steamstatic.com",
+      "steamserver.net",
+      "EOS",
+      "EAC",
+      "genoma-evrima.ru",
+      "mos.ru",
+      "mesh.edu.ru",
+      "epicgames.dev",
+      "epicgames.com",
+      "easyanticheat.net",
+      "easy.ac",
+      "eac-cdn.com"
+    ],
+    "default_mode": "fast",
+    "risk_caps": {
+      "fast": 2,
+      "standard": 3,
+      "deep": 4
+    },
+    "require_game_exclusions": true,
+    "require_probe_isolation": true,
+    "require_explicit_deep": true
+  },
+  "base": {
+    "winws2": [
+      "--lua-init=@%LUA%blobs.lua",
+      "--lua-init=@%LUA%zapret-lib.lua",
+      "--lua-init=@%LUA%zapret-antidpi.lua"
+    ],
+    "nfqws1": [
+      "--qnum={owned_queue}"
+    ],
+    "ciadpi": [
+      "-i127.0.0.1",
+      "-p{local_port}"
+    ]
+  },
+  "groups": {
+    "youtube_googlevideo": {
+      "tcp_ports": [
+        443
+      ],
+      "tests": [
+        "youtube_html",
+        "thumbnail",
+        "media_256k",
+        "http3_only"
+      ],
+      "warnings": [
+        "Separate youtube.com, ytimg.com and googlevideo.com evidence. QUIC rows have a separate baseline."
+      ],
+      "candidates": [
+        "direct",
+        "quicBase",
+        "record1",
+        "recordS",
+        "s1",
+        "sS",
+        "s2",
+        "sMid",
+        "recordSplit",
+        "alt12Rust",
+        "d1",
+        "dS",
+        "d2",
+        "overlap",
+        "fakeSeq",
+        "fakeTs",
+        "udpFake",
+        "quicFake",
+        "alt17YT",
+        "alt18YT",
+        "tsSplit",
+        "quicZero",
+        "upgrade"
+      ]
+    },
+    "discord": {
+      "tcp_ports": [
+        443
+      ],
+      "tests": [
+        "gateway_https",
+        "gateway_ws",
+        "cdn_256k",
+        "media_https",
+        "voice_user_check"
+      ],
+      "warnings": [
+        "TCP only; media endpoints must be explicitly classified. Never intercept broad UDP ranges. Voice/STUN/RTC remain direct."
+      ],
+      "candidates": [
+        "direct",
+        "record1",
+        "recordS",
+        "s1",
+        "sS",
+        "s2",
+        "sMid",
+        "recordSplit",
+        "alt12Rust",
+        "d1",
+        "dS",
+        "d2",
+        "overlap",
+        "socketFake",
+        "fakeSeq",
+        "fakeTs",
+        "fakeRepeat",
+        "tsSplit"
+      ],
+      "media": {
+        "allowed_host": "discord.media",
+        "tcp_ports": [
+          2053,
+          2083,
+          2087,
+          2096,
+          8443
+        ],
+        "scope": "tls",
+        "requires": "isolated probe at one confirmed port; replace TLS selector, never append",
+        "selectors": {
+          "winws2": [
+            "--wf-tcp-out={port}",
+            "--filter-tcp={port}",
+            "--hostlist-domains=discord.media",
+            "--payload=tls_client_hello"
+          ],
+          "nfqws1": [
+            "--filter-tcp={port}",
+            "--filter-l7=tls",
+            "--hostlist={media_hosts_file}"
+          ],
+          "ciadpi": []
+        }
+      }
+    },
+    "general_tls_stall": {
+      "tcp_ports": [
+        443
+      ],
+      "tests": [
+        "control_256k",
+        "cdn_256k",
+        "repeat_same_ip",
+        "independent_origin"
+      ],
+      "warnings": [
+        "Handshake variants require a dedicated test destination. Never apply to a shared CDN prefix."
+      ],
+      "candidates": [
+        "direct",
+        "record1",
+        "recordS",
+        "s1",
+        "sS",
+        "s2",
+        "sMid",
+        "recordSplit",
+        "alt12Rust",
+        "d1",
+        "dS",
+        "d2",
+        "overlap",
+        "socketFake",
+        "fakeSeq",
+        "fakeTs",
+        "fakeRepeat",
+        "fakeId",
+        "window",
+        "alt17TLS",
+        "alt18TLS",
+        "tsSplit",
+        "compensate",
+        "retry"
+      ]
+    }
+  },
+  "recipes": {
+    "direct": {
+      "risk": 0,
+      "operation": "baseline",
+      "scope": "any",
+      "requires": [],
+      "guard": "no new interception",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": []
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": []
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": []
+        }
+      }
+    },
+    "record1": {
+      "risk": 1,
+      "operation": "tls.record_split(payload+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-r1"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "recordS": {
+      "risk": 1,
+      "operation": "tls.record_split(sni+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-r1+s"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "s1": {
+      "risk": 1,
+      "operation": "multisplit(1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-s1"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multisplit",
+            "--dpi-desync-split-pos=1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multisplit:pos=1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "sS": {
+      "risk": 1,
+      "operation": "multisplit(host+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-s1+s"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multisplit",
+            "--dpi-desync-split-pos=host+1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multisplit:pos=host+1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "s2": {
+      "risk": 2,
+      "operation": "multisplit(1,host+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-s1",
+            "-s1+s"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multisplit",
+            "--dpi-desync-split-pos=1,host+1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multisplit:pos=1,host+1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "sMid": {
+      "risk": 2,
+      "operation": "multisplit(1,midsld)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multisplit",
+            "--dpi-desync-split-pos=1,midsld"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multisplit:pos=1,midsld"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "recordSplit": {
+      "risk": 2,
+      "operation": "A36.alt10_tls",
+      "scope": "tls",
+      "requires": [],
+      "guard": "isolated TLS probes only",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt,h",
+            "-s1",
+            "-r1+s"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "d1": {
+      "risk": 3,
+      "operation": "multidisorder(1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-d1"
+          ],
+          "requires": [
+            "socket_ttl"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multidisorder",
+            "--dpi-desync-split-pos=1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multidisorder:pos=1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "dS": {
+      "risk": 3,
+      "operation": "multidisorder(host+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-d1+s"
+          ],
+          "requires": [
+            "socket_ttl"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multidisorder",
+            "--dpi-desync-split-pos=host+1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multidisorder:pos=host+1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "d2": {
+      "risk": 3,
+      "operation": "multidisorder(1,host+1)",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-d1",
+            "-d1+s"
+          ],
+          "requires": [
+            "socket_ttl"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multidisorder",
+            "--dpi-desync-split-pos=1,host+1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multidisorder:pos=1,host+1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "overlap": {
+      "risk": 4,
+      "operation": "multisplit(1) seqovl=1",
+      "scope": "tls",
+      "requires": [],
+      "guard": "",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=multisplit",
+            "--dpi-desync-split-pos=1",
+            "--dpi-desync-split-seqovl=1"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=multisplit:pos=1:seqovl=1"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "socketFake": {
+      "risk": 4,
+      "operation": "socket_fake_split(sni+1,ttl=8)",
+      "scope": "tls",
+      "requires": [
+        "socket_fake"
+      ],
+      "guard": "FAKE_SUPPORT; socket TTL capability; synthetic probes only",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Kt",
+            "-f1+s",
+            "-t8"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "fakeSeq": {
+      "risk": 4,
+      "operation": "fake.seq(-10000)",
+      "scope": "tls",
+      "requires": [
+        "fake_tls"
+      ],
+      "guard": "synthetic TLS only",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-fooling=badseq",
+            "--dpi-desync-badseq-increment=-10000",
+            "--dpi-desync-badack-increment=0"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_seq=-10000"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "fakeTs": {
+      "risk": 4,
+      "operation": "fake.ts(-600000)",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "tcp_timestamps"
+      ],
+      "guard": "TCP timestamps negotiated",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-fooling=ts",
+            "--dpi-desync-ts-increment=-600000"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_ts=-600000"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "fakeRepeat": {
+      "risk": 4,
+      "operation": "fake.seq(-10000).repeat(2)",
+      "scope": "tls",
+      "requires": [
+        "fake_tls"
+      ],
+      "guard": "synthetic TLS only",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-fooling=badseq",
+            "--dpi-desync-badseq-increment=-10000",
+            "--dpi-desync-badack-increment=0",
+            "--dpi-desync-repeats=2"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=2"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "fakeId": {
+      "risk": 4,
+      "operation": "fake.seq(-10000).ipv4_id(rnd)",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "ipv4"
+      ],
+      "guard": "IPv4 only",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-fooling=badseq",
+            "--dpi-desync-badseq-increment=-10000",
+            "--dpi-desync-badack-increment=0",
+            "--ip-id=rnd"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:ip_id=rnd"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "quicBase": {
+      "risk": 0,
+      "operation": "http3_only_probe",
+      "scope": "quic",
+      "requires": [],
+      "guard": "require ALPN h3 and valid HTTP response; no TCP fallback",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": []
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": []
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": []
+        }
+      }
+    },
+    "udpFake": {
+      "risk": 4,
+      "operation": "socket_udp_fake(1)",
+      "scope": "quic",
+      "requires": [
+        "udp_relay",
+        "socket_ttl"
+      ],
+      "guard": "dedicated probe socket only; this matches UDP/443, not QUIC specifically",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "argv": [
+            "-Ku",
+            "-V443",
+            "-a1",
+            "-t8"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "quicFake": {
+      "risk": 4,
+      "operation": "quic_initial_fake(2)",
+      "scope": "quic",
+      "requires": [
+        "fake_quic"
+      ],
+      "guard": "only confirmed QUIC Initial; engine-specific blobs",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "mapped",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-repeats=2"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=quic_google2:repeats=2"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "upgrade": {
+      "risk": 5,
+      "operation": "quic_upgrade",
+      "scope": "quic",
+      "requires": [
+        "quic-upgrade.lua"
+      ],
+      "guard": "QUIC v1 Initial only; sends synthetic datagram; not version negotiation",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "[CHECK]",
+          "argv": [
+            "--lua-desync=quic_upgrade"
+          ],
+          "init": [
+            "--lua-init=@%LUA%quic-upgrade.lua"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "window": {
+      "risk": 4,
+      "operation": "wssize(1,6)",
+      "scope": "handshake",
+      "requires": [
+        "isolated_dedicated_ip",
+        "bidirectional_tcp",
+        "connection_tracking"
+      ],
+      "guard": "needs pre-SYN capture and tracking; no ClientHello-only filter",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--wssize=1:6"
+          ],
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "[CHECK]",
+          "argv": [
+            "--lua-desync=wssize:wsize=1:scale=6"
+          ],
+          "syntax": "verified",
+          "arguments": [
+            "wsize=N",
+            "scale=N",
+            "forced_cutoff=<list>"
+          ],
+          "note": "zapret-antidpi.lua function wssize verified. [CHECK] capture, target binary, tracking and cutoff order.",
+          "requires_selector": true
+        }
+      }
+    },
+    "compensate": {
+      "risk": 5,
+      "operation": "wssize_compensate",
+      "scope": "handshake",
+      "requires": [
+        "wssize-compensate.lua",
+        "isolated_dedicated_ip",
+        "bidirectional_tcp",
+        "connection_tracking"
+      ],
+      "guard": "bidirectional SYN/SYN-ACK through later ACKs; validate companion window rule and order",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "[CHECK]",
+          "argv": [
+            "--lua-desync=wssize_compensate"
+          ],
+          "init": [
+            "--lua-init=@%LUA%wssize-compensate.lua"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "retry": {
+      "risk": 5,
+      "operation": "wssize_first_retry",
+      "scope": "handshake",
+      "requires": [
+        "wssize-retry.lua",
+        "isolated_dedicated_ip",
+        "bidirectional_tcp",
+        "connection_tracking",
+        "b_ipcache_hostname"
+      ],
+      "guard": "Outgoing SYN and ClientHello; inbound branch cuts off. Can send RST. Lab only.",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "[CHECK]",
+          "argv": [
+            "--lua-desync=wssize_first_retry"
+          ],
+          "init": [
+            "--lua-init=@%LUA%wssize-retry.lua"
+          ],
+          "requires_selector": true
+        }
+      }
+    },
+    "alt12Rust": {
+      "risk": 2,
+      "operation": "A36 Rust TLS",
+      "scope": "tls",
+      "requires": [
+        "android_a36_rust_tls",
+        "native_splitter_verified"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "mapped",
+          "adapter_preset": "alt12_compat",
+          "argv": [
+            "-Kt,h",
+            "-r1+s"
+          ],
+          "note": "Resolve preset through Android adapter only. Plain ciadpi is insufficient.",
+          "requires_selector": true
+        },
+        "winws2": {
+          "status": "unsupported"
+        },
+        "nfqws1": {
+          "status": "unsupported"
+        }
+      }
+    },
+    "alt17YT": {
+      "risk": 4,
+      "operation": "fakeSeq + multisplit",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=6",
+            "--lua-desync=multisplit:pos=2"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake,multisplit",
+            "--dpi-desync-fooling=badseq",
+            "--dpi-desync-badseq-increment=-10000",
+            "--dpi-desync-badack-increment=0",
+            "--dpi-desync-repeats=6",
+            "--dpi-desync-split-pos=2"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    },
+    "alt18YT": {
+      "risk": 4,
+      "operation": "fakeTTL + multidisorder",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "ipv4",
+        "ttl_probe_verified",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=4",
+            "--lua-desync=multidisorder:pos=1,midsld"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake,multidisorder",
+            "--dpi-desync-ttl=4",
+            "--dpi-desync-repeats=4",
+            "--dpi-desync-split-pos=1,midsld"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    },
+    "alt17TLS": {
+      "risk": 4,
+      "operation": "fakeSeq + multisplit",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_seq=-10000:repeats=4",
+            "--lua-desync=multisplit:pos=2"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake,multisplit",
+            "--dpi-desync-fooling=badseq",
+            "--dpi-desync-badseq-increment=-10000",
+            "--dpi-desync-badack-increment=0",
+            "--dpi-desync-repeats=4",
+            "--dpi-desync-split-pos=2"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    },
+    "alt18TLS": {
+      "risk": 4,
+      "operation": "fakeTTL + multidisorder",
+      "scope": "tls",
+      "requires": [
+        "fake_tls",
+        "ipv4",
+        "ttl_probe_verified",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google2:ip_ttl=4:repeats=3",
+            "--lua-desync=multidisorder:pos=1,midsld"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake,multidisorder",
+            "--dpi-desync-ttl=4",
+            "--dpi-desync-repeats=3",
+            "--dpi-desync-split-pos=1,midsld"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    },
+    "tsSplit": {
+      "risk": 4,
+      "operation": "fakeTs + multisplit (simplified, no overlap)",
+      "scope": "tls",
+      "requires": [
+        "tcp_timestamps",
+        "fake_tls",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=4",
+            "--lua-desync=multisplit:pos=1"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake,multisplit",
+            "--dpi-desync-fooling=ts",
+            "--dpi-desync-ts-increment=-600000",
+            "--dpi-desync-repeats=4",
+            "--dpi-desync-split-pos=1"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    },
+    "quicZero": {
+      "risk": 4,
+      "operation": "QUIC fake x3 IPv4 ID zero",
+      "scope": "quic",
+      "requires": [
+        "fake_quic",
+        "ipv4",
+        "confirmed_quic_initial",
+        "repeat_budget"
+      ],
+      "guard": "AND all requirements; isolated probe only; no voice, STUN, games or shared traffic",
+      "implementations": {
+        "ciadpi": {
+          "status": "unsupported"
+        },
+        "winws2": {
+          "status": "mapped",
+          "argv": [
+            "--lua-desync=fake:blob=quic_google2:repeats=3:ip_id=zero"
+          ],
+          "requires_selector": true
+        },
+        "nfqws1": {
+          "status": "[CHECK]",
+          "argv": [
+            "--dpi-desync=fake",
+            "--dpi-desync-repeats=3",
+            "--ip-id=zero"
+          ],
+          "note": "v1 analogue only. Check installed build, fake content, repeat scope and packet trace.",
+          "requires_selector": true
+        }
+      }
+    }
+  },
+  "selectors": {
+    "rule": "Empty argv: baseline, no new capture. Otherwise one isolated probe only. Handshake requires a dedicated test IP, never shared CDN, both directions, no hostlist/payload gating. No runtime promotion of [CHECK].",
+    "ciadpi": {
+      "tls": [],
+      "quic": [],
+      "requires": "dedicated local SOCKS client, one controlled destination, UDP relay for QUIC"
+    },
+    "nfqws1": {
+      "tls": [
+        "--filter-tcp=443",
+        "--filter-l7=tls",
+        "--hostlist={hosts_file}"
+      ],
+      "quic": [
+        "--filter-udp=443",
+        "--filter-l7=quic",
+        "--hostlist={hosts_file}"
+      ],
+      "requires": "external queue scoped to test flow",
+      "handshake": [
+        "--filter-tcp=443",
+        "--ipset={probe_ipset}"
+      ]
+    },
+    "winws2": {
+      "tls": [
+        "--wf-tcp-out=443",
+        "--filter-tcp=443",
+        "--hostlist=%LISTS%{hosts_file}",
+        "--payload=tls_client_hello"
+      ],
+      "quic": [
+        "--wf-udp-out=443",
+        "--filter-udp=443",
+        "--filter-l7=quic",
+        "--hostlist=%LISTS%{hosts_file}",
+        "--payload=quic_initial"
+      ],
+      "requires": "dedicated test environment; wf captures globally; do not start alongside active interceptors",
+      "handshake": [
+        "--wf-tcp-out=443",
+        "--wf-tcp-in=443",
+        "--filter-tcp=443",
+        "--ipset=%LISTS%{probe_ipset}"
+      ]
+    }
+  },
+  "lua_sha256": {
+    "zapret-antidpi.lua": "e4e07321921e8f28d2e93844d51674eddff19901d04f8f659ae06d589edd7ce7",
+    "wssize-retry.lua": "e4b9c19ce54f1ff5a6e8cd775147fc6e43d8bfeb6f1865210ee67a264a67608e",
+    "quic-upgrade.lua": "3442b4a6a2cf17231750ea679a46f3f555a664f53b8fbf7d1b4cfb9b6d23c6b1",
+    "wssize-compensate.lua": "c35f447284eca0c3f17ac8520e004ef88230a74be3863e5dd6ece2d9a8e7b02a",
+    "blobs.lua": "7442f8f32d4d72ef6b24b754f02c9dbba2e40b0c609865350178a21ac984b18e",
+    "zapret-lib.lua": "030c92f6b42d98348c4f7d2ffa1a27af6743baa0bb38fa45cc0a08d6b02ea150"
+  }
+}
