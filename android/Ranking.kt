@@ -503,3 +503,43 @@ internal object Trial42 {
     fun unreachable(status:String, bytes:Int) = bytes==0 &&
         status in setOf("TIMEOUT","ConnectException","SocketException","NoRouteToHostException")
 }
+
+// A43. Only compact counters are persisted, never the source report.
+internal data class Check43(val date:String,val network:String,val mode:String,val profile:String,
+    val replies:Int,val ok:Int,val other:Int,val median:Long,val pss:Long) {
+    fun encode()=listOf(date,network,mode,profile,replies,ok,other,median,pss).joinToString("|")
+    fun title()="$date · "+network.substringBefore('_')+" · $profile"
+    fun brief()="HTTPS $replies/12 · успешно $ok · 404/405 $other · без ответа ${12-replies}"+
+        (if(median>=0)"\nМедиана успешных запросов $median мс" else "")+
+        (if(pss>0)"\nПамять процесса (PSS) $pss МиБ" else "")
+    fun diff(old:Check43):String {
+        if(network!=old.network || mode!=old.mode || profile!=old.profile)return "Условия различаются"
+        fun signed(value:Long)=if(value>0)"+$value" else value.toString()
+        return "Сравнение с "+old.date+"\nУспешные проверки "+signed((ok-old.ok).toLong())+
+            " · ответы "+signed((replies-old.replies).toLong())+
+            (if(median>=0 && old.median>=0)"\nМедиана "+signed(median-old.median)+" мс" else "")+
+            (if(pss>0 && old.pss>0)" · PSS "+signed(pss-old.pss)+" МиБ" else "")
+    }
+    companion object {
+        fun medianOf(ms:List<Long>):Long {
+            if(ms.isEmpty())return -1
+            val v=ms.sorted()
+            return (v[(v.size-1)/2]+v[v.size/2])/2
+        }
+        fun decode(line:String):Check43? = runCatching {
+            val a=line.split('|')
+            require(a.size==9)
+            Check43(a[0],a[1],a[2],a[3],a[4].toInt(),a[5].toInt(),a[6].toInt(),a[7].toLong(),a[8].toLong()).also {
+                require(it.replies in 0..12 && it.ok in 0..it.replies && it.other in 0..it.replies-it.ok)
+            }
+        }.getOrNull()
+        fun previous(text:String):Pair<Int,Int>? {
+            val data=text.trim().replace("\r","")
+            if(data.length>100000 || data.lines().count{it.startsWith("Ответ HTTPS: ")}!=1)return null
+            val m=Regex("""(?m)^Ответ HTTPS: (\d{1,2}) из 12\nУспешные проверки: (\d{1,2}) из 12(?: ·|$)""").find(data) ?:return null
+            val r=m.groupValues[1].toInt()
+            val n=m.groupValues[2].toInt()
+            return if(r<=12 && n<=r)r to n else null
+        }
+    }
+}

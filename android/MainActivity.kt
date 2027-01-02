@@ -462,7 +462,11 @@ class MainActivity : Activity() {
     private fun page(animate: Boolean = false, offset: Int = 0) {
         val bg = color(0)
         frame.setBackgroundColor(bg)
-        while (frame.childCount > 1) frame.removeViewAt(0)
+        while (frame.childCount > 1) {
+            val stale=frame.getChildAt(0)
+            stale.animate().cancel()
+            frame.removeView(stale)
+        }
         val old = frame.getChildAt(0)
 
         power = null; status = null; action = null; duration = null
@@ -511,13 +515,14 @@ class MainActivity : Activity() {
         frame.addView(scroll, FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL))
         if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
         if (old != null) {
-            if (animate) {
+            old.animate().cancel()
+            if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 scroll.alpha = 0f
-                scroll.translationY = dp(12).toFloat()
+                scroll.translationY = dp(7).toFloat()
                 scroll.scaleX = .985f
                 scroll.scaleY = .985f
                 scroll.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).setDuration(245).withEndAction { frame.removeView(old) }.start()
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).setDuration(180).withEndAction { frame.removeView(old) }.start()
             } else frame.removeView(old)
         }
     }
@@ -947,6 +952,7 @@ class MainActivity : Activity() {
             setOnClickListener { runExplainProblems() }
         }, height = 42, weight = 1f, left = 8)
         ctrl.add(rowBtns, 10)
+        option("История HTTPS и сравнение") { showChecks43() }
 
         option("Копировать краткий отчёт") {
             if (lastReport.isBlank() || reportStamp != stamp() || diagRunning || autoPickRunning)
@@ -1498,6 +1504,50 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun checks43()=prefs.getString("checks43","").orEmpty().lines().mapNotNull { Check43.decode(it) }.take(20)
+
+    private fun compare43(v:Check43) {
+        val box=EditText(this).apply {
+            hint="Вставьте один отчёт «Проверить 12 узлов»"
+            minLines=3
+            maxLines=6
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSaveEnabled=false
+        }
+        AlertDialog.Builder(this).setTitle("Сравнить с прошлой версией")
+            .setMessage("Используйте ту же сеть и профиль. Сравниваются только два счётчика. Вставленный текст не сохраняется.")
+            .setView(box).setNegativeButton("Отмена",null)
+            .setPositiveButton("Сравнить"){ _,_ ->
+                val old=Check43.previous(box.text.toString())
+                val msg=if(old==null)"Не найден один полный итог. Нужны строки «Ответ HTTPS» и «Успешные проверки» из одного отчёта."
+                else "Старый отчёт → A43 · "+v.title()+"\n\nОтветили: "+old.first+" → "+v.replies+
+                    " из 12\nУспешно: "+old.second+" → "+v.ok+" из 12\n\nСеть и настройки старого отчёта не проверены."
+                AlertDialog.Builder(this).setTitle("Сравнение HTTPS").setMessage(msg).setPositiveButton("ОК",null).show()
+            }.show()
+    }
+
+    private fun showChecks43() {
+        val rows=checks43()
+        val dialog=AlertDialog.Builder(this).setTitle("История HTTPS · "+rows.size+"/20")
+            .setNegativeButton("Закрыть",null)
+        if(rows.isEmpty()) dialog.setMessage("Нажмите «Проверить 12 узлов». Завершённые проверки сохраняются на этом устройстве.")
+        else {
+            dialog.setItems(rows.map { it.title()+"\nУспешно "+it.ok+"/12 · ответили "+it.replies+"/12" }.toTypedArray()){ _,i ->
+                val r=rows[i]
+                val prev=rows.drop(i+1).firstOrNull { it.network==r.network && it.mode==r.mode && it.profile==r.profile }
+                val note=if(prev==null)"Нет более ранней проверки этого подключения с теми же настройками." else r.diff(prev)
+                AlertDialog.Builder(this).setTitle(r.title())
+                    .setMessage(r.brief()+"\n\n"+note+"\n\nМедиана зависит от набора ответивших узлов. PSS измеряется в конце проверки. Видео и голос не проверялись.")
+                    .setPositiveButton("ОК",null).setNeutralButton("Сравнить с отчётом"){ _,_-> compare43(r) }.show()
+            }
+            dialog.setNeutralButton("Очистить"){ _,_ ->
+                AlertDialog.Builder(this).setMessage("Удалить все записи истории HTTPS на этом устройстве?")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить"){ _,_->prefs.edit().remove("checks43").apply() }.show()
+            }
+        }
+        dialog.show()
+    }
+
     private fun runDiagnostics() {
         if (diagRunning || autoPickRunning) return
         if (SmartVpn.state in listOf(State.STARTING, State.STOPPING) ||
@@ -1564,6 +1614,11 @@ class MainActivity : Activity() {
             val groupStatus = SessionPolicy.coverage(ProfileSafety.videoWeb(results[0].ok, results[2].ok, results[3].ok, results[4].ok), results[5].ok,
                 results[6].ok, results[7].statusCode in 200..399)
             val okCount = results.count { it.ok }
+            val snap43 = Check43(captureTime, checkedKey, if(port==null)"direct" else captured.configuration.replace('|',':'),
+                if(port==null)"Без VPN" else checkedProfile.substringBefore(" ·").replace('|',' '),
+                results.count { it.statusCode in 100..599 },okCount,results.count { it.statusCode==404 || it.statusCode==405 },
+                Check43.medianOf(results.filter { it.ok }.map { it.elapsedMs }),
+                runCatching { android.os.Debug.getPss()/1024L }.getOrDefault(-1L))
             val outage = ProfileSafety.tlsOutage(port != null, results.count { it.statusCode in 100..599 },
                 results.count { it.summary.contains("SSLHandshakeException") })
             val report = buildString {
@@ -1630,7 +1685,13 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 reportStamp = captured
-                lastReport = report
+                val rows43=checks43()
+                val prev43=rows43.firstOrNull { it.network==snap43.network && it.mode==snap43.mode && it.profile==snap43.profile }
+                if(checkedKey!="offline" && results.size==12) {
+                    prefs.edit().putString("checks43",(listOf(snap43)+rows43).take(20).joinToString("\n"){it.encode()}).apply()
+                }
+                val brief43=snap43.brief()+(if(prev43==null)"" else "\n"+snap43.diff(prev43))
+                lastReport = report+"\nИтог A43 · "+brief43+"\n"
                 if (outage && !isDestroyed && !isFinishing && hasWindowFocus()) {
                     AlertDialog.Builder(this).setTitle("Нет ответов HTTPS")
                         .setMessage("Несколько соединений прервались при установлении TLS. Можно отключить VPN или запустить новый подбор. Во время подбора сеть работает без VPN.")
@@ -1641,7 +1702,7 @@ class MainActivity : Activity() {
                         }.setNegativeButton("Закрыть", null).show()
                 }
                 if (!isDestroyed && tab == 1) {
-                    diagSummaryLabel?.text = "Проверка связи · $okCount из ${results.size} ($modeNote)\n$groupStatus\n$contextLine"
+                    diagSummaryLabel?.text = "$modeNote\n$brief43\n$groupStatus\n$contextLine"
                 }
             }
             } catch (_: Exception) {
@@ -1763,7 +1824,7 @@ class MainActivity : Activity() {
             dialog.setNeutralButton("Подключить") { _, _ -> toggle() }
         dialog.setNegativeButton("Копировать") { _,_ ->
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("AutoTune A42",result.verdict+details))
+                ClipData.newPlainText("AutoTune A43",result.verdict+details))
         }
         if (SmartVpn.state==State.ON && result.bestPreset != null && (StrategyStore.priority(this).videoPriority || StrategyStore.priority(this)==Focus.BALANCED)) {
             dialog.setNeutralButton("Проверить видео") { _, _ ->

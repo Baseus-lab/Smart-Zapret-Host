@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from xml.etree import ElementTree as ET
 
-package = "io.github.baseuslab.smartzapret.preview42"
+package = "io.github.baseuslab.smartzapret.preview43"
 screen = package + "/io.github.dovecoteescapee.byedpi.MainActivity"
 output = Path("screens")
 output.mkdir(exist_ok=True)
@@ -35,7 +35,7 @@ def wait(*names, duration=38):
             continue
         seen = [(n.get("text"), n.get("content-desc"), n.get("resource-id")) for n in view]
         for key in names:
-            for n in view:
+            for n in sorted(view,key=lambda item: 0 if item.get("text")==key else 1):
                 if key.casefold() in [n.get(k, "").casefold() for k in ("text","content-desc","resource-id")]:
                     return n
         time.sleep(.6)
@@ -54,6 +54,7 @@ try:
     print(shell("am","start","-W","-n",screen))
     wait("Отключено")
     snap("overview")
+    time.sleep(3)
     tap("Подключить")
     tap("Продолжить", "android:id/button1")
     node = wait("android:id/button1", "OK", "Allow", "ОК")
@@ -69,6 +70,15 @@ try:
     tap("Диагностика")
     time.sleep(2)
     snap("diagnostics")
+    for _ in range(10):
+        if any(n.get("text")=="История HTTPS и сравнение" for n in ui()):
+            break
+        shell("input","swipe","500","1450","500","820","450")
+        time.sleep(.5)
+    tap("История HTTPS и сравнение")
+    wait("История HTTPS · 0/20")
+    snap("history")
+    tap("Закрыть","android:id/button2")
     shell("am","force-stop",package)
     shell("am","start","-W","-n",screen)
     wait("Отключено")

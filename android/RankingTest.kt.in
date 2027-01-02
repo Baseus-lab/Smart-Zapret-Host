@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RankingTest {
+    @Test fun history43(){
+        val v=Check43("02.01","wifi_1","a","ALT1",12,8,4,272,51)
+        assertEquals(v,Check43.decode(v.encode()))
+        assertNull(Check43.decode("broken"))
+        assertNull(Check43.decode(v.copy(replies=4).encode()))
+        assertEquals(-1L,Check43.medianOf(emptyList()))
+        assertEquals(102L,Check43.medianOf(listOf(104L,100L)))
+        assertEquals(101L,Check43.medianOf(listOf(104L,100L,101L)))
+        assertTrue(v.diff(v.copy(mode="b")).contains("различаются"))
+        assertTrue(v.diff(v.copy(median=302)).contains("-30 мс"))
+        val a="Ответ HTTPS: 12 из 12\nУспешные проверки: 8 из 12 · отдельно HTTP 404/405: 4"
+        assertEquals(12 to 8,Check43.previous(a))
+        assertNull(Check43.previous(a+"\n"+a))
+        assertNull(Check43.previous("Ответ HTTPS: 5 из 12\nУспешные проверки: 8 из 12"))
+    }
     @Test fun trial42RequiresThreeRoundsAndSafeVideoPath() {
         val rows=List(3){Round(true,false,false,false,false,200)}
         fun trial(r:List<Round> = rows,tls:Boolean=true,control:Boolean=true,blocked:Boolean=false,
