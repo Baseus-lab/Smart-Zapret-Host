@@ -1,0 +1,114 @@
+name: Linux r5 AutoTune V2
+on:
+  push:
+    branches: [publish/linux-r5]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hufrea/byedpi
+          ref: 078842b084853bc30f33eaaec7acc510cf67e560
+          path: engine
+          persist-credentials: false
+      - name: Build and verify V2
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends python3-tk xvfb xauth fonts-dejavu-core
+          git -C engine archive --prefix=byedpi-src/ HEAD | tar xf - -C Smart-Zapret-Linux-r5
+          make -C engine
+          cd Smart-Zapret-Linux-r5
+          cp ../engine/ciadpi .
+          cp ../engine/LICENSE BYEDPI-LICENSE
+          rustc --test score.rs -o /tmp/tests
+          /tmp/tests
+          rustc -O score.rs -o score
+          chmod +x smart-zapret-host *.sh
+          ./smart-zapret-host --version
+          /usr/bin/python3 -B -m unittest -v test_v2
+          xvfb-run -a /usr/bin/python3 -B -m unittest -v test_r5
+          export HOME=$(mktemp -d)
+          ./install.sh --local
+          "$HOME/.local/bin/smart-zapret-host" --version | grep 'Linux r5'
+          cd "$HOME/.local/share/smart-zapret-host/r5"
+          ./smart-zapret-host profiles
+          /usr/bin/python3 -B -c "import tune; assert tune.catalog()"
+          cd "$GITHUB_WORKSPACE"
+          tar czf Smart-Zapret-Linux-r5.tar.gz Smart-Zapret-Linux-r5
+      - name: Arch x86-64 package and clean installation
+        run: |
+          set -euo pipefail
+          mkdir arch
+          cp Smart-Zapret-Linux-r5/PKGBUILD arch/
+          cp -r Smart-Zapret-Linux-r5 arch/app
+          docker run --rm -v "$PWD/arch:/build" -w /build archlinux:base-devel bash -euc '
+            useradd -m builder
+            chown -R builder /build
+            su builder -c "makepkg --nodeps --noconfirm"
+            pacman -Qip *.pkg.tar.zst
+            pacman -Syu --noconfirm --needed python tk polkit nftables ca-certificates
+            pacman -U --noconfirm *.pkg.tar.zst
+            su builder -c "smart-zapret-host --version" | grep "Linux r5"
+            su builder -c "cd /usr/share/smart-zapret-host && python -B -m unittest test_v2"
+          '
+          cp arch/*.pkg.tar.zst .
+          sha256sum Smart-Zapret-Linux-r5.tar.gz *.pkg.tar.zst > SHA256SUMS-r5.txt
+          cat SHA256SUMS-r5.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-r5
+          path: |
+            Smart-Zapret-Linux-r5.tar.gz
+            *.pkg.tar.zst
+            SHA256SUMS-r5.txt
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-r5
+      - name: Publish verified Linux preview and reconcile old checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS-r5.txt
+          tag=v2.9.7-linux-r5
+          cat > notes <<'EOF'
+          Linux x86-64 · тестовая сборка. Панель rwwiqo из архива v2.9.7 от 02.01.2027 и AutoTune V2 из r4.
+          
+          - Слева появилась кнопка AutoTune V2. Локальный подбор и SOCKS5 работают отдельно от подбора системных профилей.
+          - Сохранены профили Flowseal, управление службой, DNS, Smart Hosts, Telegram WS Proxy и трей.
+          - Распакуйте tar.gz и запустите ./smart-zapret-host без sudo. Установка панели через ./install.sh, без установки зависимостей через ./install.sh --local. Правила polkit устанавливаются только по запросу.
+          - Для Arch Linux можно выбрать пакет x86_64 вместо архива. Проверьте конфликты с предыдущей установкой. Обновляйте вручную. Системный движок zapret2 и watchdog автоматически не устанавливаются.
+          - Проверки CI не подтверждают работу у каждого провайдера.
+          EOF
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Smart Zapret Host Linux r5 · AutoTune V2' --notes-file notes Smart-Zapret-Linux-r5.tar.gz *.pkg.tar.zst SHA256SUMS-r5.txt
+          gh release download "$tag" -D verify
+          (cd verify && sha256sum -c ../SHA256SUMS-r5.txt)
+          gh release download v2.9.7 -p '*linux.tar.gz' -D stable
+          echo '0379027fcd5feaa9f264ae0a99d191429cf260b1c185a2bcd4f957a26cc6d7f3  stable/Smart-Zapret-Host-v2.9.7-linux.tar.gz' | sha256sum -c -
+          python3 - <<'PY'
+          import json,subprocess
+          def read():
+              return json.loads(subprocess.check_output(['gh','release','view','v2.9.7','--json','body']))['body']
+          s=read()
+          old='5e8bf4a04e9ae6e7ebd27fd212ffd51ca9f135d23472f364e3aeaff6a9f484ae'
+          if s.count(old)==1 and old+chr(96)+'  '+chr(96)+'Smart-Zapret-Host-v2.9.7-linux.tar.gz' in s:
+              open('corrected','w').write(s.replace(old,'0379027fcd5feaa9f264ae0a99d191429cf260b1c185a2bcd4f957a26cc6d7f3'))
+              assert read()==s
+              subprocess.run(['gh','release','edit','v2.9.7','--notes-file','corrected'],check=True)
+          PY
