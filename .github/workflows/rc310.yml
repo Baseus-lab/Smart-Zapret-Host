@@ -21,8 +21,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for ref in 19d15a4 9aea1d6 addf4c5 ae46205 de38e5c 0b7e2c5; do git merge-base --is-ancestor "$ref" HEAD; done
-          git diff --exit-code e8e7dd6 -- src tests build.bat build-installer.bat Smart-Zapret-Host.csproj installer shared profiles lists lua
+          for ref in 19d15a4 9aea1d6 addf4c5 ae46205 de38e5c 0b7e2c5 d812c20; do git merge-base --is-ancestor "$ref" HEAD; done
+          git diff --exit-code d812c20 -- src tests build.bat build-installer.bat Smart-Zapret-Host.csproj installer shared profiles lists lua
           git diff --exit-code 07ed26d -- linux
           git diff --exit-code e482844 -- android
           get_artifact() {
@@ -33,11 +33,11 @@ jobs:
             echo "$hash  $run.zip" | sha256sum -c -
             unzip -q "$run.zip" -d "$run"
           }
-          get_artifact 53336428966 e8e7dd6b4caaca9fc78c23e271f7a9e405c79c53 18480842337 d859ac118c3dc6d00c546ca7f9a30a0f239b59b63ba33bf2a81a5d539654aba9
+          get_artifact 53347910346 d812c2037fb73117c101344eee3547558f5e1fbc 18485432385 c002d7cfe61f73835d17990281f1a5e36e8acb545ccaf7301a71d50a9e781d23
           get_artifact 53336251192 07ed26d0bda13bde2212ebcd28fe089d0a19cc2a 18480963360 80295f5359c4f96f9d911f9c1e0a52ae53accb141486b86083344bddd5a81738
           get_artifact 53335655558 e4828441346794372f74bb1f27268614f4f530d7 18481012342 393b9867dca1f30b837c1f3bb47eaa2459eda72a79e0858e332752c8197b1aec
           mkdir out
-          cp 53336428966/*.zip 53336251192/*.tar.* 53335655558/*.apk 53335655558/*.zip README.md CHANGELOG.md out/
+          cp 53347910346/*.zip 53336251192/*.tar.* 53335655558/*.apk 53335655558/*.zip README.md CHANGELOG.md out/
           (cd out && sha256sum -c ../53336251192/SHA256SUMS-linux.txt && grep -v 'unsigned.apk' ../53335655558/SHA256SUMS.txt | sha256sum -c -)
           python3 packaging/verify310.py
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V |tail -1)
@@ -98,17 +98,17 @@ jobs:
           test "$(ls -1|wc -l)" = 9
           api="repos/$GH_REPO/releases"
           test "$(gh api "$api/latest" --jq .tag_name)" = v2.9.7
-          if gh release view v3.1.0 >/dev/null 2>&1; then echo 'Tag in use, no overwrite'; exit 1; fi
-          test -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v3.1.0" --jq '.[].ref')"
-          gh release create v3.1.0 ./* --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Smart-Zapret-Host v3.1.0 · Release Candidate" --notes-file ../notes.md
-          id=$(gh api "$api" --jq '.[]|select(.tag_name=="v3.1.0" and .draft and .prerelease)|.id')
+          if gh release view v3.1.0-rc.2 >/dev/null 2>&1; then echo 'Tag in use, no overwrite'; exit 1; fi
+          test -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v3.1.0-rc.2" --jq '.[].ref')"
+          gh release create v3.1.0-rc.2 ./* --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Smart-Zapret-Host v3.1.0-rc.2 · Release Candidate" --notes-file ../notes.md
+          id=$(gh api "$api" --jq '.[]|select(.tag_name=="v3.1.0-rc.2" and .draft and .prerelease)|.id')
           test -n "$id"
           gh api "$api/$id/assets" --jq '.[] | (.digest|ltrimstr("sha256:"))+"  "+.name' | LC_ALL=C sort -k2 > ../remote
           sha256sum * | LC_ALL=C sort -k2 > ../local
           diff -u ../local ../remote
           gh api --method PATCH "$api/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '.html_url'
           test "$(gh api "$api/latest" --jq .tag_name)" = v2.9.7
-          test "$(gh api "$api/tags/v3.1.0" --jq '.prerelease')" = true
+          test "$(gh api "$api/tags/v3.1.0-rc.2" --jq '.prerelease')" = true
           mkdir ../download
-          gh release download v3.1.0 -D ../download
+          gh release download v3.1.0-rc.2 -D ../download
           cd ../download && sha256sum -c ../local
