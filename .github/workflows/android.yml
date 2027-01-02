@@ -1,0 +1,138 @@
+name: 3.1.0 Android
+on:
+  push:
+    branches: [rc/v3.1.0]
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test TLS record boundaries and media host matching
+        run: |
+          gcc -Wall -Werror android/hello_test.c -o /tmp/hello_test && /tmp/hello_test
+          gcc -Wall -Werror android/receive_window_test.c -o /tmp/window_test && /tmp/window_test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/prepare.py
+      - name: Fetch pinned sources and bundle corresponding source
+        run: python3 android/prepare.py mobile
+      - name: Rust unit tests, C ABI and in-memory TLS 1.2 and 1.3
+        working-directory: mobile
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          sed '/^bash gradlew/,$d' build-rust.sh > test-rust.sh
+          bash test-rust.sh
+      - name: Test bounded waits and short writes
+        run: |
+          test_file="$PWD/android/send_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -I. "$test_file" desync.c packets.c -Wl,--wrap=send,--wrap=nanosleep,--wrap=getsockopt -o /tmp/send_test && /tmp/send_test
+      - name: Check first response forwarding and media counters
+        run: |
+          test_file="$PWD/android/startup_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -I. -ffunction-sections -fdata-sections "$test_file" proxy.c -Wl,--gc-sections,--wrap=send,--wrap=recv -o /tmp/startup_test && /tmp/startup_test
+      - name: Check media fallback timer and socket cleanup
+        run: |
+          test_file="$PWD/android/media_retry_test.c"
+          cd mobile/app/src/main/cpp/byedpi
+          gcc -O2 -Wall -I. "$test_file" conev.c -o /tmp/media_retry_test && /tmp/media_retry_test
+          gcc -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -no-pie -I. "$test_file" conev.c -o /tmp/media_check
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/media_check
+      - name: Test UDP endpoint routing for IPv4 and IPv6
+        run: |
+          test_file="$PWD/android/udp_test.c"
+          cd mobile/app/src/main/jni/hev-socks5-tunnel/third-part/lwip
+          gcc -Isrc/ports/include -Isrc/include -ffunction-sections -Wl,--gc-sections "$test_file" src/core/*.c src/core/ipv{4,6}/*.c src/ports/lib/mem.c src/ports/unix/lib/sys_arch.c -o /tmp/test_udp && /tmp/test_udp
+      - name: Check QUIC and pending TCP payloads with loopback sockets
+        run: |
+          testdir="$PWD/android"
+          cp -a mobile/app/src/main/jni/hev-socks5-tunnel "$RUNNER_TEMP/relay"
+          cd "$RUNNER_TEMP/relay"
+          make -j3 shared
+          gcc -shared -fPIC -o relay-test.so $(find build -name '*.o') "$testdir/loopback_test.c" -Wl,--wrap=connect -Lthird-part/yaml/bin -lyaml -Lthird-part/hev-task-system/bin -lhev-task-system -Lthird-part/lwip/bin -llwip -lpthread && LD_LIBRARY_PATH=third-part/yaml/bin:third-part/lwip/bin:third-part/hev-task-system/bin timeout 15 python3 "$testdir/fast_test.py"
+          LD_LIBRARY_PATH=third-part/yaml/bin:third-part/lwip/bin:third-part/hev-task-system/bin timeout 20 python3 "$testdir/queue_test.py"
+      - name: Android toolchain
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' > "$RUNNER_TEMP/sdk.log"
+      - name: Build universal APK
+        working-directory: mobile
+        run: bash gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
+      - name: Verify native libraries and APK alignment
+        env:
+          HAS_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' || secrets.ANDROID_KEYSTORE != '' || secrets.SIGNING_KEY != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp mobile/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 unsigned.apk
+          for arch in arm64-v8a armeabi-v7a x86 x86_64; do
+            for lib in libbyedpi.so libhev-socks5-tunnel.so; do
+              unzip -l unsigned.apk "lib/$arch/$lib"
+            done
+          done
+          cp mobile/app/build/outputs/apk/debug/app-debug.apk Smart-Zapret-Host-3.1.0-android.apk
+          echo "Release key configured under known names: $HAS_SIGNING"
+          gh release download v2.9.7 -p "*.apk" -D previous
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs previous/*.apk | grep "certificate SHA-256"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Smart-Zapret-Host-3.1.0-android.apk
+          sha256sum Smart-Zapret-Host-3.1.0-android.apk unsigned.apk Smart-Zapret-Host-3.1.0-android-source.zip | tee SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-build
+          path: |
+            Smart-Zapret-Host-3.1.0-android.apk
+            SHA256SUMS.txt
+            Smart-Zapret-Host-3.1.0-android-source.zip
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Boot an isolated Android 15 phone with the SDK
+        timeout-minutes: 12
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chown "$(id -un)" /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test35 --package "$image" --device pixel_6 --force
+          if [ ! -f "$ANDROID_AVD_HOME/test35.ini" ]; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test35.ini -print -quit)
+            test -n "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          adb start-server
+          emulator -avd test35 -port 5554 -accel on -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$RUNNER_TEMP/phone.log" 2>&1 &
+          pid=$!
+          trap 'tail -40 "$RUNNER_TEMP/phone.log"; adb -s emulator-5554 emu kill || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep '^1'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 android-check/preview.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: screens
+          if-no-files-found: warn

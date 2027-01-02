@@ -1,0 +1,663 @@
+package io.github.dovecoteescapee.byedpi
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class RankingTest {
+    @Test fun history43(){
+        val v=Check43("02.01","wifi_1","a","ALT1",12,8,4,272,51)
+        assertEquals(v,Check43.decode(v.encode()))
+        assertNull(Check43.decode("broken"))
+        assertNull(Check43.decode(v.copy(replies=4).encode()))
+        assertEquals(-1L,Check43.medianOf(emptyList()))
+        assertEquals(102L,Check43.medianOf(listOf(104L,100L)))
+        assertEquals(101L,Check43.medianOf(listOf(104L,100L,101L)))
+        assertTrue(v.diff(v.copy(mode="b")).contains("различаются"))
+        assertTrue(v.diff(v.copy(median=302)).contains("-30 мс"))
+        val a="Ответ HTTPS: 12 из 12\nУспешные проверки: 8 из 12 · отдельно HTTP 404/405: 4"
+        assertEquals(12 to 8,Check43.previous(a))
+        assertNull(Check43.previous(a+"\n"+a))
+        assertNull(Check43.previous("Ответ HTTPS: 5 из 12\nУспешные проверки: 8 из 12"))
+    }
+    @Test fun trial42RequiresThreeRoundsAndSafeVideoPath() {
+        val rows=List(3){Round(true,false,false,false,false,200)}
+        fun trial(r:List<Round> = rows,tls:Boolean=true,control:Boolean=true,blocked:Boolean=false,
+                  focus:Focus=Focus.BALANCED)=Trial42.video(focus,r,tls,control,blocked)
+        assertTrue(trial())
+        assertFalse(Service41.quorum(Focus.BALANCED,rows))
+        assertFalse(trial(rows.take(2)))
+        assertFalse(trial(rows.take(2)+rows.last().copy(youtube=false)))
+        assertFalse(trial(tls=false))
+        assertFalse(trial(control=false))
+        assertFalse(trial(blocked=true))
+        assertFalse(trial(focus=Focus.JOINT))
+        assertTrue(Trial42.unreachable("SocketException",0))
+        assertFalse(Trial42.unreachable("TIMEOUT",1373))
+        assertFalse(Trial42.unreachable("SSLHandshakeException",0))
+        assertFalse(Trial42.unreachable("HTTP 404",0))
+    }
+    @Test fun mobile41PartialNeverQualifies() {
+        val yt=Round(true,false,false,false,false,200)
+        val chat=Round(false,false,false,false,true,100)
+        val pair=listOf(yt,yt)
+        assertEquals(listOf("YT"),Service41.stable(Focus.BALANCED,pair))
+        assertTrue(Service41.stable(Focus.BALANCED,listOf(yt,chat)).isEmpty())
+        assertFalse(Service41.quorum(Focus.BALANCED,pair+yt))
+        assertFalse(Service41.quorum(Focus.BALANCED,pair+yt.copy(discord=true)))
+        assertTrue(Service41.quorum(Focus.BALANCED,List(3){yt.copy(discord=true)}))
+        val board=Service41.board(Focus.BALANCED,mapOf("ALT8" to pair,"ALT10" to List(3){chat}))
+        assertEquals(4,board.size)
+        assertTrue(board.first().contains("ALT8 2/2"))
+        assertTrue(board.last().contains("ALT10 3/3"))
+        assertTrue(board[1].contains("нет успешных"))
+        assertTrue(board[2].contains("нет успешных"))
+    }
+    @Test fun independentTelegram41() {
+        val web=Round(false,false,true,false,false,150)
+        assertEquals(listOf("TG Web"),Service41.stable(Focus.MESSENGER,List(3){web}))
+        assertFalse(Service41.quorum(Focus.MESSENGER,List(3){web}))
+        assertTrue(Service41.quorum(Focus.MESSENGER,List(3){web.copy(links=true)}))
+    }
+    @Test fun a40Alt8MobileUnavailableControls() {
+        val mobile=List(3){Round(true,false,false,false,true,1183)}
+        val paths=PathProof(3,5,-1,-1)
+        assertEquals(3,mobile.count{it.matches(Focus.BALANCED)})
+        assertEquals(listOf(3,0,0,3),Score40.services(Focus.BALANCED,mobile).map{it.second})
+        assertFalse(paths.complete)
+        assertTrue(Score40.manual(false,true,true,false))
+        assertFalse(Score40.manual(true,true,true,false))
+        assertFalse(Score40.manual(false,false,true,false))
+        assertFalse(Score40.manual(false,true,true,true))
+        val discord=List(2){Round(false,false,false,false,true,160)}
+        assertTrue(Score40.rate(Focus.BALANCED,mobile,paths,null,false)>Score40.rate(Focus.BALANCED,discord,null,null,false))
+    }
+    @Test fun a40WifiBreaks98PointTie() {
+        val r=Round(true,false,true,true,true,580)
+        val all=listOf(r,r,r)
+        val p=PathProof(4,5,186,224)
+        fun score(rows:List<Round>,proof:PathProof)=Score40.rate(Focus.BALANCED,rows,proof,null,false)
+        assertTrue(score(all,p)>score(listOf(r,r,r.copy(links=false)),p))
+        assertTrue(score(all,p)>score(listOf(r,r,r.copy(youtube=false,delayMs=2824)),p))
+        assertTrue(score(all,p)>score(all,p.copy(passed=3)))
+        assertTrue(score(all,p)>score(all,p.copy(at64=1400,at256=2300)))
+        assertTrue(score(all,p)>Score40.rate(Focus.BALANCED,all,p,null,true))
+    }
+    @Test fun a39CellBaseline1366AndZeroStillRuns() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline { b.charge(true,if(it=="cf")1366 else 0);false }
+        assertNull(b.direct)
+        assertEquals(1366,b.directBytes)
+        assertTrue(b.room())
+        val seen=mutableListOf<String>()
+        assertTrue(b.confirm(true,{true}) {
+            seen.add(it)
+            if(it=="ovh")b.charge(false,262144)
+            it=="ovh"
+        })
+        assertEquals(listOf("cf","ovh"),seen)
+        assertEquals("ovh",b.through)
+        assertEquals(262144,b.profileBytes)
+        seen.clear()
+        assertFalse(b.confirm(true,{true}){seen.add(it);false})
+        assertEquals(listOf("ovh"),seen)
+    }
+    @Test fun a39NoAutomaticWinOnErrorsOrCancellation() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline {false}
+        assertFalse(b.confirm(true,{true}){false})
+        assertTrue(b.room())
+        assertFalse(b.confirm(false,{true}){error("no TLS")})
+        assertFalse(b.confirm(true,{false}){error("cancelled")})
+        var live=true
+        assertFalse(b.confirm(true,{live}){live=false;true})
+        assertNull(b.through)
+    }
+    @Test fun a39WifiReferenceAndQuota() {
+        val b=ControlPool(listOf("cf","ovh"),true)
+        b.baseline {b.charge(true,262144);true}
+        assertFalse(b.confirm(true,{true}){it=="ovh"})
+        repeat(5) { assertTrue(b.confirm(true,{true}){b.charge(false,262144);true}) }
+        assertFalse(b.room())
+        assertFalse(b.confirm(true,{true}){error("quota")})
+    }
+    @Test fun a38PartialPathsAndHints() {
+        assertTrue(NetworkReview.families("tg",listOf(false),listOf(true),false).contains("только IPv6"))
+        assertTrue(NetworkReview.families("yt",listOf(true,false),listOf(false),false).contains("частично 1/2"))
+        assertFalse(NetworkReview.families("tg",emptyList(),listOf(true),false).contains("только"))
+        assertFalse(NetworkReview.families("tg",listOf(true),listOf(false),true).contains("только"))
+        assertEquals("b",NetworkReview.candidate("a","b",false,listOf("a","b")))
+        assertEquals("a",NetworkReview.candidate("a","b",true,listOf("a","b")))
+        assertEquals("a",NetworkReview.candidate("a","b",false,listOf("a")))
+        assertTrue(NetworkReview.fresh(700L,500L))
+        assertFalse(NetworkReview.fresh(500L,700L))
+        assertFalse(NetworkReview.fresh(604800002L,1L))
+    }
+    @Test fun v2Limits() {
+        assertTrue(TunePolicy.stall(16384,3000L))
+        assertTrue(TunePolicy.stall(20480,4000L))
+        assertFalse(TunePolicy.stall(16383,5000L))
+        assertFalse(TunePolicy.stall(20481,5000L))
+        assertFalse(TunePolicy.stall(17000,2999L))
+        assertTrue(TunePolicy.keep(80,87))
+        assertFalse(TunePolicy.keep(80,88))
+        assertFalse(TunePolicy.keep(0,0))
+    }
+    @Test fun connectionIsolationAndSelection() {
+        assertNotEquals(LocalSelection.key("cell","1",20,0),LocalSelection.key("cell","1",20,1))
+        assertEquals(LocalSelection.key("wifi","1",20,0),LocalSelection.key("wifi","1",20,1))
+        assertNotEquals(LocalSelection.key("wifi","1",20,0),LocalSelection.key("wifi","1",21,0))
+        assertEquals(listOf("b","c","a"),LocalSelection.order(listOf("a","b","c"),"b",listOf("x","c","b")))
+        val row = Round(true,true,true,true,true,1800)
+        assertTrue(LocalSelection.sufficient(List(3){row},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(2){row},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(discord=false)},Focus.BALANCED))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(delayMs=1801)},Focus.VIDEO))
+        assertFalse(LocalSelection.sufficient(List(3){row.copy(page=false)},Focus.VIDEO))
+        assertTrue(LocalSelection.sufficient(List(3){row.copy(youtube=false)},Focus.CHAT))
+        assertEquals("Тест 78 с", LocalSelection.compact("Тест 78 с\nТест 78 с\n  IPv4 10.0.0.1"))
+        assertEquals("same",VpnNote("a","same","same","same").display())
+        assertTrue(MediaPhases(receive=listOf(1L,0L,0L,4L,4L,5L,0L,0L,0L)).since().contains("5 / 0 / 0 / 0"))
+    }
+    @Test fun rustAndVideoAreSeparate() {
+        val old = RustStats(4,2,listOf(1L,1L,0L,0L))
+        val now = RustStats(6,3,listOf(2L,3L,0L,0L))
+        assertTrue(now.report(old).contains("вызовов 3 · разделено 2 · пропущено 1"))
+        assertTrue(now.report(old).contains("1 / 2 / 0 / 0"))
+        assertTrue(old.report(now).contains("сброшены"))
+        assertTrue(webContext(2048,false).contains("2 КБ"))
+        assertFalse(webContext(0,false).contains("передал"))
+        assertEquals("Тест 42 с\nОценка видео · быстро",shortTrial("Тест 42 с\nTCP · 20\nОценка видео · быстро"))
+    }
+    @Test fun shorterRetryIsOptIn() {
+        assertFalse(VpnScope.EARLY.youtubeOnly)
+        assertTrue(VpnScope.EARLY.delayed)
+        assertFalse(VpnScope.EARLY.forced(true))
+        assertEquals("early.yml",VpnScope.EARLY.config(true,false))
+        assertEquals("early-fast.yml",VpnScope.EARLY.config(false,true))
+        val stats = MediaPhases(families=listOf(13L,4L,4L,0L,6L,0L,0L,0L))
+        assertTrue(stats.since().contains("IPv6 без ошибок"))
+        assertFalse(stats.since(stats).contains("IPv6 без ошибок"))
+    }
+    @Test fun publicCombinationsRespectChoice() {
+        assertEquals(10,DnsOptions.servers.size)
+        assertEquals(45,DnsOptions.pairs.map { it.split(',').toSet() }.distinct().size)
+        assertEquals(15,DnsOptions.pairs.count { !DnsOptions.manual(it) })
+        assertTrue(DnsOptions.pairs.all { DnsOptions.valid(it) })
+        val rows = listOf("1.1.1.1","8.8.4.4","9.9.9.9","94.140.14.14").mapIndexed { i,ip ->
+            DnsOptions.Row(ip,List(5) { 15L-i })
+        }
+        assertEquals("1.1.1.1,8.8.4.4",DnsOptions.recommend(rows,""))
+        assertNull(DnsOptions.recommend(rows,"192.168.1.1"))
+        assertNull(DnsOptions.recommend(rows,"1.1.1.1,9.9.9.9"))
+        assertNull(DnsOptions.recommend(rows + rows.first(),""))
+    }
+    @Test fun multipleIPsRespectModeAndLimits() {
+        val ips = listOf("127.0.0.1","192.168.1.1","::1","fc00::1","1.1.1.1","1.1.1.1",
+            "8.8.8.8","9.9.9.9","2606:4700:4700::1111","2620:fe::9","2620:fe::fe").map { java.net.InetAddress.getByName(it) }
+        assertEquals(listOf(ips[4],ips[6]),DiagnosticsEngine.candidates(ips,true))
+        assertEquals(listOf(ips[4],ips[6],ips[8],ips[9]),DiagnosticsEngine.candidates(ips,false))
+    }
+    @Test fun delayedWindowsUsePerTrialDeltas() {
+        val a = MediaPhases(receive=listOf(1L,2L,3L,4L,5L))
+        val b = MediaPhases(receive=listOf(3L,3L,3L,5L,7L))
+        assertTrue(b.since(a).contains("2 / 1 / 0 / 1"))
+        assertTrue(b.since(a).contains("Пауза между пакетами от 1 с · 2 из 4"))
+        assertTrue(a.since(b).contains("счётчики изменились"))
+        assertTrue(b.since(b).contains("нет завершённых замеров"))
+    }
+    @Test fun repeatedFailuresRequireTwoMatchingRatedTrials() {
+        val bad = TrialRow("same","p1",30,TrialRow.SLOW_SHORTS,20,10,8,2)
+        fun check(first: TrialRow) = TrialRow.repeatedProblems(
+            first.encode()+"\n"+bad.encode(),"same")
+        assertEquals(bad,TrialRow.decode(bad.encode()))
+        assertEquals(setOf("p1"),check(bad))
+        assertTrue(check(bad.copy(seconds=29)).isEmpty())
+        assertTrue(check(bad.copy(id="other")).isEmpty())
+        assertTrue(check(bad.copy(mode="other")).isEmpty())
+        assertTrue(check(bad.copy(rating=1)).isEmpty())
+        assertTrue(check(bad.copy(errors=9)).isEmpty())
+        assertTrue(check(bad.copy(attempts=19)).isEmpty())
+        assertTrue(TrialRow.repeatedProblems(bad.encode(),"same").isEmpty())
+    }
+    @Test fun historyBreaksTiesWithoutRemovingCandidates() {
+        val a=Rating("a",3,2,6,123L,100L,3,true)
+        val b=a.copy(id="b",median=125L)
+        val c=b.copy(id="c",passed=2)
+        fun sorted(g: Map<String,Int>)=Playback.breakTies(listOf(a,b,c),setOf("a"),g,emptySet())
+        assertEquals(listOf(b,a,c),sorted(emptyMap()))
+        assertEquals(listOf(a,b,c),sorted(mapOf("a" to 0)))
+    }
+    @Test fun checksAndChatFeedbackDoNotLeakIntoNewTests() {
+        val report = VpnNote("old","trial","chats","web")
+        assertEquals("trial\n\nchats\n\nweb",report.forSession("old"))
+        assertEquals("web",report.update("old",telegram="failed").services)
+        assertEquals("",report.update("old",test="new").services)
+        assertEquals("",report.update("other",test="new").services)
+        assertEquals("",report.forSession("other"))
+    }
+    @Test fun separateWebChecksNeverTreat405AsPlaybackOrChats() {
+        val rows=DiagnosticsEngine.targets.take(7).mapIndexed { i,t ->
+            ServiceResult(t.label,t.url,true,if (i==5 || i==1) 405 else 200,50L,"ok")
+        }
+        val text=DiagnosticsEngine.serviceSummary(rows.reversed())
+        assertTrue(text.contains("YouTube · HTTPS · 4 из 4"))
+        assertTrue(text.contains("Telegram · HTTPS · 1 из 2"))
+        assertTrue(text.contains("HTTP 405"))
+        assertTrue(DiagnosticsEngine.serviceSummary(emptyList()).contains("Telegram · HTTPS · 0 из 2"))
+    }
+
+    @Test fun v6RouteWithoutAnAddressNeedsASecondLook() {
+        val missing = Routes(true,true,false,true,false,false)
+        fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r)
+        assertTrue(auto(missing).only4)
+        assertTrue(auto(missing).needsRecheck)
+        assertFalse(auto(missing.copy(route6=false)).needsRecheck)
+        assertFalse(auto(missing.copy(address6=true)).only4)
+        assertFalse(auto(missing.copy(nat64=true)).only4)
+        assertFalse(auto(missing.copy(dns6Only=true)).only4)
+        assertFalse(auto(missing.copy(route4=false)).only4)
+        assertFalse(auto(missing.copy(address4=false)).only4)
+        assertFalse(auto(null).only4)
+        assertFalse(IpPlan.choose(IpMode.DUAL,missing).only4)
+        assertFalse(IpPlan.choose(IpMode.V4,missing).needsRecheck)
+    }
+
+    @Test fun mixedIpv6BreakdownCanCoexistWithLargeUdpTransfers() {
+        val r = MediaPhases(families=listOf(10L,7L,7L,0L,192L,192L,150L,42L),
+            udp=listOf(9L,9L,0L,0L,0L,0L)).signals(MediaPhases(),46000L,false)
+        assertEquals(192L,r.failed6)
+        assertEquals(150L,r.timeouts6)
+        assertEquals(42L,r.unreachable6)
+        assertEquals(7L,r.timeouts4)
+        assertEquals(0L,r.silentUdp)
+        assertTrue(r.keepProfile(23000000L,6))
+        assertFalse(r.keepProfile(23000000L,0))
+        assertTrue(r.summary().contains("192"))
+        val dual = Routes(true,true,true,true,false,false)
+        val active = IpPlan.choose(IpMode.AUTO,dual)
+        assertTrue(r.mayTryV4(active,dual))
+        assertFalse(r.mayTryV4(active,null))
+        assertFalse(r.mayTryV4(active,dual.copy(nat64=true)))
+        assertFalse(r.mayTryV4(active,dual.copy(dns6Only=true)))
+        assertFalse(r.mayTryV4(active,dual.copy(address4=false)))
+        assertFalse(r.mayTryV4(IpPlan.choose(IpMode.V4,dual),dual))
+    }
+
+    @Test fun onlyClassifyCompleteAndConsistentFailures() {
+        fun signal(errors: Long, timeout: Long, unreachable: Long, udp6: Long = 0L) =
+            TrialSignals.measure(listOf(1L,0L,0L,0L,10L,errors,timeout,unreachable),
+                listOf(0L,0L,0L,udp6,udp6,0L),30000L,false)
+        assertFalse(signal(9L,7L,2L).severe)
+        assertFalse(signal(10L,7L,2L).severe)
+        assertFalse(signal(10L,8L,3L).severe)
+        assertEquals(10L,signal(10L,10L,0L).failed6)
+        assertEquals(10L,signal(10L,0L,10L).failed6)
+        assertFalse(signal(10L,8L,2L,1L).preferV4Test)
+        assertFalse(TrialSignals.measure(listOf(5L,5L,5L,0L,8L,8L,6L,2L),
+            List(6){0L},30000L,false).preferV4Test)
+        assertFalse(TrialSignals(timeouts4=7,attempts4=8).keepProfile(65536L,6))
+    }
+
+    @Test fun autoRequiresAnUnambiguousIpv4OnlyNetwork() {
+        val v4 = Routes(true,true,false,false,false,false)
+        fun auto(r: Routes?) = IpPlan.choose(IpMode.AUTO,r).only4
+        assertTrue(auto(v4))
+        assertFalse(auto(null))
+        assertFalse(auto(v4.copy(route4=false)))
+        assertFalse(auto(v4.copy(address4=false)))
+        assertTrue(auto(v4.copy(route6=true)))
+        assertFalse(auto(v4.copy(address6=true)))
+        assertFalse(auto(v4.copy(address6=true,route6=true)))
+        assertFalse(IpPlan.choose(IpMode.DUAL,v4).only4)
+        assertTrue(IpPlan.choose(IpMode.V4,v4.copy(route6=true,address6=true)).only4)
+        assertEquals(IpMode.V4,IpMode.parse("true"))
+        assertEquals(IpMode.DUAL,IpMode.parse("false"))
+        assertEquals(IpMode.AUTO,IpMode.parse("AUTO"))
+        assertNull(IpMode.parse("unknown"))
+    }
+
+    @Test fun keepIpv6WhenRequiredForReachability() {
+        val v4 = Routes(true,true,false,false,false,false)
+        for (r in listOf(v4.copy(nat64=true),v4.copy(dns6Only=true),
+                Routes(false,false,true,true,false,false))) {
+            for (mode in IpMode.values()) assertFalse(IpPlan.choose(mode,r).only4)
+        }
+    }
+
+    @Test fun reserveReusesDelayedPolicyWithoutNarrowingTheVpn() {
+        assertFalse(VpnScope.RESERVE.youtubeOnly)
+        assertTrue(VpnScope.AUTO.youtubeOnly)
+        assertTrue(VpnScope.TCP.youtubeOnly)
+        assertFalse(VpnScope.ALL.youtubeOnly)
+        for (manual in listOf(true,false)) {
+            assertFalse(VpnScope.RESERVE.forced(manual))
+            assertEquals("youtube-auto.yml",VpnScope.RESERVE.config(manual,false))
+            assertEquals("youtube-auto-fast.yml",VpnScope.RESERVE.config(manual,true))
+            assertEquals("youtube-tcp.yml",VpnScope.TCP.config(manual,false))
+            assertEquals(VpnScope.AUTO.config(manual,false),VpnScope.RESERVE.config(manual,false))
+        }
+        assertEquals("all-quic-tcp.yml",VpnScope.ALL.config(true,false))
+        assertEquals("local-tunnel.yml",VpnScope.ALL.config(false,false))
+        assertEquals("alt10-fast.yml",VpnScope.ALL.config(false,true))
+    }
+
+    @Test fun detectWidespreadFailuresSeparatelyWithinOneTrial() {
+        val start = MediaPhases(families=listOf(5L,2L,1L,0L,7L,0L,0L,0L),udp=listOf(3L,3L,0L,0L,0L,0L))
+        val end = MediaPhases(families=listOf(16L,12L,11L,0L,112L,105L,0L,105L),udp=listOf(21L,3L,0L,0L,0L,0L))
+        val result = end.signals(start,24000L,false)
+        assertEquals(TrialSignals(105L,10L,11L,18L,preferV4Test=true),result)
+        assertTrue(result.keepProfile(32768L,6))
+        assertTrue(result.keepProfile(65536L,6))
+        assertFalse(result.keepProfile(32768L,1))
+        assertEquals(0L,end.signals(start,24000L,true).silentUdp)
+        assertEquals(0L,end.signals(start,14999L,false).silentUdp)
+        assertFalse(start.signals(end,24000L,false).severe)
+        assertFalse(end.signals(start,600001L,false).severe)
+    }
+
+    @Test fun repliesAndSmallSamplesDoNotTriggerRecovery() {
+        val result = MediaPhases(families=listOf(3L,2L,2L,0L,12L,0L,0L,0L),
+            udp=listOf(10L,10L,0L,0L,0L,0L)).signals(MediaPhases(),59000L,false)
+        assertFalse(result.severe)
+        assertFalse(result.keepProfile(32L,6))
+        assertFalse(TrialSignals.measure(listOf(4L,4L,4L,0L,7L,7L,0L,7L),
+            listOf(5L,0L,0L,0L,0L,0L),15000L,false).severe)
+        assertFalse(TrialSignals.measure(listOf(10L,7L,7L,0L,8L,7L,0L,7L),
+            listOf(18L,0L,0L,1L,1L,0L),60000L,false).severe)
+    }
+
+    @Test fun vpnNotesNeverAttachChatFeedbackToAnotherConnection() {
+        val test = VpnNote("old","trial").update("old",telegram="checked")
+        assertEquals("trial\n\nchecked",test.forSession("old"))
+        assertEquals("",test.forSession(null))
+        assertEquals("",test.forSession("new"))
+        assertEquals("other",test.update("new",test="other").display())
+        assertEquals("only chat",test.update("new",telegram="only chat").display())
+        assertEquals("next\n\nchecked",test.update("old",test="next").display())
+    }
+
+    @Test fun protectionIsSpecificToTheCurrentSelection() {
+        assertTrue(ProfileGuard.hold("alt2","alt2","alt8"))
+        assertFalse(ProfileGuard.hold("alt2",null,"alt8"))
+        assertFalse(ProfileGuard.hold("alt2","alt1","alt8"))
+        assertFalse(ProfileGuard.hold("alt2","alt2","alt2"))
+        assertFalse(ProfileGuard.hold("alt2","alt2",null))
+        assertEquals(listOf("wifi_1","wifi_2","cell_3"),
+            ProfileGuard.recent("wifi_2,wifi_1,cell_3,wifi_2","wifi_1"))
+    }
+    @Test fun compareOnlyRatedSamplesFromMatchingConnectionAndMode() {
+        val scope = "wifi_1_dns1.1.1.1,1.0.0.1_auto_dualJOINT"
+        val first = TrialRow(scope,"alt2",7,0,8,0,2,0)
+        val longer = first.copy(seconds=15,rating=TrialRow.SHORTS,attempts=16,errors=2)
+        assertEquals(first,TrialRow.decode(first.encode()))
+        assertFalse(Playback.qualifies(TrialRow.SHORTS,999999))
+        val log = listOf(first,longer,longer.copy(mode="cell"),longer.copy(mode=scope+"tcp",id="alt1"),
+            longer.copy(id="alt1",rating=1,attempts=0,errors=0)).joinToString("\n") { it.encode() }
+        val text = TrialRow.report(log,scope,mapOf("alt2" to "ALT2","alt1" to "ALT1"))
+        assertTrue(text.contains("вне сравнения · 1"))
+        assertTrue(text.contains("Ошибки TCP/443 · 2/16"))
+        assertTrue(text.contains("Подвисания Shorts · 1/1"))
+        assertTrue(text.contains("Ошибки TCP/443 · нет замеров"))
+        assertTrue(text.contains("Запуск до 2 с без остановок · 1/1"))
+        assertTrue(TrialRow.report(log,"wifi_2",emptyMap()).startsWith("Нет оценок"))
+    }
+    @Test fun corruptOrResetTrialCountersAreDiscardedAndHistoryIsBounded() {
+        val item = TrialRow("mode","alt8",20,0,8,0,2,0)
+        for (invalid in listOf(item.copy(seconds=601),item.copy(rating=TrialRow.labels.size),item.copy(attempts=-1),
+            item.copy(delayed=3),item.copy(errors=9))) assertNull(TrialRow.decode(invalid.encode()))
+        assertNull(TrialRow.decode("broken"))
+        var log = "junk"
+        for (i in 20..45) log=TrialRow.add(log,item.copy(seconds=i))
+        assertEquals(20,log.lines().size)
+        assertEquals(45,TrialRow.decode(log.lines().first())?.seconds)
+        assertEquals(26,TrialRow.decode(log.lines().last())?.seconds)
+    }
+    @Test fun oneToTwoSecondsIsUsable() {
+        for (choice in 0..1) {
+            assertTrue(Playback.qualifies(choice,65536))
+            assertFalse(Playback.qualifies(choice,65535))
+        }
+        for (choice in 2..6) assertFalse(Playback.qualifies(choice,500000))
+    }
+    @Test fun userGradesSortOnlyEligibleCandidates() {
+        val scores = mapOf("alt1_auto" to 1, "fast" to 0, "stale" to 0, "bad" to 0)
+        val tested = listOf("slow","web","alt1_auto","bad","fast","alt1_auto",ProfileSafety.MANUAL_ONLY)
+        assertEquals(listOf("fast","alt1_auto","web","slow"),
+            Playback.ordered(tested,scores,setOf("slow"),setOf("bad")))
+        assertEquals(listOf("web","alt1_auto"),
+            Playback.ordered(listOf("alt1_auto","web"),scores,setOf("alt1_auto"),emptySet()))
+        assertEquals(listOf("x","y"),Playback.ordered(listOf("x","y"),emptyMap(),emptySet(),emptySet()))
+    }
+    @Test fun independentUdpSwitches() {
+        assertFalse(Playback.quick("alt1_auto",true,false,true))
+        assertTrue(Playback.quick("alt1_auto",true,true,false))
+        assertTrue(Playback.quick("alt10_tls",true,false,true))
+        assertFalse(Playback.quick("alt10_tls",true,true,false))
+        assertFalse(Playback.quick("alt1_auto",false,true,true))
+        assertFalse(Playback.quick("alt8_moscow",true,true,true))
+    }
+    private val all = Round(true,true,true,true,true,400)
+    private val video = Round(true,true,false,false,false,100)
+    private val tg = Round(false,false,true,true,false,120)
+    private fun best(mode: Focus, vararg cases: List<Round>) = Rating.ranked(mode,
+        cases.mapIndexed { i, v -> Rating.evaluate(i.toString(), mode, v) }).firstOrNull()?.id
+    @Test fun ufanetPrefersJointCoverage() {
+        val fast = video.copy(page=false, delayMs=791)
+        val both = all.copy(page=false, delayMs=893)
+        assertEquals("1",best(Focus.VIDEO,List(3){fast},List(3){both}))
+        assertEquals("1",best(Focus.VIDEO,List(3){fast},listOf(both,both,tg)))
+        assertEquals("0",best(Focus.VIDEO,List(3){fast},listOf(both,fast.copy(delayMs=1200),fast)))
+    }
+    @Test fun videoAndConnectionHealth() {
+        val rows = listOf(Rating.evaluate("video",Focus.VIDEO,List(3){video}),
+                          Rating.evaluate("both",Focus.VIDEO,listOf(all,all,tg)))
+        fun ids(scores: Map<String,Int>, slow: Set<String>) = Playback.videoRank(
+            Rating.ranked(Focus.VIDEO,rows),scores,slow,emptySet()).map { it.id }
+        assertEquals(listOf("both","video"),ids(mapOf("stale" to 0),emptySet()))
+        assertEquals(listOf("video","both"),ids(emptyMap(),setOf("both")))
+        assertTrue(Playback.unstable(197,191))
+        assertFalse(Playback.unstable(9,2))
+        assertFalse(Playback.unstable(0,0))
+        assertTrue(MediaPhases(causes=listOf(2L,0L,0L,0L,0L,0L),paced=4L)
+            .since(MediaPhases(paced=1L)).contains("пауз до 120 мс: 3"))
+    }
+    @Test fun dnsInputAndFreshness() {
+        for (ip in DnsOptions.presets.values) assertTrue(DnsOptions.valid(ip))
+        assertTrue(DnsOptions.valid("192.168.1.1"))
+        for (ip in listOf("127.0.0.1","0.0.0.0","1.2.3.4,1.2.3.4","foo","1.2.3.256","10.10.10.10","8.8.8.8,","1.1.1.01","224.1.1.1"))
+            assertFalse(DnsOptions.valid(ip))
+        assertTrue(SessionPolicy.checkLabel("",120000L).contains("устарел"))
+        assertTrue(SessionPolicy.checkLabel("t.me",0L).contains("Сбой"))
+    }
+    @Test fun dnsRecommendation() {
+        fun pair(name: String, ms: Long, good: Int = 5) = DnsOptions.presets.getValue(name).split(',').map { ip ->
+            DnsOptions.Row(ip,List(5){ if (it < good) ms else -1L })
+        }
+        val cloud = DnsOptions.presets.getValue("Cloudflare")
+        val ya = DnsOptions.presets.getValue("Яндекс DNS")
+        assertEquals(cloud,DnsOptions.recommend(pair("Cloudflare",25)+pair("Яндекс DNS",30)+pair("Google",42),""))
+        assertEquals(ya,DnsOptions.recommend(pair("Cloudflare",10,4)+pair("Яндекс DNS",30),cloud))
+        assertEquals(ya,DnsOptions.recommend(pair("Cloudflare",28)+pair("Яндекс DNS",30),ya))
+        assertNull(DnsOptions.recommend(pair("Google",20,3),""))
+        assertNull(DnsOptions.recommend(pair("Google",20).take(1),""))
+    }
+    @Test fun healthWindows() {
+        fun slot(t: Long, n: Long, bad: Long) = (t shl 32) or (bad shl 16) or n
+        assertTrue(SessionPolicy.trend(slot(5,20,10),slot(4,20,2)).contains("стало хуже"))
+        assertFalse(SessionPolicy.trend(slot(5,20,10),slot(2,20,2)).contains("стало хуже"))
+        assertTrue(SessionPolicy.trend(slot(5,9,9),0L).contains("мало данных"))
+        assertTrue(SessionPolicy.trend(slot(5,20,1),slot(4,20,15)).contains("стало лучше"))
+        val report = MediaPhases(udp=listOf(5L,4L,1L,3L,2L,0L)).since(MediaPhases(udp=List(6){0L}))
+        assertTrue(report.contains("UDP/443 IPv4 · новых сеансов 5 · первых ответов 4"))
+        assertTrue(report.contains("UDP/443 IPv6 · новых сеансов 3 · первых ответов 2"))
+    }
+    @Test fun comparesDnsOnSameNetworkOnly() {
+        val partial = DnsOptions.Row("1.1.1.1",listOf(10L,42L,-1L,-2L,-3L))
+        assertEquals(26L,partial.median!!)
+        assertEquals(1,partial.timeouts)
+        assertEquals(1,partial.invalid)
+        assertEquals(1,partial.errors)
+        val failed = DnsOptions.Row("::1",List(5){-3L})
+        assertNull(failed.median)
+        val run = DnsOptions.Run("wifi_1","01.01 00:01","",listOf(partial,failed))
+        val before = run.copy(rows=listOf(DnsOptions.Row("1.1.1.1",listOf(31L,34L,31L,39L,90L))))
+        assertTrue(run.render(before).contains("было 34 мс"))
+        assertFalse(run.render(before.copy(network="wifi_2")).contains("было"))
+        assertEquals(run,DnsOptions.decode(run.encode()))
+        assertNull(DnsOptions.record(run,listOf(before),"wifi_2",true))
+        assertNull(DnsOptions.record(run,listOf(before),"wifi_1",false))
+        val kept = DnsOptions.record(run,List(12){before},"wifi_1",true)!!
+        assertEquals(10,kept.size)
+        assertEquals(run,kept.first())
+        assertNull(DnsOptions.decode("bad"))
+        assertEquals(10,DnsOptions.ipv6.distinct().size)
+    }
+    @Test fun validatesDnsReply() {
+        val response = DnsOptions.query(33) + byteArrayOf(-64,12,0,1,0,1,0,0,0,60,0,4,93,0,0,1)
+        response[2] = -127
+        response[7] = 1
+        assertTrue(DnsOptions.accepts(response,response.size,33))
+        assertFalse(DnsOptions.accepts(response,response.size,34))
+        for (n in 0 until response.size) assertFalse(DnsOptions.accepts(response,n,33))
+        response[3]=3
+        assertFalse(DnsOptions.accepts(response,response.size,33))
+    }
+    @Test fun finalRoundAndRecovery() {
+        assertNull(best(Focus.JOINT,listOf(all,all,video)))
+        assertNull(best(Focus.JOINT,listOf(all,all)))
+        assertEquals("1",best(Focus.JOINT,listOf(all,all,tg),listOf(video,all,all)))
+        assertEquals("Telegram Web, t.me",SessionPolicy.postCheck(true,false,false))
+        assertEquals("",SessionPolicy.postCheck(true,true,true))
+        assertTrue(SessionPolicy.canRollback("wifi1","wifi1","a","a","b"))
+        assertFalse(SessionPolicy.canRollback("wifi2","wifi1","a","a","b"))
+        assertFalse(SessionPolicy.canRollback("wifi1","wifi1","c","a","b"))
+        val report = MediaPhases(families=listOf(9L,5L,2L,3L,4L,2L,0L,2L)).since(MediaPhases(families=listOf(5L,2L,0L,2L,1L,1L,0L,1L)))
+        assertTrue(report.contains("IPv4 · попыток 4 · ошибок 3"))
+        assertTrue(report.contains("IPv6 · попыток 3 · ошибок 1"))
+    }
+    @Test fun jointNeedsSameRounds() {
+        assertNull(best(Focus.JOINT,listOf(video,tg,all)))
+        assertNull(best(Focus.JOINT,List(3){all.copy(links=false)}))
+        assertEquals("1",best(Focus.JOINT,List(3){video},listOf(all,tg,all)))
+        assertEquals("0",best(Focus.JOINT,List(3){all.copy(discord=false)}))
+        assertTrue(Rating.ranked(Focus.JOINT,listOf(Rating.evaluate("x",Focus.VIDEO,List(3){video}))).isEmpty())
+    }
+    @Test fun feedbackIsScoped() {
+        val v=setOf("v")
+        val t=setOf("t")
+        assertEquals(v+t,Focus.JOINT.exclusions(v,t))
+        assertEquals(v,Focus.VIDEO.exclusions(v,t))
+        assertEquals(t,Focus.MESSENGER.exclusions(v,t))
+        assertTrue(Focus.CHAT.exclusions(v,t).isEmpty())
+    }
+    @Test fun staleBackupExpires() {
+        assertTrue(SessionPolicy.freshRanking(10L,1800009L))
+        assertFalse(SessionPolicy.freshRanking(10L,1800010L))
+        assertFalse(SessionPolicy.freshRanking(10L,9L))
+        assertFalse(SessionPolicy.freshRanking(0L,50L))
+    }
+    @Test fun noFalseMediaConfirmation() {
+        assertFalse(ProfileSafety.serviceResponse(405))
+        assertFalse(ProfileSafety.serviceResponse(404))
+        assertFalse(ProfileSafety.videoWeb(true,false,true,true))
+        assertFalse(ProfileSafety.canConfirm(32L*1024,true))
+        assertFalse(ProfileSafety.canConfirm(1000000,false))
+        assertTrue(ProfileSafety.canConfirm(65536,true))
+    }
+    @Test fun youtubeOnly() = assertEquals("0",best(Focus.VIDEO,List(3){video}, List(3){tg}))
+    @Test fun telegramWithoutVideo() = assertEquals("1",best(Focus.MESSENGER,List(3){video}, List(3){tg}))
+    @Test fun telegramNeedsBoth() = assertNull(best(Focus.MESSENGER,List(3){tg.copy(links=false)}))
+    @Test fun discordWithoutVideo() = assertEquals("0",best(Focus.CHAT,List(3){tg.copy(discord=true)}))
+    @Test fun noFalseWinner() = assertNull(best(Focus.BALANCED,List(3){video}, List(3){tg}))
+    @Test fun balanceWithoutTelegram() = assertEquals("0",best(Focus.BALANCED,List(3){video.copy(discord=true)}))
+    @Test fun coverage() = assertEquals("1",best(Focus.BALANCED,List(3){video.copy(discord=true)},List(3){all}))
+    @Test fun stableBeforeFast() = assertEquals("1",best(Focus.VIDEO,listOf(video,video,tg),List(3){all}))
+    @Test fun onePassRejected() = assertNull(best(Focus.VIDEO,listOf(tg,video,tg)))
+    @Test fun avoidsStalls() = assertEquals("1",best(Focus.VIDEO,listOf(video,video,video.copy(delayMs=3000)), List(3){all}))
+    @Test fun fullPagePreferred() = assertEquals("1",best(Focus.VIDEO,List(3){video.copy(page=false)},List(3){all}))
+    @Test fun noResults() = assertNull(best(Focus.CHAT))
+
+    private val pool = setOf("first","second", ProfileSafety.MANUAL_ONLY)
+    @Test fun noBlindBackup() = assertNull(ProfileSafety.backup(emptyList(), "first", emptySet(), pool))
+    @Test fun skipsMd5() = assertEquals("second",ProfileSafety.backup(listOf(ProfileSafety.MANUAL_ONLY,"second"), "first",emptySet(),pool))
+    @Test fun exhausted() = assertNull(ProfileSafety.backup(pool.toList(),"first",setOf("second"),pool))
+    @Test fun reportedFailure() = assertTrue(ProfileSafety.tlsOutage(true,0,9))
+    @Test fun partialSuccess() = assertFalse(ProfileSafety.tlsOutage(true,9,3))
+    @Test fun separateModes() = assertNotEquals(ProfileSafety.failureKey("a",true,false),ProfileSafety.failureKey("a",false,false))
+
+    @Test fun wifiSurvivesReconnection() = assertEquals(SessionPolicy.group("wifi_1_44"), SessionPolicy.group("wifi_2_88"))
+    @Test fun mobileIsSeparate() = assertNotEquals(SessionPolicy.group("wifi_1_44"), SessionPolicy.group("cell_1_44"))
+    @Test fun noAnswers() = assertEquals(11L,SessionPolicy.noReply(22,11))
+    @Test fun noNegativeLoss() = assertEquals(0L,SessionPolicy.noReply(4,5))
+    @Test fun videoPriorities() = assertEquals(listOf("b","c","a"),
+        SessionPolicy.videoOrder(listOf("a","c","b","d"), "b", setOf("a"), setOf("d")))
+    @Test fun noBlindPromotion() = assertEquals(listOf("b"),
+        SessionPolicy.videoOrder(listOf("b", ProfileSafety.MANUAL_ONLY), "a", emptySet(), emptySet()))
+    @Test fun noStaleFeedback() {
+        assertFalse(SessionPolicy.validSample(300,10,5000))
+        assertFalse(SessionPolicy.validSample(0,100,100))
+        assertTrue(SessionPolicy.validSample(0,100,5000))
+    }
+    @Test fun stampChangesWhenRestarted() {
+        val x = TestStamp("wifi_1_5","ON",100,"auto","VIDEO")
+        assertNotEquals(x,x.copy(since=101))
+        assertNotEquals(x,x.copy(network="wifi_1_6"))
+        assertNotEquals(x,x.copy(configuration="tcp"))
+        assertNotEquals(x,x.copy(state="OFF"))
+    }
+    @Test fun partialIsNotProof() = assertTrue(SessionPolicy.coverage(true,false,false,true).contains("нельзя"))
+
+    @Test fun failedCannotReplaceItself() =
+        assertTrue(VideoPolicy.replacements(listOf("a","b"),"a","a",setOf("b"),setOf("a")).isEmpty())
+    @Test fun keepConfirmedBackupFirst() =
+        assertEquals(listOf("b","d"), VideoPolicy.replacements(listOf("a","d","c","b","b"),"a","b",emptySet(),setOf("c")))
+    @Test fun noRejectedBackup() =
+        assertTrue(VideoPolicy.replacements(listOf("a","b",ProfileSafety.MANUAL_ONLY),"a","b",emptySet(),setOf("b")).isEmpty())
+    @Test fun rejectedOverridesSlow() =
+        assertTrue(VideoPolicy.label("a",setOf("a"),setOf("a")).startsWith("Отклонён"))
+    @Test fun windowIgnoresEarlierTraffic() {
+        val a = MediaSnapshot(3,2,1,4096,2)
+        val b = MediaSnapshot(4,3,1,6144,2)
+        assertTrue(b.since(a).contains("2 КБ"))
+        assertTrue(a.since(b).contains("перезапущены"))
+    }
+    @Test fun refusalsOnlyDuringTrial() {
+        val a = MediaSnapshot(0,0,0,0,0,99)
+        val b = a.copy(refused=103)
+        assertTrue(b.since(a).contains("за тест: 4"))
+        assertTrue(a.since(b).contains("перезапущены"))
+    }
+    @Test fun startupCountersPerTrial() {
+        val a = MediaSnapshot(1,1,0,65536,0,dials=2,bulk=1,udpBulk=2)
+        val b = a.copy(dials=6, failures=1, bulk=3, slowBulk=1, udpBulk=5)
+        assertTrue(b.since(a).contains("попыток 4 · ошибок 1"))
+        assertTrue(b.since(a).contains("Googlevideo TCP: 2 (≥1 с: 1)"))
+        assertTrue(b.since(a).contains("UDP/443 всего: 3"))
+        assertTrue(a.since(b).contains("перезапущены"))
+    }
+    @Test fun includeFastUdpInTrialOnlyOnce() {
+        val before = MediaPhases(quick = List(9) { 2L })
+        val after = MediaPhases(List(15) { if (it == 12) 1L else 0L },
+            listOf(4L, 3L, 2L, 4L, 2L, 3L, 2L, 4L, 2050L))
+        val r = after.since(before)
+        assertTrue(r.contains("UDP/443 всего: 3 / 0 / 1"))
+        assertTrue(r.contains("новых сеансов 2 · первых ответов 2 · 2 КБ · возврат к SOCKS 1"))
+        assertTrue(before.since(after).contains("сброшены"))
+    }
+    @Test fun queueEventsAreDeltasAndCancellationIsSeparate() {
+        val a = MediaPhases(setup=List(9) { 4L }, early=4)
+        val b = MediaPhases(setup=listOf(5L,4L,4L,4L,4L,5L,4L,7L,4L), early=5)
+        val report = b.since(a)
+        assertTrue(report.contains("ранних ответов для кэша 1"))
+        assertTrue(report.contains("подключено: 1 / 0 / 0 · сбой: 0 / 0 / 1 · отмена: 0 / 3 / 0"))
+        assertTrue(a.since(b).contains("сброшены"))
+    }
+    @Test fun startupCountsOnlyThisTrial() {
+        val before = MediaPhases(List(15){ 4L })
+        val after = MediaPhases(List(15){ if (it==11 || it==2) 5L else 4L })
+        assertTrue(after.since(before).contains("начато 1"))
+        assertTrue(after.since(before).contains("Googlevideo TCP: 0 / 0 / 1"))
+        assertTrue(after.since(before).contains("UDP/443 всего: нет замеров"))
+        assertTrue(before.since(after).contains("сброшены"))
+    }
+}
