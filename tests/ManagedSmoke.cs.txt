@@ -84,7 +84,7 @@ public static class Mock
         var r24=new AutoTuneCoordinator.Row();
         Assert(r24.Add("Баланс",true,true,false,true),"ALT18 first round");
         Assert(!r24.Valid,"no one-shot confirmation");
-        r24.Add("Баланс",true,true,false,true);r24.Finished=true;r24.Rate(200);
+        r24.Add("Баланс",true,true,false,true);r24.Finished=true;r24.Web.Add(200);r24.Bulk.Add(250);r24.Rate();
         Assert(r24.Valid&&r24.Yt==2&&r24.Tg==0&&r24.Dc==2&&r24.Points>70,"ALT18 with Telegram timeout");
         r24.Veto=true;
         Assert(!r24.Valid,"control veto");
@@ -99,8 +99,25 @@ public static class Mock
         int attempts24=0;
         co.WithRetry(delegate(bool compat){attempts24++;return new ProbeResult{ErrorCode="TCP_TIMEOUT"};},()=>true,"tg",true);
         Assert(attempts24==1,"defer slow web probe");
-        Assert(AutoTuneCoordinator.WebLimit(true)<AutoTuneCoordinator.WebLimit(false),"shorter next attempt");
+        Assert(AutoTuneCoordinator.AdaptiveLimit(1,false)<AutoTuneCoordinator.AdaptiveLimit(0,false),"shorter next attempt");
         Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="telegram-extra")==2,"extra TG");
+        var sample=new AutoTuneCoordinator.Row();
+        sample.Add("Баланс",true,true,false,true);sample.Add("Баланс",true,true,false,true);
+        sample.Web.AddRange(new[]{150,500,165,155,510,165});sample.Bulk.AddRange(new[]{220,220});
+        sample.Rate();double quick=sample.Points;
+        sample.Bulk[1]=335;sample.Rate();
+        Assert(sample.Points<quick,"256 KiB sensitivity");
+        double slower=sample.Points;
+        sample.Web[4]+=100;sample.Rate();Assert(sample.Points<slower,"tail sensitivity");
+        double beforeRetry=sample.Points;
+        sample.Retries=1;sample.Rate();Assert(Math.Abs(beforeRetry-sample.Points-3)<0.001,"retry cost");
+        Assert(sample.Points>=0&&quick<=100,"bounds");
+        Assert(!AutoTuneCoordinator.Better(78.1,86.09,false),"fractional threshold");
+        Assert(AutoTuneCoordinator.AdaptiveLimit(4,false)==1800,"slow target");
+        Assert(AutoTuneCoordinator.AdaptiveLimit(6,false)==5000,"periodic full retry");
+        Assert(AutoTuneCoordinator.AdaptiveLimit(4,true)==5000,"protected baseline");
+        Assert(AutoTuneCoordinator.Protected("Telegram","general"),"telegram focus");
+        Assert(AutoTuneCoordinator.Protected("Баланс","ru"),"protect control");
         var a=new FakeAdapter{Active="original"};
         using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
         Assert(a.Active=="original"&&a.Restores==1,"idempotence");

@@ -13,7 +13,7 @@ namespace SmartZapretHost
         {
             if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke((Action)OpenAutoTuneV2);return;}
             if(_busy||_v2Open)return;
-            var w=new Window{Owner=this,Title="AutoTune V2.4 · TCP / TLS",Width=820,Height=620,MinWidth=660,MinHeight=400,
+            var w=new Window{Owner=this,Title="AutoTune V2.5 · TCP / TLS",Width=820,Height=620,MinWidth=660,MinHeight=400,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=UiTheme.BgBase};
             var panel=new DockPanel{Margin=new Thickness(18)};
             var top=new StackPanel();
@@ -26,7 +26,7 @@ namespace SmartZapretHost
             var pin=new CheckBox{Content="Закрепить текущий профиль · только диагностика",Foreground=UiTheme.PureWhite,Margin=new Thickness(0,12,0,6)};
             var apply=new CheckBox{Content="Остановиться на первом подтверждённом улучшении и оставить его до остановки",Foreground=UiTheme.PureWhite,Margin=new Thickness(0,0,0,12)};
             var log=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-                Padding=new Thickness(10),Text="Сначала текущее подключение, затем TCP-части профилей и матрица.\r\nВо время проверки активный winws2 может кратковременно остановиться.\r\n"};
+                Padding=new Thickness(10),Text="Рейтинг учитывает успешные раунды, повторные попытки, среднее и максимальное время ответа и передачи 256 КиБ.\r\nВо время проверки активный winws2 может кратковременно остановиться.\r\n"};
             bar.Children.Add(mode);bar.Children.Add(focus);bar.Children.Add(start);bar.Children.Add(stop);
             top.Children.Add(bar);top.Children.Add(status);top.Children.Add(pin);top.Children.Add(apply);
             DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);panel.Children.Add(log);w.Content=panel;

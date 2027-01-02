@@ -17,8 +17,8 @@ namespace SmartZapretHost
             if(total<=0)return 0;
             return Math.Max(0,Math.Min(100,(int)Math.Round((80+20.0*Math.Max(0,1-Math.Max(0,medianMs)/4000.0))*passed/total)));
         }
-        internal static bool Better(int current,int next,bool pinned)
-        {return !pinned && (current<0||next>=current+8);}
+        internal static bool Better(double current,double next,bool pinned)
+        {return !pinned && (current<0||Math.Round(next-current,2)>=8);}
         internal static bool Confirmed(int hits,int rounds){return hits>=2&&rounds>=2&&rounds<=3;}
         readonly string run=Guid.NewGuid().ToString("N");
         readonly StringBuilder report=new StringBuilder();
@@ -45,7 +45,19 @@ namespace SmartZapretHost
         internal sealed class Row
         {
             internal string Id;
-            internal int Rounds,Yt,Dc,Tg,Loads,Hits,Points;
+            internal int Rounds,Yt,Dc,Tg,Loads,Hits,Retries;
+            internal double Points;
+            internal readonly List<int> Web=new List<int>(), Bulk=new List<int>();
+            internal static double Cost(List<int> values)
+            {
+                if(values.Count==0)return 1;
+                return Math.Min(1.0,(0.6*values.Average()+0.4*values.Max())/1500.0);
+            }
+            internal static string Range(List<int> values)
+            {
+                return values.Count==0?"—":Math.Round(values.Average())+"/"+values.Max()+" мс";
+            }
+            internal string Mark {get{return Points.ToString("F2",System.Globalization.CultureInfo.InvariantCulture);}}
             internal bool Finished,Veto;
             internal bool Valid {get{return Finished&&!Veto&&Confirmed(Hits,Rounds);}}
             internal bool Add(string focus,bool yt,bool dc,bool tg,bool load)
@@ -55,25 +67,41 @@ namespace SmartZapretHost
                 if(ok)Hits++;
                 return ok;
             }
-            internal void Rate(int median)
+            internal void Rate()
             {
                 if(Veto||Rounds==0){Points=0;return;}
-                Points=(int)Math.Round((40.0*(Yt+Dc+Tg)/3+15*Loads+35*Hits)/Rounds+
-                    (Hits==0?0:10*Math.Max(0,1-median/4000.0)));
+                double quality=(40.0*(Yt+Dc+Tg)/3+15*Loads+35*Hits)/Rounds;
+                double speed=Hits==0?0:6*(1-Cost(Web))+4*(1-Cost(Bulk));
+                Points=Math.Round(Math.Max(0,quality+speed-Math.Min(10,6.0*Retries/Rounds)),2);
             }
             internal string Summary()
             {
                 string state=Veto?"отклонён":!Finished?"не завершён":Valid?"подтверждён по приоритету":"нет подтверждения";
                 if(Rounds==0)return Id+" · "+state+" · нет полных раундов";
-                return Id+" · "+state+" · "+Points+"/100 · YT "+Yt+"/"+Rounds+" · Discord "+Dc+"/"+Rounds+
-                    " · Telegram "+Tg+"/"+Rounds+" · 256 КиБ "+Loads+"/"+Rounds;
+                return Id+" · "+state+" · "+Mark+"/100 · YT "+Yt+"/"+Rounds+" · Discord "+Dc+"/"+Rounds+
+                    " · Telegram "+Tg+"/"+Rounds+" · 256 КиБ "+Loads+"/"+Rounds+
+                    " · повторы "+Retries+" · веб сред./макс. "+Range(Web)+" · 256 КиБ сред./макс. "+Range(Bulk);
             }
         }
         readonly List<Row> rows=new List<Row>();
         Row row;
-        readonly HashSet<string> slow=new HashSet<string>();
+        readonly Dictionary<string,int> slow=new Dictionary<string,int>();
+        int roundRetries;
+        readonly List<int> roundWeb=new List<int>();
+        int? roundBulk;
+        internal static int AdaptiveLimit(int misses,bool protect)
+        {
+            if(protect||misses<=0||misses%6==0)return 5000;
+            return misses==1?3000:1800;
+        }
+        internal static bool Protected(string focus,string group)
+        {
+            return group=="game"||group=="ru"||group=="payload"||
+                (focus=="Telegram"&&group=="general")||(focus=="YouTube"&&group=="youtube")||
+                (focus=="Discord"&&group=="discord");
+        }
         internal static bool Slow(string code){return code=="TCP_TIMEOUT"||code=="TLS_TIMEOUT";}
-        internal static int WebLimit(bool repeated){return repeated?3000:5000;}
+
         internal static string SaveReport(string text)
         {
             string path=Path.Combine(Path.GetDirectoryName(ProfileCache.FileFor("report")),"last-report.txt");
@@ -92,7 +120,10 @@ namespace SmartZapretHost
             var list=rows.Where(x=>x.Id!=Winws2Adapter.Current).ToList();
             if(list.Count==0)return;
             Log("Рейтинг · "+priority+" · только HTTPS и контрольная передача");
-            foreach(var r in list.OrderByDescending(x=>x.Valid).ThenByDescending(x=>x.Finished).ThenByDescending(x=>x.Points))
+            var ranked=list.OrderByDescending(x=>x.Valid).ThenByDescending(x=>x.Finished).ThenByDescending(x=>x.Points).ThenBy(x=>x.Retries).ToList();
+            var leader=ranked.FirstOrDefault(x=>x.Valid);
+            if(leader!=null)Log("Лидер проверенных · "+leader.Id+" · "+leader.Mark+"/100 · "+(pending.Count>0?"сравнение неполное":"перебор завершён"));
+            foreach(var r in ranked)
                 Log(r.Summary());
             Leaders("YouTube",x=>x.Yt,list);
             Leaders("Discord",x=>x.Dc,list);
@@ -147,6 +178,7 @@ namespace SmartZapretHost
             bool tls=first12||r.ErrorCode=="TLS_ERROR"||r.ErrorCode=="TLS_TIMEOUT";
             bool compatibility=r.SystemTlsArgumentError && r.ErrorCode=="TLS_ERROR";
             Log("Повтор · "+host+(tls?" · TLS 1.2":" · системный TLS"));
+            if(!compatibility)roundRetries++;
             var next=attempt(tls);
             if(compatibility && next.CertificateOk==true && next.TlsMs.HasValue)
             {
@@ -160,17 +192,24 @@ namespace SmartZapretHost
             string key=t.Id+"@"+family;
             bool web=!t.Payload && t.Group!="ru" && t.Group!="game" && !required.Contains(key);
             var result=WithRetry(use12=>Attempt(id,t,family,use12),()=>budget.Remaining>1800,t.Address.Host,web);
-            if(web && Slow(result.ErrorCode))slow.Add(key);
-            else if(result.Status=="OK")slow.Remove(key);
+            int count;
+            slow.TryGetValue(key,out count);
+            if(web && Slow(result.ErrorCode))slow[key]=count+1;
+            else slow.Remove(key);
             return result;
         }
         ProbeResult Attempt(string id,ProbeTarget t,string family,bool tls12)
         {
             Check();
             if(budget.Remaining<1200)throw new InvalidOperationException("BUDGET");
+            int misses;
+            string addressKey=t.Id+"@"+family;
+            slow.TryGetValue(addressKey,out misses);
+            int limit=AdaptiveLimit(misses,baseline||required.Contains(addressKey)||Protected(priority,t.Group));
+            if(limit<5000)Log("Повторные таймауты · "+addressKey+" · лимит "+limit+" мс");
             var q=new ProbeRequest{RunId=run,Version=1,NetworkEpoch=net.Epoch,Group=t.Group,RecipeId=id,
                 Family=family,TargetId=t.Id,CatalogSha256=Winws2Adapter.Pin,Stack=tls12?"schannel12":"schannel",
-                BudgetMs=Math.Min(budget.Remaining-650,t.Payload?(net.Mobile?18000:12000):WebLimit(slow.Contains(t.Id+"@"+family)))};
+                BudgetMs=Math.Min(budget.Remaining-650,t.Payload?(net.Mobile?18000:12000):limit)};
             var r=session.ProbeAsync(q,session.Token).GetAwaiter().GetResult();
             string result=r.ErrorCode??("HTTP "+r.HttpStatus);
             if(t.Payload)
@@ -190,8 +229,9 @@ namespace SmartZapretHost
         }
 
         // Preserve baseline successes for each family. Score only complete rounds.
-        bool Round(string id,List<int> times,out bool reject)
+        bool Round(string id,out bool reject)
         {
+            roundWeb.Clear();roundBulk=null;roundRetries=0;
             reject=false;
             bool yt=true,dc=true,tg=true;
             if(gateway!=null&&!Lan(gateway)&&!Lan(gateway)){reject=true;Log("LAN_REGRESSION");return false;}
@@ -202,6 +242,7 @@ namespace SmartZapretHost
                 if(control&&!Selected(controls,t.Group,t.Id))continue;
                 if(t.Payload&&fixedObject!=null&&t.Id!=fixedObject)continue;
                 bool success=false;
+                int? bestWeb=null;
                 foreach(string family in new[]{"ipv4","ipv6"})
                 {
                     if(family=="ipv4"?!net.V4:!net.V6)continue;
@@ -211,13 +252,23 @@ namespace SmartZapretHost
                     {
                         if(baseline && t.Group!="telegram-extra")required.Add(key);
                         success=true;
-                        if(t.Group!="telegram-extra")times.Add(t.Payload?(r.To64KiBMs??0):(r.ConnectMs??0)+(r.TlsMs??0)+(r.TtfbMs??0));
+                        if(t.Payload)
+                        {
+                            int? ms=r.CheckpointsMs[7];
+                            if(ms.HasValue&&(!roundBulk.HasValue||ms.Value<roundBulk.Value))roundBulk=ms;
+                        }
+                        else if(!control&&t.Group!="telegram-extra"&&r.ConnectMs.HasValue&&r.TlsMs.HasValue&&r.TtfbMs.HasValue)
+                        {
+                            int elapsed=r.ConnectMs.Value+r.TlsMs.Value+r.TtfbMs.Value;
+                            if(!bestWeb.HasValue||elapsed<bestWeb.Value)bestWeb=elapsed;
+                        }
                     }
                     else if(r.ErrorCode=="CERT_ERROR"||r.ErrorCode=="DIGEST_ERROR"||(!baseline&&required.Contains(key)))
                     {
                         Log("REJECT "+key+" "+r.ErrorCode);reject=true;return false;
                     }
                 }
+                if(bestWeb.HasValue)roundWeb.Add(bestWeb.Value);
                 if(t.Group=="telegram-extra")continue;
                 if(control)
                 {
@@ -243,23 +294,28 @@ namespace SmartZapretHost
             }
             return row.Add(priority,yt,dc,tg,false);
         }
-        int Evaluate(string id)
+        double Evaluate(string id)
         {
             row=new Row{Id=id};
             rows.Add(row);
             int hits=0;
-            var times=new List<int>();
+
             for(int i=1;i<=3;i++)
             {
                 Check();
                 Log(id+" · "+i+"/3");
                 bool reject;
-                bool passed=Round(id,times,out reject);
+                bool passed=Round(id,out reject);
                 if(baseline && !reject && (!controls.ContainsKey("ru")||!controls.ContainsKey("game")))
                     throw new InvalidOperationException("BASELINE_CONTROL_FAILED · нет контроля "+(!controls.ContainsKey("ru")?"ru ":"")+(!controls.ContainsKey("game")?"game":""));
                 if(passed)hits++;
-                times.Sort();
-                row.Rate(times.Count==0?4000:times[times.Count/2]);
+                if(!reject)
+                {
+                    row.Web.AddRange(roundWeb);
+                    if(roundBulk.HasValue)row.Bulk.Add(roundBulk.Value);
+                    row.Retries+=roundRetries;
+                    row.Rate();
+                }
                 if(reject)
                 {
                     row.Veto=true;row.Finished=true;row.Points=0;
@@ -288,7 +344,7 @@ namespace SmartZapretHost
             {
                 using(net=new NetworkFingerprint())
                 {
-                    Log("AutoTune V2.4 · "+priority+" · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
+                    Log("AutoTune V2.5 · "+priority+" · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
                     Log("Маршрут проверки · "+net.RouteNames);
                     if(!String.IsNullOrEmpty(net.VirtualNames))Log("Виртуальные адаптеры · "+net.VirtualNames+
                         (net.VPN?" · маршрут через туннель":" · вне выбранных маршрутов теста"));
@@ -300,7 +356,7 @@ namespace SmartZapretHost
                     pinned=pinned||File.Exists(Winws2Adapter.Root("data/autotune-v2.pin"));
                     targets=LoadTargets();
                     var adapter=new Winws2Adapter(mode);
-                    string cacheKey=Winws2Adapter.Digest(net.Signature+"|v24|"+focus);
+                    string cacheKey=Winws2Adapter.Digest(net.Signature+"|v25|"+focus);
                     var cached=ProfileCache.Load(cacheKey);
                     if(cached!=null&&cached.Plan!=null&&adapter.Plans.ContainsKey(cached.Plan)&&
                         cached.Digest==Winws2Adapter.Digest(adapter.Plans[cached.Plan]))
@@ -320,11 +376,11 @@ namespace SmartZapretHost
                         if(!Lan(gateway)){gateway=null;Log("LAN INCONCLUSIVE · ICMP недоступен");}
                         Log("Baseline · "+(session.InitiallyRunning?"winws2 активен":"без winws2"));
                         baseline=true;
-                        int old=Evaluate(Winws2Adapter.Current);
+                        double old=Evaluate(Winws2Adapter.Current);
                         baseline=false;
                         Log("Baseline "+(old<0?"INCONCLUSIVE":old+"/100"));
                         if(pinned){Log(net.VPN?"VPN_ROUTE · подбор не запускался":"PINNED · только диагностика");}
-                        else if(old>=93){Log("KEEP · перевес +8 невозможен");}
+                        else if(old>92){Log("KEEP · перевес +8 невозможен");}
                         else
                         {
                             bool found=false;
@@ -335,7 +391,7 @@ namespace SmartZapretHost
                                 if(step!=null)step(adapter.Order.Count-pending.Count+1,adapter.Order.Count);
                                 Log("Проверка TCP · "+id);
                                 session.Switch(id);lastStarted=id;
-                                int points=Evaluate(id);
+                                double points=Evaluate(id);
                                 net.Verify();Check();adapter.Verify();
                                 pending.Remove(id);
                                 if(points<0){Log("REJECT "+id);continue;}
@@ -351,7 +407,7 @@ namespace SmartZapretHost
                                     lastStarted=null;Log("COMMITTED · "+id+" · только текущий сеанс");
                                 }
                                 else Log("PREVIEW · восстановление исходного состояния");
-                                try{new ProfileCache{Signature=cacheKey,Plan=id,Pin=Winws2Adapter.Pin,Score=points,
+                                try{new ProfileCache{Signature=cacheKey,Plan=id,Pin=Winws2Adapter.Pin,Score=(int)Math.Round(points),
                                     Digest=Winws2Adapter.Digest(adapter.Plans[id]),UtcTicks=DateTime.UtcNow.Ticks}.Save();}
                                 catch(Exception e){Log("CACHE_ERROR "+e.GetType().Name);}
                                 break;
