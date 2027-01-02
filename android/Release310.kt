@@ -21,7 +21,7 @@ internal object BypassGroups {
             }
             if(name==groups.keys.last() && android.os.Build.VERSION.SDK_INT>=33)
                 for(prefix in listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","fc00::/7","fe80::/10"))
-                    b.excludeRoute(IpPrefix(prefix))
+                    b.excludeRoute(IpPrefix(java.net.InetAddress.getByName(prefix.substringBefore('/')),prefix.substringAfter('/').toInt()))
         }
     }
 }
