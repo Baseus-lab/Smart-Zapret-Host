@@ -198,10 +198,10 @@ namespace SmartZapretHost
             {
                 using(net=new NetworkFingerprint())
                 {
-                    Log("AutoTune V2.2 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
+                    Log("AutoTune V2.3 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
                     Log("Маршрут проверки · "+net.RouteNames);
                     if(!String.IsNullOrEmpty(net.VirtualNames))Log("Виртуальные адаптеры · "+net.VirtualNames+
-                        (net.VPN?" · маршрут через туннель":" · вне проверяемых маршрутов"));
+                        (net.VPN?" · маршрут через туннель":" · вне выбранных маршрутов теста"));
                     if(net.VPN)
                     {
                         pinned=true; apply=false;
@@ -230,7 +230,7 @@ namespace SmartZapretHost
                         int old=Evaluate(Winws2Adapter.Current);
                         baseline=false;
                         Log("Baseline "+(old<0?"INCONCLUSIVE":old+"/100"));
-                        if(pinned){Log("PINNED · только диагностика");}
+                        if(pinned){Log(net.VPN?"VPN_ROUTE · подбор не запускался":"PINNED · только диагностика");}
                         else if(old>=93){Log("KEEP · перевес +8 невозможен");}
                         else
                         {

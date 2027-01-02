@@ -71,6 +71,16 @@ public static class Mock
         Assert(calls==1&&!fresh.prefer12,"no cert retry");
         fresh.WithRetry(delegate(bool compat){calls++;return new ProbeResult{ErrorCode="TLS_ERROR"};},()=>false,"budget");
         Assert(calls==2,"no budget");
+        var transition=System.Net.IPAddress.Parse("2001:0::1");
+        var type=System.Net.NetworkInformation.NetworkInterfaceType.Tunnel;
+        bool teredo=NetworkFingerprint.IsTeredo("Teredo Tunneling Pseudo-Interface",type,transition);
+        Assert(teredo && NetworkFingerprint.SkipTransition(true,teredo),"Ethernet plus Teredo");
+        Assert(!NetworkFingerprint.SkipTransition(false,teredo),"no direct IPv4 or VPN IPv4");
+        Assert(!NetworkFingerprint.IsTeredo("Teredo VPN",type,transition),"explicit VPN");
+        Assert(!NetworkFingerprint.IsTeredo("Teredo",type,System.Net.IPAddress.Parse("192.0.2.1")),"never exclude IPv4");
+        Assert(!NetworkFingerprint.IsTeredo("Teredo",System.Net.NetworkInformation.NetworkInterfaceType.Ethernet,transition),"name alone");
+        Assert(!NetworkFingerprint.IsTeredo("StealthSurf-7001",type,transition),"protect VPN v6");
+        Assert(!NetworkFingerprint.SkipTransition(true,false),"native IPv6");
         var a=new FakeAdapter{Active="original"};
         using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
         Assert(a.Active=="original"&&a.Restores==1,"idempotence");

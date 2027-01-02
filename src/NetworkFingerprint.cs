@@ -42,6 +42,16 @@ namespace SmartZapretHost
             return n.NetworkInterfaceType==NetworkInterfaceType.Tunnel ||
                 TunnelName(n.Name+" "+n.Description);
         }
+        internal static bool IsTeredo(string description,NetworkInterfaceType type,IPAddress address)
+        {
+            if(type!=NetworkInterfaceType.Tunnel || address==null ||
+               address.AddressFamily!=AddressFamily.InterNetworkV6 || TunnelName(description))return false;
+            return Regex.IsMatch(description,@"\bTeredo\b",RegexOptions.IgnoreCase);
+        }
+        internal static bool SkipTransition(bool direct4,bool soleTeredo6)
+        {return direct4 && soleTeredo6;}
+        static string Owners(NetworkInterface[] links)
+        {return links.Length==0?"—":String.Join(", ",links.Select(x=>x.Name));}
         static IPAddress Route(bool v6)
         {
             // UDP connect selects a source locally. No datagram is sent.
@@ -60,16 +70,24 @@ namespace SmartZapretHost
             var active=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
             var tunnels=active.Where(Virtual).ToArray();
             var links=active.Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(a)||u.Address.Equals(b))).OrderBy(n=>n.Id).ToArray();
-            vpn=UsesTunnel(links.Select(x=>x.Id),tunnels.Select(x=>x.Id));
-            names=String.Join(", ",tunnels.Select(x=>x.Name));
-            routeNames=String.Join(", ",links.Select(x=>x.Name));
-            if(links.Length==0)throw new InvalidOperationException("NO_ROUTE");
-            v4=a!=null;v6=b!=null;
+            var four=links.Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(a))).ToArray();
+            var six=links.Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(b))).ToArray();
+            if(links.Length==0 || (a!=null&&four.Length==0) || (b!=null&&six.Length==0))
+                throw new InvalidOperationException("NO_ROUTE");
+            bool skip6=SkipTransition(four.Length==1 && !Virtual(four[0]),
+                six.Length==1 && IsTeredo(six[0].Description,six[0].NetworkInterfaceType,b) && !TunnelName(six[0].Name));
+            var selected=skip6?four:links;
+            vpn=UsesTunnel(selected.Select(x=>x.Id),tunnels.Select(x=>x.Id));
+            names=Owners(tunnels);
+            if(tunnels.Length==0)names="";
+            routeNames="IPv4 · "+Owners(four)+" · IPv6 · "+Owners(six)+
+                (skip6?" · Teredo пропущен, проверяем только IPv4":"");
+            v4=four.Length>0;v6=six.Length>0&&!skip6;
             mobile=links.Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp||n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp2);
             desc=(mobile?"Mobile":links.Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)?"Wi-Fi":"Ethernet/other")+
                 (v4?" IPv4":"")+(v6?" IPv6":"")+(vpn?" VPN":"");
             string data=desc;
-            foreach(var n in links)
+            foreach(var n in selected)
             {
                 var p=n.GetIPProperties();
                 data+="|"+n.Id+"|"+String.Join(",",p.GatewayAddresses.Select(x=>x.Address.ToString()).OrderBy(x=>x));
@@ -86,7 +104,7 @@ namespace SmartZapretHost
                 }
             }
             sig=Hash(data);
-            return Hash(data+"|"+a+"|"+b);
+            return Hash(data+"|"+a+"|"+b+"|"+routeNames);
         }
         internal NetworkFingerprint()
         {

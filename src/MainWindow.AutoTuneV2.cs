@@ -13,7 +13,7 @@ namespace SmartZapretHost
         {
             if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke((Action)OpenAutoTuneV2);return;}
             if(_busy||_v2Open)return;
-            var w=new Window{Owner=this,Title="AutoTune V2.2 · TCP / TLS",Width=740,Height=550,MinWidth=540,MinHeight=400,
+            var w=new Window{Owner=this,Title="AutoTune V2.3 · TCP / TLS",Width=740,Height=550,MinWidth=540,MinHeight=400,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=UiTheme.BgBase};
             var panel=new DockPanel{Margin=new Thickness(18)};
             var top=new StackPanel();
