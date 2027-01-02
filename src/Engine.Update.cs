@@ -235,6 +235,7 @@ namespace SmartZapretHost
             {
                 if (!File.Exists(Path.Combine(extDir, file))) continue;
                 if (file.StartsWith("profiles\\", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(targetDir,file))) continue;
+                if (String.Equals(file, "shared\\probe-targets.json", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(targetDir, file))) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(backupDir, file)));
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(targetDir, file)));
                 sb.AppendLine("call :put \"" + file + "\"");

@@ -690,7 +690,7 @@ namespace SmartZapretHost
                 ReleaseUpdateInfo rel = await Engine.GetLatestReleaseAsync();
                 if (rel != null && !_allowClose)
                 {
-                    Dispatcher.BeginInvoke((Action)delegate
+                    await Dispatcher.BeginInvoke((Action)delegate
                     {
                         if (!_allowClose)
                         {

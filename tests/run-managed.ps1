@@ -14,7 +14,12 @@ try {
     $smoke = Join-Path $tmp 'ManagedSmoke.cs'
     Copy-Item 'tests\ManagedSmoke.cs.txt' $smoke
     $exe = Join-Path $tmp 'Check.exe'
-    & $csc /noconfig /nostdlib+ /langversion:5 /codepage:65001 /target:exe /platform:x64 /main:Mock "/out:$exe" @refs @sources $smoke
+    $resources = @()
+    foreach($res in $project.SelectNodes("//*[local-name()='EmbeddedResource']")){
+        $logical = $res.LogicalName
+        if($logical){ $resources += '/resource:'+$res.Include+','+$logical }
+    }
+    & $csc /noconfig /nostdlib+ /langversion:5 /codepage:65001 /target:exe /platform:x64 /main:Mock "/out:$exe" @resources @refs @sources $smoke
     if($LASTEXITCODE -ne 0){throw 'csc failed'}
     & $exe
     if($LASTEXITCODE -ne 0){throw 'mock checks failed'}

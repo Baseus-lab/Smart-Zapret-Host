@@ -2,7 +2,10 @@ name: AutoTune V2 Windows tests
 on:
   push:
     branches: [rc/v3.1.0]
-    paths: ['src/**','installer/**','build*.bat','tests/**','*.csproj','.github/workflows/autotune-v2.yml']
+    paths: ['src/**','installer/**','build*.bat','tests/**','shared/**','*.csproj','.github/workflows/autotune-v2.yml']
+  pull_request:
+    branches: [rc/v3.1.0]
+    paths: ['src/**','installer/**','build*.bat','tests/**','shared/**','*.csproj','.github/workflows/autotune-v2.yml']
 permissions:
   contents: read
 jobs:

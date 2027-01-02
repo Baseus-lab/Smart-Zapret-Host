@@ -149,6 +149,31 @@ public static class Mock
         Assert(!fast.Order.Contains("matrix/d1")&&std.Order.Contains("matrix/d1")&&deep.Order.Contains("matrix/fakeSeq"),"modes");
         Assert(deep.Plans.Values.All(x=>!x.Contains("udp")&&!x.Contains("50000")&&!x.Contains("65535")&&x.Contains("--hostlist-exclude=")&&x.Contains("--ipset-exclude=")),"scope");
         Assert(!deep.Order.Contains("matrix/retry")&&!deep.Order.Contains("matrix/window"),"CHECK");
+        string savedBase=Program.BaseDir;
+        string upgradeDir=Path.Combine(Path.GetTempPath(),"szh-upgrade-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(upgradeDir);
+            Program.BaseDir=upgradeDir;
+            Winws2Adapter.EnsureSharedFile("shared/catalog.json",Winws2Adapter.CatalogResource,Winws2Adapter.Pin);
+            Assert(File.Exists(Path.Combine(upgradeDir,"shared","catalog.json")),"restore catalog");
+            Assert(DiagnosticProbe.Hash(File.ReadAllBytes(Path.Combine(upgradeDir,"shared","catalog.json")))==Winws2Adapter.Pin,"restored catalog pin");
+            var restoredTargets=AutoTuneCoordinator.LoadTargets();
+            Assert(restoredTargets.Length>=7&&File.Exists(Path.Combine(upgradeDir,"shared","probe-targets.json")),"restore targets");
+            string customTargets=Path.Combine(upgradeDir,"shared","probe-targets.json");
+            File.WriteAllText(customTargets,"[]");
+            Winws2Adapter.EnsureSharedFile("shared/probe-targets.json",Winws2Adapter.TargetsResource,null);
+            Assert(File.ReadAllText(customTargets)=="[]","preserve user targets");
+            string badCatalog=Path.Combine(upgradeDir,"shared","catalog.json");
+            File.WriteAllText(badCatalog,"{}");
+            Winws2Adapter.EnsureSharedFile("shared/catalog.json",Winws2Adapter.CatalogResource,Winws2Adapter.Pin);
+            Assert(File.ReadAllText(badCatalog)=="{}","never overwrite tampered catalog");
+        }
+        finally
+        {
+            Program.BaseDir=savedBase;
+            try{if(Directory.Exists(upgradeDir))Directory.Delete(upgradeDir,true);}catch{}
+        }
         Console.WriteLine("PASS "+checks+" assertions, plans "+fast.Order.Count+"/"+std.Order.Count+"/"+deep.Order.Count);
     }
 }
