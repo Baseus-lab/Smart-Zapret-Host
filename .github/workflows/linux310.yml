@@ -1,0 +1,72 @@
+name: Linux 3.1.0
+on:
+  push:
+    branches: [rc/v3.1.0]
+    paths: ['linux/**','.github/workflows/linux310.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    if: github.repository == 'Baseus-lab/Smart-Zapret-Host'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hufrea/byedpi
+          ref: 078842b084853bc30f33eaaec7acc510cf67e560
+          path: engine
+          persist-credentials: false
+      - name: Build and verify V2
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends python3-tk xvfb xauth fonts-dejavu-core
+          git -C engine archive --prefix=byedpi-src/ HEAD | tar xf - -C linux
+          make -C engine
+          cd linux
+          cp ../engine/ciadpi .
+          cp ../engine/LICENSE BYEDPI-LICENSE
+          rustc --test score.rs -o /tmp/tests
+          /tmp/tests
+          rustc -O score.rs -o score
+          chmod +x smart-zapret-host *.sh
+          ./smart-zapret-host --version
+          /usr/bin/python3 -B -m unittest -v test_v2
+          xvfb-run -a /usr/bin/python3 -B -m unittest -v test_r5 test_color
+          export HOME=$(mktemp -d)
+          ./install.sh --local
+          "$HOME/.local/bin/smart-zapret-host" --version | grep '3.1.0 Linux'
+          cd "$HOME/.local/share/smart-zapret-host/3.1.0"
+          ./smart-zapret-host profiles
+          /usr/bin/python3 -B -c "import tune; assert tune.catalog()"
+          cd "$GITHUB_WORKSPACE"
+          tar czf Smart-Zapret-Host-3.1.0-linux-x86_64.tar.gz linux
+      - name: Arch x86-64 package and clean installation
+        run: |
+          set -euo pipefail
+          mkdir arch
+          cp linux/PKGBUILD arch/
+          cp -r linux arch/app
+          docker run --rm -v "$PWD/arch:/build" -w /build archlinux:base-devel bash -euc '
+            useradd -m builder
+            chown -R builder /build
+            su builder -c "makepkg --nodeps --noconfirm"
+            pacman -Qip *.pkg.tar.zst
+            pacman -Syu --noconfirm --needed python tk polkit nftables ca-certificates
+            pacman -U --noconfirm *.pkg.tar.zst
+            su builder -c "smart-zapret-host --version" | grep "3.1.0 Linux"
+            su builder -c "cd /usr/share/smart-zapret-host && python -B -m unittest test_v2 test_color test_r5"
+          '
+          cp arch/*.pkg.tar.zst .
+          sha256sum Smart-Zapret-Host-3.1.0-linux-x86_64.tar.gz *.pkg.tar.zst > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux310
+          path: |
+            Smart-Zapret-Host-3.1.0-linux-x86_64.tar.gz
+            *.pkg.tar.zst
+            SHA256SUMS-linux.txt

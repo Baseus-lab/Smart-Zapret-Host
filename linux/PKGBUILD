@@ -1,0 +1,20 @@
+pkgname=smart-zapret-host
+pkgver=3.1.0
+pkgrel=1
+pkgdesc='Smart Zapret Host Linux with AutoTune V2'
+arch=(x86_64)
+url=https://github.com/Baseus-lab/Smart-Zapret-Host
+license=('MIT' 'LicenseRef-ByeDPI')
+depends=(python tk polkit nftables ca-certificates glibc)
+optdepends=('python-pyqt6: Qt tray')
+options=(!strip !debug)
+package() {
+    cd "$startdir/app"
+    d="$pkgdir/usr/share/$pkgname"
+    install -d "$d" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
+    install -m644 *.py catalog.json score.rs README.md BYEDPI-LICENSE "$d/"
+    install -m755 score ciadpi smart-zapret-host "$d/"
+    ln -s /usr/share/smart-zapret-host/smart-zapret-host "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 BYEDPI-LICENSE "$pkgdir/usr/share/licenses/$pkgname/BYEDPI-LICENSE"
+    printf '%s\n' '[Desktop Entry]' Type=Application 'Name=Smart Zapret Host' 'Exec=/usr/bin/smart-zapret-host gui' 'Categories=Network;Utility;' > "$pkgdir/usr/share/applications/$pkgname.desktop"
+}

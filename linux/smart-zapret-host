@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+if ! command -v python3 >/dev/null 2>&1; then
+    echo 'Smart Zapret Host требует Python 3.8 или новее.' >&2
+    exit 2
+fi
+script_path="$0"
+if command -v readlink >/dev/null 2>&1; then
+    resolved=$(readlink -f "$script_path" 2>/dev/null || true)
+    if [ -n "$resolved" ]; then
+        script_path="$resolved"
+    fi
+fi
+app_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
+exec python3 -E -s -B "$app_dir/main.py" "$@"
