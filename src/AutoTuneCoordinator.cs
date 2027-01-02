@@ -162,7 +162,10 @@ namespace SmartZapretHost
         }
         internal static ProbeTarget[] LoadTargets()
         {
-            var a=new JavaScriptSerializer().Deserialize<ProbeTarget[]>(File.ReadAllText(Winws2Adapter.Root("shared/probe-targets.json")));
+            Winws2Adapter.EnsureSharedFile("shared/probe-targets.json",Winws2Adapter.TargetsResource,null);
+            string targetPath=Winws2Adapter.Root("shared/probe-targets.json");
+            if((File.GetAttributes(targetPath)&FileAttributes.ReparsePoint)!=0)throw new IOException("LINK "+targetPath);
+            var a=new JavaScriptSerializer().Deserialize<ProbeTarget[]>(File.ReadAllText(targetPath));
             if(a.Length>20||a.Any(t=>t.Address.Scheme!="https"||t.Address.Port!=443||t.Address.UserInfo!=""||
                 t.Address.HostNameType!=UriHostNameType.Dns||t.Payload!=(t.Group=="payload")||
                 t.Address.AbsoluteUri.Length>1024||String.IsNullOrEmpty(t.Id)))throw new InvalidDataException("TARGET_CONFIG");

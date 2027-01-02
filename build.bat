@@ -66,6 +66,8 @@ if not exist "%ROOT%lists\list-exclude.txt" goto :missing_runtime
 if not exist "%ROOT%lists\list-general.txt" goto :missing_runtime
 if not exist "%ROOT%lists\list-google.txt" goto :missing_runtime
 if not exist "%ROOT%profiles\The Isle Evrima (Sferum + MultiSplit).txt" goto :missing_runtime
+if not exist "%ROOT%shared\catalog.json" goto :missing_runtime
+if not exist "%ROOT%shared\probe-targets.json" goto :missing_runtime
 
 rem User-maintained lists are optional and may start empty.
 if not exist "%ROOT%lists\ipset-exclude-user.txt" type nul > "%ROOT%lists\ipset-exclude-user.txt"
@@ -80,7 +82,7 @@ echo Compiler: "%CSC%"
 echo Reference pack: "%REF_DIR%"
 echo Output (temporary): "%TEMP_OUT%"
 echo.
-"%CSC%" /noconfig /nologo /target:winexe /platform:x64 /codepage:65001 /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\AutoTuneContract.cs" "%ROOT%src\DiagnosticProbe.cs" "%ROOT%src\NetworkFingerprint.cs" "%ROOT%src\ProfileCache.cs" "%ROOT%src\Winws2Adapter.cs" "%ROOT%src\RollbackManager.cs" "%ROOT%src\ManagedAutoTuneBackend.cs" "%ROOT%src\AutoTuneCoordinator.cs" "%ROOT%src\MainWindow.AutoTuneV2.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
+"%CSC%" /noconfig /nologo /target:winexe /platform:x64 /codepage:65001 /langversion:5 /nostdlib+ /out:"%TEMP_OUT%" /win32icon:"%ROOT%src\app.ico" /win32manifest:"%ROOT%src\app.manifest" /resource:"%ROOT%shared\catalog.json",SmartZapretHost.shared.catalog.json /resource:"%ROOT%shared\probe-targets.json",SmartZapretHost.shared.probe-targets.json /reference:"%REF_DIR%\mscorlib.dll" /reference:"%REF_DIR%\System.dll" /reference:"%REF_DIR%\System.Core.dll" /reference:"%REF_DIR%\System.Drawing.dll" /reference:"%REF_DIR%\System.Windows.Forms.dll" /reference:"%REF_DIR%\System.Web.Extensions.dll" /reference:"%REF_DIR%\WindowsBase.dll" /reference:"%REF_DIR%\PresentationCore.dll" /reference:"%REF_DIR%\PresentationFramework.dll" /reference:"%REF_DIR%\System.Xaml.dll" "%ROOT%src\Program.cs" "%ROOT%src\Models.cs" "%ROOT%src\Engine.cs" "%ROOT%src\AutoTuneContract.cs" "%ROOT%src\DiagnosticProbe.cs" "%ROOT%src\NetworkFingerprint.cs" "%ROOT%src\ProfileCache.cs" "%ROOT%src\Winws2Adapter.cs" "%ROOT%src\RollbackManager.cs" "%ROOT%src\ManagedAutoTuneBackend.cs" "%ROOT%src\AutoTuneCoordinator.cs" "%ROOT%src\MainWindow.AutoTuneV2.cs" "%ROOT%src\Engine.Update.cs" "%ROOT%src\Win11Glass.cs" "%ROOT%src\UiKit.cs" "%ROOT%src\MainWindow.cs" "%ROOT%src\MainWindow.Pages.cs" "%ROOT%src\MainWindow.Network.cs" "%ROOT%src\MainWindow.Tray.cs" "%ROOT%src\TrayStyle.cs"
 if errorlevel 1 goto :build_failed
 if not exist "%TEMP_OUT%" goto :output_missing
 

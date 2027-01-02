@@ -30,15 +30,70 @@ namespace SmartZapretHost
         {
             return Digest(String.Join("|",Lists.Select(n=>File.Exists(Root("lists/"+n))?Digest(Read(Root("lists/"+n))):"-")));
         }
-        internal sealed class Impl {public string status; public string[] argv,init;}
-        internal sealed class Recipe {public string scope; public int risk; public Dictionary<string,Impl> implementations;}
-        internal sealed class Group {public string[] candidates;}
+        internal sealed class Impl
+        {
+            public string status { get; set; }
+            public string[] argv { get; set; }
+            public string[] init { get; set; }
+        }
+        internal sealed class Recipe
+        {
+            public string scope { get; set; }
+            public int risk { get; set; }
+            public Dictionary<string,Impl> implementations { get; set; }
+        }
+        internal sealed class Group
+        {
+            public string[] candidates { get; set; }
+        }
         internal sealed class Catalog
         {
-            public Dictionary<string,string> lua_sha256;
-            public Dictionary<string,Recipe> recipes;
-            public Dictionary<string,Group> groups;
-            public Dictionary<string,string[]> @base;
+            public Dictionary<string,string> lua_sha256 { get; set; }
+            public Dictionary<string,Recipe> recipes { get; set; }
+            public Dictionary<string,Group> groups { get; set; }
+            public Dictionary<string,string[]> @base { get; set; }
+        }
+        internal const string CatalogResource="SmartZapretHost.shared.catalog.json";
+        internal const string TargetsResource="SmartZapretHost.shared.probe-targets.json";
+        internal static void EnsureSharedFile(string relativePath,string resourceName,string expectedSha256)
+        {
+            string path=Root(relativePath.Replace('/',Path.DirectorySeparatorChar));
+            string dir=Path.GetDirectoryName(path);
+            if(Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("LINK "+dir);
+            if(File.Exists(path))
+            {
+                if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+                    throw new IOException("LINK "+path);
+                return;
+            }
+            using(Stream stream=typeof(Winws2Adapter).Assembly.GetManifestResourceStream(resourceName))
+            {
+                if(stream==null)return;
+                byte[] data;
+                using(var ms=new MemoryStream())
+                {
+                    stream.CopyTo(ms);
+                    data=ms.ToArray();
+                }
+                if(!String.IsNullOrEmpty(expectedSha256)&&DiagnosticProbe.Hash(data)!=expectedSha256)
+                    throw new InvalidDataException("EMBEDDED_PIN "+relativePath);
+                Directory.CreateDirectory(dir);
+                string tmp=Path.Combine(dir,".tmp-"+Guid.NewGuid().ToString("N"));
+                try
+                {
+                    File.WriteAllBytes(tmp,data);
+                    if(!File.Exists(path))File.Move(tmp,path);
+                }
+                catch(IOException)
+                {
+                    if(!File.Exists(path))throw;
+                }
+                finally
+                {
+                    if(File.Exists(tmp))try{File.Delete(tmp);}catch{}
+                }
+            }
         }
         static readonly string[] Init={"blobs","zapret-lib","zapret-antidpi"};
         static readonly Dictionary<string,string> Extras=new Dictionary<string,string>{
@@ -46,7 +101,10 @@ namespace SmartZapretHost
         const string LuaPrefix="--lua-init=@%LUA%";
         static Catalog Check()
         {
-            byte[] raw=File.ReadAllBytes(Root("shared/catalog.json"));
+            EnsureSharedFile("shared/catalog.json",CatalogResource,Pin);
+            string catalogPath=Root("shared/catalog.json");
+            if((File.GetAttributes(catalogPath)&FileAttributes.ReparsePoint)!=0)throw new IOException("LINK "+catalogPath);
+            byte[] raw=File.ReadAllBytes(catalogPath);
             if(DiagnosticProbe.Hash(raw)!=Pin)throw new InvalidDataException("CATALOG_PIN");
             var c=new JavaScriptSerializer().Deserialize<Catalog>(Encoding.UTF8.GetString(raw));
             if(!c.@base["winws2"].SequenceEqual(Init.Select(n=>LuaPrefix+n+".lua")))throw new InvalidDataException("INIT");

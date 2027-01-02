@@ -16,8 +16,11 @@ namespace SmartZapretHost
 {
     internal sealed class ProbeTarget
     {
-        public string Id, Url, Group, Sha256;
-        public bool Payload;
+        public string Id { get; set; }
+        public string Url { get; set; }
+        public string Group { get; set; }
+        public string Sha256 { get; set; }
+        public bool Payload { get; set; }
         public Uri Address { get { return new Uri(Url); } }
     }
 

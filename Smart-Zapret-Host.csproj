@@ -53,6 +53,14 @@
     <Compile Include="src\TrayStyle.cs" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="shared\catalog.json">
+      <LogicalName>SmartZapretHost.shared.catalog.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="shared\probe-targets.json">
+      <LogicalName>SmartZapretHost.shared.probe-targets.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="bin\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -63,6 +71,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="profiles\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="shared\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="README.md">

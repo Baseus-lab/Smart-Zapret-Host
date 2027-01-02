@@ -167,7 +167,7 @@ namespace SmartZapretHost
                     });
                 }
                 catch { }
-                Dispatcher.BeginInvoke((Action)delegate
+                await Dispatcher.BeginInvoke((Action)delegate
                 {
                     _allowClose = true;
                     if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
