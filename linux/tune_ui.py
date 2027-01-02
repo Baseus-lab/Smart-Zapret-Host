@@ -136,9 +136,9 @@ def show(panel):
     def release(event):
         if event.widget is w:
             stop.set()
-            w.deletefilehandler(rx)
+            w.tk.deletefilehandler(rx)
             rx.close()
             tx.close()
     w.protocol('WM_DELETE_WINDOW',close)
     w.bind('<Destroy>',release,add='+')
-    w.createfilehandler(rx,tk.READABLE,drain)
+    w.tk.createfilehandler(rx,tk.READABLE,drain)

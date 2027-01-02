@@ -26,6 +26,26 @@ class Integration(unittest.TestCase):
                 tune_ui.show(p)
                 root.update()
                 self.assertTrue(p.tune_win.winfo_exists())
+                import time,tempfile
+                def walk(widget):
+                    yield widget
+                    for child in widget.winfo_children():
+                        yield from walk(child)
+                def fake(mode,stop,emit):
+                    emit('▶ direct')
+                    emit('cf IPv4 · OK 262144 Б 1/2/3/4/5/6/7/8 · 8 мс')
+                    emit('Рекомендация · demo · 83/100')
+                with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,XDG_CONFIG_HOME=d),patch.object(tune,'tune',fake):
+                    next(b for b in walk(p.tune_win) if isinstance(b,tk.Button) and b.cget('text')=='Подобрать').invoke()
+                    end=time.monotonic()+3
+                    while p.tune_busy and time.monotonic()<end:
+                        root.update()
+                        time.sleep(.01)
+                    self.assertFalse(p.tune_busy)
+                    self.assertIn("83/100",tune_ui.history()[0]["summary"])
+                    p.choose("reduce_motion",True)
+                    p.choose("accent","#112233")
+                    self.assertIsNone(p.timer)
                 p.quit_app()
                 self.assertTrue(p.tune_stop.is_set())
         finally:
