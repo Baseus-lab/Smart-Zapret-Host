@@ -574,7 +574,9 @@ class MainActivity : Activity() {
             setOnClickListener {
                 tab = 1
                 page(true)
-                handler.postDelayed({ startAutoPickFlow() }, 240)
+                this@MainActivity.handler.postDelayed({
+                    if (!isDestroyed && !isFinishing && tab == 1) startAutoPickFlow()
+                }, 240)
             }
         }, height = 42, weight = 1f)
         stratBtns.add(text("Выбрать Alt", 13, accent, true).apply {
@@ -628,7 +630,9 @@ class MainActivity : Activity() {
             setOnClickListener {
                 tab = 1
                 page(true)
-                handler.postDelayed({ runDiagnostics() }, 240)
+                this@MainActivity.handler.postDelayed({
+                    if (!isDestroyed && !isFinishing && tab == 1) runDiagnostics()
+                }, 240)
             }
         }, 12, 48)
         root.add(text("Локальный VPN работает на устройстве без внешнего сервера и не скрывает IP.", 12, dim), 10)
