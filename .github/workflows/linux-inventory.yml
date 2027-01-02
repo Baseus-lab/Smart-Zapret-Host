@@ -1,0 +1,33 @@
+name: Linux stable package inventory
+on:
+  push:
+    branches: [publish/linux-r5]
+    paths: [.github/workflows/linux-inventory.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect public Linux archives without executing their contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v2.9.7 -R "$GITHUB_REPOSITORY" -p '*linux.tar.gz' -p '*.pkg.tar.zst'
+          sha256sum *
+          for file in *; do tar tf "$file" | head -150; done
+          tar xOf *.zst .PKGINFO || true
+          mkdir source
+          python3 - <<'PY'
+          import tarfile,glob,pathlib
+          with tarfile.open(glob.glob('*.tar.gz')[0]) as t:
+              for m in t:
+                  n=pathlib.Path(m.name).name
+                  if m.isfile() and m.size<500000 and (n.endswith(('.py','.sh','.rs','.md','.json')) or n=='smart-zapret-host'):
+                      pathlib.Path('source',n).write_bytes(t.extractfile(m).read())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory
+          path: source
