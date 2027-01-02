@@ -33,6 +33,9 @@ namespace SmartZapretHost
         string gateway;
         int stallCount,completedPayloads;
         bool baseline;
+        readonly Dictionary<string,string> controls=new Dictionary<string,string>();
+        internal static bool Selected(Dictionary<string,string> map,string group,string id)
+        {return !map.ContainsKey(group)||map[group]==id;}
         string lastStarted;
         string fixedObject;
         internal AutoTuneCoordinator(Action<string> log){progress=log;}
@@ -60,11 +63,26 @@ namespace SmartZapretHost
             session.Token.ThrowIfCancellationRequested();
             if(budget.Remaining<100||budget.Left<16384)throw new InvalidOperationException("BUDGET");
         }
+        internal static bool Retry(string code)
+        {
+            return code=="TCP_RST"||code=="TCP_TIMEOUT"||code=="TLS_ERROR"||code=="TLS_TIMEOUT";
+        }
         ProbeResult Probe(string id,ProbeTarget t,string family)
+        {
+            var r=Attempt(id,t,family,false);
+            if(!t.Payload && Retry(r.ErrorCode) && budget.Remaining>1800)
+            {
+                bool tls=r.ErrorCode=="TLS_ERROR" || r.ErrorCode=="TLS_TIMEOUT";
+                Log("Повтор · "+t.Address.Host+(tls?" · TLS 1.2":" · системный TLS"));
+                r=Attempt(id,t,family,tls);
+            }
+            return r;
+        }
+        ProbeResult Attempt(string id,ProbeTarget t,string family,bool tls12)
         {
             Check();
             var q=new ProbeRequest{RunId=run,Version=1,NetworkEpoch=net.Epoch,Group=t.Group,RecipeId=id,
-                Family=family,TargetId=t.Id,CatalogSha256=Winws2Adapter.Pin,Stack="schannel",
+                Family=family,TargetId=t.Id,CatalogSha256=Winws2Adapter.Pin,Stack=tls12?"schannel12":"schannel",
                 BudgetMs=Math.Min(budget.Remaining,t.Payload?(net.Mobile?18000:12000):5000)};
             var r=session.ProbeAsync(q,session.Token).GetAwaiter().GetResult();
             string result=r.ErrorCode??("HTTP "+r.HttpStatus);
@@ -78,7 +96,8 @@ namespace SmartZapretHost
                     int n;stalls.TryGetValue(k,out n);stalls[k]=n+1;stallCount++;
                 }
             }
-            Log("  "+family+" "+t.Id+" "+result+" TCP/TLS/TTFB "+r.ConnectMs+"/"+r.TlsMs+"/"+r.TtfbMs);
+            Log("  "+family+" "+t.Id+" "+t.Address.Host+" "+result+
+                (String.IsNullOrEmpty(r.ErrorDetail)?"":" ["+r.ErrorDetail+"]")+(r.TlsMs.HasValue?" "+r.Stack:"")+" TCP/TLS/TTFB "+r.ConnectMs+"/"+r.TlsMs+"/"+r.TtfbMs);
             Check();
             return r;
         }
@@ -91,6 +110,8 @@ namespace SmartZapretHost
             if(gateway!=null&&!Lan(gateway)&&!Lan(gateway)){reject=true;Log("LAN_REGRESSION");return false;}
             foreach(var t in targets.OrderBy(x=>x.Payload?2:x.Group=="ru"||x.Group=="game"?0:1))
             {
+                bool control=t.Group=="ru"||t.Group=="game";
+                if(control&&!Selected(controls,t.Group,t.Id))continue;
                 if(t.Payload&&fixedObject!=null&&t.Id!=fixedObject)continue;
                 bool success=false;
                 foreach(string family in new[]{"ipv4","ipv6"})
@@ -109,13 +130,23 @@ namespace SmartZapretHost
                         Log("REJECT "+key+" "+r.ErrorCode);reject=true;return false;
                     }
                 }
+                if(control)
+                {
+                    if(success)
+                    {
+                        if(!controls.ContainsKey(t.Group))Log("Контроль "+t.Group+" · "+t.Address.Host);
+                        controls[t.Group]=t.Id;
+                    }
+                    else if(controls.ContainsKey(t.Group)){reject=true;return false;}
+                    else Log("Нет ответа · "+t.Address.Host+" · продолжаем диагностику");
+                    continue;
+                }
                 if(t.Payload)
                 {
                     if(success){if(baseline)fixedObject=t.Id;return ok;}
                 }
                 else if(!success)
                 {
-                    if(t.Group=="ru"||t.Group=="game"){reject=true;return false;}
                     ok=false;
                 }
             }
@@ -130,7 +161,10 @@ namespace SmartZapretHost
                 Check();
                 Log(id+" · "+i+"/3");
                 bool reject;
-                if(Round(id,times,out reject))hits++;
+                bool passed=Round(id,times,out reject);
+                if(baseline && !reject && (!controls.ContainsKey("ru")||!controls.ContainsKey("game")))
+                    throw new InvalidOperationException("BASELINE_CONTROL_FAILED · нет контроля "+(!controls.ContainsKey("ru")?"ru ":"")+(!controls.ContainsKey("game")?"game":""));
+                if(passed)hits++;
                 if(reject)
                 {
                     if(baseline)throw new InvalidOperationException("BASELINE_CONTROL_FAILED");
@@ -154,7 +188,10 @@ namespace SmartZapretHost
             {
                 using(net=new NetworkFingerprint())
                 {
-                    Log("AutoTune V2 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
+                    Log("AutoTune V2.1 · "+mode+" · "+net.Description+" · epoch "+net.Epoch);
+                    Log("Маршрут проверки · "+net.RouteNames);
+                    if(!String.IsNullOrEmpty(net.VirtualNames))Log("Виртуальные адаптеры · "+net.VirtualNames+
+                        (net.VPN?" · маршрут через туннель":" · вне проверяемых маршрутов"));
                     if(net.VPN)throw new InvalidOperationException("VPN_CONFLICT");
                     pinned=pinned||File.Exists(Winws2Adapter.Root("data/autotune-v2.pin"));
                     targets=LoadTargets();

@@ -25,8 +25,18 @@
     "Group": "ru"
   },
   {
+    "Id": "ru_backup",
+    "Url": "https://www.mail.ru/",
+    "Group": "ru"
+  },
+  {
     "Id": "steam",
     "Url": "https://store.steampowered.com/",
+    "Group": "game"
+  },
+  {
+    "Id": "steam_backup",
+    "Url": "https://www.epicgames.com/",
     "Group": "game"
   },
   {

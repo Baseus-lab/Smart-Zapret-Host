@@ -88,6 +88,20 @@ namespace SmartZapretHost
             }
             throw new InvalidDataException("HEADERS");
         }
+        internal static string Details(Exception e,string policy)
+        {
+            var b=new StringBuilder(policy??"");
+            for(int i=0;e!=null && i<5;i++,e=e.InnerException)
+            {
+                if(b.Length>0)b.Append(" / ");
+                b.Append(e.GetType().Name).Append(" 0x").Append(e.HResult.ToString("X8"));
+                var native=e as System.ComponentModel.Win32Exception;
+                if(native!=null)b.Append(" native=0x").Append(native.NativeErrorCode.ToString("X8"));
+                var socket=e as SocketException;
+                if(socket!=null)b.Append(" ").Append(socket.SocketErrorCode);
+            }
+            return b.ToString(0,Math.Min(256,b.Length));
+        }
         static void Fail(ProbeResult r,string code)
         { r.Status="FAIL"; r.ErrorCode=code; }
 
@@ -127,9 +141,12 @@ namespace SmartZapretHost
                 using(var ssl=new SslStream(new MeteredStream(client.GetStream(),budget),false,
                     delegate(object sender,System.Security.Cryptography.X509Certificates.X509Certificate cert,
                         System.Security.Cryptography.X509Certificates.X509Chain chain,SslPolicyErrors errors)
-                    { r.CertificateOk=errors==SslPolicyErrors.None; return r.CertificateOk==true; }))
+                    { r.CertificateOk=errors==SslPolicyErrors.None; if(errors!=SslPolicyErrors.None) r.ErrorDetail=errors.ToString();
+                      return r.CertificateOk==true; }))
                 {
-                    ssl.AuthenticateAsClient(u.IdnHost,null,SslProtocols.None,true);
+                    var protocols=q.Stack=="schannel12"?SslProtocols.Tls12:SslProtocols.None;
+                    ssl.AuthenticateAsClient(u.IdnHost,new System.Security.Cryptography.X509Certificates.X509CertificateCollection(),protocols,true);
+                    r.Stack=ssl.SslProtocol.ToString();
                     r.TlsMs=(int)clock.ElapsedMilliseconds-start;
                     r.Stage="HTTP";
                     string path=u.PathAndQuery;
@@ -209,7 +226,7 @@ namespace SmartZapretHost
                 var sock=root as SocketException;
                 int gap=last<0?0:(int)clock.ElapsedMilliseconds-last;
                 r.MaxIdleMs=Math.Max(r.MaxIdleMs.Value,gap);
-                r.ErrorDetail=root.GetType().Name+(sock==null?"":" "+sock.SocketErrorCode);
+                r.ErrorDetail=Details(e,r.ErrorDetail);
                 bool timed=fired!=0||root is TimeoutException||(sock!=null&&sock.SocketErrorCode==SocketError.TimedOut);
                 if(r.CertificateOk==false)Fail(r,"CERT_ERROR");
                 else if(root.Message=="BUDGET"||budget.Left==0)Fail(r,"BUDGET");

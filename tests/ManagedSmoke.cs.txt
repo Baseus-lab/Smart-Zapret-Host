@@ -40,6 +40,20 @@ public static class Mock
         Assert(DiagnosticProbe.HttpOk(404,false)&&DiagnosticProbe.HttpOk(405,false),"web");
         Assert(!DiagnosticProbe.HttpOk(404,true)&&!DiagnosticProbe.HttpOk(405,true)&&!DiagnosticProbe.HttpOk(302,true),"payload");
         Assert(!NetworkFingerprint.Public(System.Net.IPAddress.Parse("192.168.0.1"))&&!NetworkFingerprint.Public(System.Net.IPAddress.IPv6Loopback),"LAN");
+        Assert(NetworkFingerprint.TunnelName("Famatech Radmin VPN Ethernet Adapter"),"Radmin label");
+        Assert(!NetworkFingerprint.UsesTunnel(new[]{"Ethernet"},new[]{"Radmin VPN"}),"LAN Radmin");
+        Assert(NetworkFingerprint.UsesTunnel(new[]{"Ethernet","Radmin VPN"},new[]{"Radmin VPN"}),"VPN route v6");
+        Assert(!NetworkFingerprint.TunnelName("Realtek PCIe 2.5GbE Family Controller"),"physical");
+        Assert(AutoTuneCoordinator.Retry("TLS_ERROR")&&AutoTuneCoordinator.Retry("TLS_TIMEOUT"),"retry");
+        Assert(!AutoTuneCoordinator.Retry("CERT_ERROR")&&!AutoTuneCoordinator.Retry("CANCELLED"),"no retry");
+        var selected=new System.Collections.Generic.Dictionary<string,string>();
+        Assert(AutoTuneCoordinator.Selected(selected,"ru","ru_backup"),"allow fallback");
+        selected["ru"]="ru_backup";
+        Assert(!AutoTuneCoordinator.Selected(selected,"ru","ru")&&AutoTuneCoordinator.Selected(selected,"ru","ru_backup"),"freeze reference");
+        var detail=DiagnosticProbe.Details(new IOException("private",new System.ComponentModel.Win32Exception(123)),null);
+        Assert(detail.Contains("native=0x0000007B")&&!detail.Contains("private"),"redacted detail");
+        Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="ru")==2,"RU backup");
+        Assert(AutoTuneCoordinator.LoadTargets().Count(x=>x.Group=="game")==2,"game backup");
         var a=new FakeAdapter{Active="original"};
         using(var tx=a.Begin()){a.Active="test";tx.Dispose();}
         Assert(a.Active=="original"&&a.Restores==1,"idempotence");

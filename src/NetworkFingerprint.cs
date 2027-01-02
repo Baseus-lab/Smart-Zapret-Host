@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -16,7 +17,13 @@ namespace SmartZapretHost
         readonly Timer poll;
         internal readonly long Epoch=Interlocked.Increment(ref serial);
         internal readonly string Signature, Description;
-        internal string Gateway;
+        internal string Gateway, VirtualNames, RouteNames;
+        internal static bool TunnelName(string label)
+        {
+            return Regex.IsMatch(label,@"vpn|wintun|wireguard|openvpn|tailscale|zerotier|\btap\b|amnezia|hiddify|hamachi",RegexOptions.IgnoreCase);
+        }
+        internal static bool UsesTunnel(IEnumerable<string> owners,IEnumerable<string> tunnels)
+        {return owners.Intersect(tunnels).Any();}
         internal readonly bool Mobile, VPN, V4, V6;
         readonly string identity;
         internal CancellationToken Token { get {return changed.Token;} }
@@ -33,7 +40,7 @@ namespace SmartZapretHost
         static bool Virtual(NetworkInterface n)
         {
             return n.NetworkInterfaceType==NetworkInterfaceType.Tunnel ||
-                Regex.IsMatch(n.Name+" "+n.Description,@"vpn|wintun|wireguard|openvpn|tailscale|zerotier|\btap\b|amnezia|hiddify",RegexOptions.IgnoreCase);
+                TunnelName(n.Name+" "+n.Description);
         }
         static IPAddress Route(bool v6)
         {
@@ -47,12 +54,15 @@ namespace SmartZapretHost
                 }
             }catch(SocketException){return null;}
         }
-        static string Read(out bool mobile,out bool vpn,out bool v4,out bool v6,out string desc,out string sig)
+        static string Read(out bool mobile,out bool vpn,out bool v4,out bool v6,out string desc,out string sig,out string names,out string routeNames)
         {
             var a=Route(false); var b=Route(true);
             var active=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
-            vpn=active.Any(Virtual);
+            var tunnels=active.Where(Virtual).ToArray();
             var links=active.Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(a)||u.Address.Equals(b))).OrderBy(n=>n.Id).ToArray();
+            vpn=UsesTunnel(links.Select(x=>x.Id),tunnels.Select(x=>x.Id));
+            names=String.Join(", ",tunnels.Select(x=>x.Name));
+            routeNames=String.Join(", ",links.Select(x=>x.Name));
             if(links.Length==0)throw new InvalidOperationException("NO_ROUTE");
             v4=a!=null;v6=b!=null;
             mobile=links.Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp||n.NetworkInterfaceType==NetworkInterfaceType.Wwanpp2);
@@ -80,7 +90,7 @@ namespace SmartZapretHost
         }
         internal NetworkFingerprint()
         {
-            identity=Read(out Mobile,out VPN,out V4,out V6,out Description,out Signature);
+            identity=Read(out Mobile,out VPN,out V4,out V6,out Description,out Signature,out VirtualNames,out RouteNames);
             var route=Route(false)??Route(true);
             Gateway=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(route))).SelectMany(n=>n.GetIPProperties().GatewayAddresses).Select(g=>g.Address.ToString()).FirstOrDefault();
             NetworkChange.NetworkAddressChanged+=AddressChanged;
@@ -94,8 +104,8 @@ namespace SmartZapretHost
         {
             try
             {
-                bool m,v,a,b;string d,s;
-                if(Read(out m,out v,out a,out b,out d,out s)!=identity)Invalidate();
+                bool m,v,a,b;string d,s,names,owners;
+                if(Read(out m,out v,out a,out b,out d,out s,out names,out owners)!=identity)Invalidate();
             }catch{Invalidate();}
         }
         public void Dispose()

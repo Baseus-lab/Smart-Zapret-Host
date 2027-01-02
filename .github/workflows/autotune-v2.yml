@@ -1,7 +1,7 @@
 name: AutoTune V2 Windows tests
 on:
   push:
-    branches: [windows/autotune-v2-preview]
+    branches: [windows/autotune-v2-1]
 permissions:
   contents: read
 jobs:
@@ -27,17 +27,24 @@ jobs:
             $exe=Get-ChildItem "_runtime/$($z.BaseName)" -Filter winws2.exe -Recurse | Select-Object -First 1
             if ($exe) {
               New-Item bin -ItemType Directory -Force | Out-Null
-              Copy-Item "$($exe.DirectoryName)/winws2.exe","$($exe.DirectoryName)/WinDivert.dll" bin/
+              Copy-Item "$($exe.DirectoryName)/*" bin/ -Recurse -Force
               break
             }
           }
       - shell: cmd
         run: call build.bat <nul
       - run: ./tests/run-managed.ps1
+      - name: Portable package
+        run: |
+          New-Item -ItemType Directory -Path portable | Out-Null
+          Copy-Item Smart-Zapret-Host.exe,bin,lua,lists,profiles,shared,README.md,THIRD_PARTY_NOTICES.md portable/ -Recurse
+          foreach ($n in "winws2.exe","WinDivert.dll","WinDivert64.sys","cygwin1.dll") {
+            if (!(Test-Path "portable/bin/$n")) { throw $n }
+          }
+          Compress-Archive -Path portable/* -DestinationPath Smart-Zapret-Windows-AutoTune-V2.1-x64.zip
+          Get-FileHash Smart-Zapret-Windows-AutoTune-V2.1-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoTune-V2-test-only
+          name: AutoTune-V2-1
           retention-days: 7
-          path: |
-            Smart-Zapret-Host.exe
-            shared/
+          path: Smart-Zapret-Windows-AutoTune-V2.1-x64.zip
