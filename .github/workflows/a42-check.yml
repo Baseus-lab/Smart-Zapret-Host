@@ -1,0 +1,71 @@
+name: Recheck signed A42 on Android 15
+on:
+  push:
+    branches: [android/rust-2.9.7-42]
+    paths: ['.github/workflows/a42-check.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 53312544532
+          name: android-build
+          github-token: ${{ github.token }}
+      - name: Confirm build and use visible button text after layout settles
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("android-check/preview.py")
+          s=p.read_text().replace('    tap("Подключить")','    time.sleep(3)\n    tap("Подключить")')
+          s=s.replace('for n in view:\n                if key.casefold()', 'for n in sorted(view,key=lambda item: 0 if item.get("text")==key else 1):\n                if key.casefold()')
+          p.write_text(s)
+          PY
+      - name: Boot an isolated Android 15 phone with the SDK
+        timeout-minutes: 12
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chown "$(id -un)" /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test35 --package "$image" --device pixel_6 --force
+          if [ ! -f "$ANDROID_AVD_HOME/test35.ini" ]; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test35.ini -print -quit)
+            test -n "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          adb start-server
+          emulator -avd test35 -port 5554 -accel on -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$RUNNER_TEMP/phone.log" 2>&1 &
+          pid=$!
+          trap 'tail -40 "$RUNNER_TEMP/phone.log"; adb -s emulator-5554 emu kill || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep '^1'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 android-check/preview.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: screens
+          if-no-files-found: warn
