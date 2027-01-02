@@ -637,7 +637,7 @@ namespace SmartZapretHost
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,
                 AllowsTransparency = true,
-                PopupAnimation = PopupAnimation.Fade,
+                PopupAnimation = SystemParameters.ClientAreaAnimation ? PopupAnimation.Fade : PopupAnimation.None,
                 Child = popBorder
             };
             _popup.Opened += delegate
@@ -690,7 +690,7 @@ namespace SmartZapretHost
 
         private void AnimateArrow(double angle)
         {
-            DoubleAnimation rot = new DoubleAnimation(angle, TimeSpan.FromMilliseconds(180));
+            DoubleAnimation rot = new DoubleAnimation(angle, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 180 : 0));
             rot.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             _arrowRot.BeginAnimation(RotateTransform.AngleProperty, rot);
         }
@@ -785,6 +785,8 @@ namespace SmartZapretHost
             _timer = new DispatcherTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(28); // ~35 FPS smooth & ultra-light
             _timer.Tick += OnTick;
+            Unloaded+=delegate{Pause();};
+            IsVisibleChanged+=delegate{if(IsVisible)Resume();else Pause();};
 
             SizeChanged += delegate
             {
@@ -801,7 +803,7 @@ namespace SmartZapretHost
             {
                 if (_flakes.Count == 0 && ActualWidth > 40 && ActualHeight > 40)
                     InitFlakes();
-                if (!_timer.IsEnabled) _timer.Start();
+                Resume();
             }
             else _timer.Stop();
         }
@@ -810,7 +812,7 @@ namespace SmartZapretHost
 
         public void Resume()
         {
-            if (_enabled && !_timer.IsEnabled) _timer.Start();
+            if (_enabled && IsVisible && SystemParameters.ClientAreaAnimation && !_timer.IsEnabled) _timer.Start();
         }
 
         private void InitFlakes()
@@ -1073,7 +1075,7 @@ namespace SmartZapretHost
         public static void AnimateScale(ScaleTransform st, double target, int ms)
         {
             if (st == null) return;
-            DoubleAnimation anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(ms));
+            DoubleAnimation anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? ms : 0));
             anim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             st.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
             st.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
@@ -1268,11 +1270,11 @@ namespace SmartZapretHost
             element.RenderTransform = tt;
             element.Opacity = 0;
 
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260));
+            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210));
             fade.BeginTime = TimeSpan.FromMilliseconds(delayMs);
             fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-            DoubleAnimation slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(260));
+            DoubleAnimation slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(210));
             slide.BeginTime = TimeSpan.FromMilliseconds(delayMs);
             slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
 
@@ -1344,7 +1346,7 @@ namespace SmartZapretHost
                 DoubleAnimation pulse = new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(520));
                 pulse.AutoReverse = true;
                 pulse.RepeatBehavior = new RepeatBehavior(3);
-                _dot.BeginAnimation(UIElement.OpacityProperty, pulse);
+                _dot.BeginAnimation(UIElement.OpacityProperty, SystemParameters.ClientAreaAnimation ? pulse : null);
             }
             else if (active)
             {

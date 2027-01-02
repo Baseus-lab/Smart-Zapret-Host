@@ -187,7 +187,7 @@ namespace SmartZapretHost
             });
 
             UiTheme.Load(SettingsManager.Current.InterfaceTheme, SettingsManager.Current.AccentTheme);
-            Title = "Smart-Zapret-Host";
+            Title = "Smart-Zapret-Host " + Engine.AppVersion;
             Width = 1160;
             Height = 720;
             MinWidth = 960;
@@ -625,7 +625,7 @@ namespace SmartZapretHost
                 _lblPageSub.Text = GetPageSubtitle(key);
 
                 double targetY = target.Index * 40.0;
-                if (animate)
+                if (animate && SystemParameters.ClientAreaAnimation)
                 {
                     DoubleAnimation move = new DoubleAnimation(targetY, TimeSpan.FromMilliseconds(220));
                     move.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -996,8 +996,8 @@ namespace SmartZapretHost
             }
             _toastBanner.Visibility = Visibility.Visible;
 
-            DoubleAnimation fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(200));
-            DoubleAnimation slide = new DoubleAnimation(0, TimeSpan.FromMilliseconds(200));
+            DoubleAnimation fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 200 : 0));
+            DoubleAnimation slide = new DoubleAnimation(0, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 200 : 0));
             slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             _toastBanner.BeginAnimation(UIElement.OpacityProperty, fade);
             _toastSlide.BeginAnimation(TranslateTransform.YProperty, slide);
@@ -1008,8 +1008,8 @@ namespace SmartZapretHost
 
         private void HideToast()
         {
-            DoubleAnimation fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(200));
-            DoubleAnimation slide = new DoubleAnimation(14, TimeSpan.FromMilliseconds(200));
+            DoubleAnimation fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 200 : 0));
+            DoubleAnimation slide = new DoubleAnimation(14, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 200 : 0));
             slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             fade.Completed += delegate
             {

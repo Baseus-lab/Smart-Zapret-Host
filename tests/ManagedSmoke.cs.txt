@@ -18,6 +18,7 @@ public static class Mock
             return new RollbackManager(delegate{Restores++;Active=snapshot;});
         }
     }
+    [STAThread]
     public static void Main()
     {
         Program.BaseDir=Directory.GetCurrentDirectory();
@@ -25,6 +26,18 @@ public static class Mock
     }
     public static void Run()
     {
+        Assert(Engine.AppVersion=="v3.1.0" && Environment.Is64BitProcess,"RC x64");
+        string[] exceptions=File.ReadAllLines("lists/list-exclude.txt");
+        foreach(string host in new[]{"mos.ru","mesh.edu.ru","steamcontent.com","steampowered.com","steamstatic.com","steamserver.net","epicgames.dev","easyanticheat.net","genoma-evrima.ru"})
+            Assert(exceptions.Count(x=>x.Trim()==host)==1,host);
+        foreach(string id in new[]{"Ocean","Obsidian","Amethyst"}){
+            UiTheme.Load(id,"#000000");
+            Assert(UiTheme.CurrentTheme.Id==id && UiTheme.CurrentAccent.Id=="#000000","theme restore");
+            Assert(UiTheme.Accent.Color.G>=162,"custom contrast");
+        }
+        var picker=new AppearancePicker(delegate{});
+        picker.Measure(new System.Windows.Size(680,850));
+        Assert(picker.DesiredSize.Height>0,"palette layout");
         Assert(AutoTuneCoordinator.Score(3,3,0)==100,"score max");
         Assert(AutoTuneCoordinator.Score(0,0,0)==0,"empty");
         Assert(AutoTuneCoordinator.Score(0,3,500)==0,"failed");
